@@ -1,4 +1,11 @@
-import { CHECKPOINT_INTERVAL_ROWS, GRID_COLS, getStratumForDepth } from './constants';
+import {
+  CHECKPOINT_INTERVAL_ROWS,
+  GRID_COLS,
+  SUB_FULL_MASK,
+  SUB_RES,
+  SUB_SIZE,
+  getStratumForDepth,
+} from './constants';
 import type { Tile, TileType } from './types';
 
 export type RngFn = () => number;
@@ -29,6 +36,162 @@ export function isPassableOrBreakable(type: TileType): boolean {
   return !isSolidTile(type) || isDestructibleTile(type);
 }
 
+export function isBrushCarvableTile(type: TileType): boolean {
+  return type === 'dirt' || type === 'clay' || type === 'rock';
+}
+
+export function isSubCellSolid(rows: Tile[][], subRow: number, subCol: number): boolean {
+  if (subRow < 0) return false;
+  if (subCol < 0 || subCol >= GRID_COLS * SUB_RES) return true;
+
+  const macroRow = Math.floor(subRow / SUB_RES);
+  const macroCol = Math.floor(subCol / SUB_RES);
+  const tile = rows[macroRow]?.[macroCol];
+  if (!tile || !isSolidTile(tile.type)) return false;
+  if (tile.subMask === undefined) return true;
+
+  const sr = subRow - macroRow * SUB_RES;
+  const sc = subCol - macroCol * SUB_RES;
+  const bit = sr * SUB_RES + sc;
+  return Boolean((tile.subMask >> bit) & 1);
+}
+
+export function countSubMaskBits(mask: number): number {
+  let count = 0;
+  let m = mask & 0xffff;
+  while (m !== 0) {
+    m &= m - 1;
+    count++;
+  }
+  return count;
+}
+
+export function carveSubMaskCircle(
+  tile: Tile,
+  tileRow: number,
+  tileCol: number,
+  brushX: number,
+  brushY: number,
+  radius: number
+): number {
+  if (tile.subMask === undefined) return 0;
+
+  let carved = 0;
+  let mask = tile.subMask;
+  const baseX = tileCol * SUB_RES * SUB_SIZE;
+  const baseY = tileRow * SUB_RES * SUB_SIZE;
+  const radiusSq = radius * radius;
+
+  for (let sr = 0; sr < SUB_RES; sr++) {
+    const cy = baseY + (sr + 0.5) * SUB_SIZE;
+    const dy = cy - brushY;
+    for (let sc = 0; sc < SUB_RES; sc++) {
+      const bit = sr * SUB_RES + sc;
+      if (((mask >> bit) & 1) === 0) continue;
+      const cx = baseX + (sc + 0.5) * SUB_SIZE;
+      const dx = cx - brushX;
+      if (dx * dx + dy * dy <= radiusSq) {
+        mask &= ~(1 << bit);
+        carved++;
+      }
+    }
+  }
+
+  // Auto-crumble 1-2 leftover stray micro sub-cells so slivers never block movement
+  if (carved > 0 && mask !== 0 && countSubMaskBits(mask) <= 2) {
+    carved += countSubMaskBits(mask);
+    mask = 0;
+  }
+
+  tile.subMask = mask;
+  return carved;
+}
+
+export function isPointInShovelSweep(
+  cx: number,
+  cy: number,
+  brushX: number,
+  brushY: number,
+  brushRadius: number,
+  originX: number,
+  originY: number,
+  aimCos: number,
+  aimSin: number,
+  sweepRadius: number
+): boolean {
+  const dbx = cx - brushX;
+  const dby = cy - brushY;
+  if (dbx * dbx + dby * dby <= brushRadius * brushRadius) {
+    return true;
+  }
+
+  const vx = cx - originX;
+  const vy = cy - originY;
+  const distSq = vx * vx + vy * vy;
+  if (distSq <= sweepRadius * sweepRadius) {
+    // 180-degree forward hemisphere along aim direction (with 4px shoulder clearance)
+    return vx * aimCos + vy * aimSin >= -4;
+  }
+
+  return false;
+}
+
+export function carveSubMaskSweep(
+  tile: Tile,
+  tileRow: number,
+  tileCol: number,
+  brushX: number,
+  brushY: number,
+  brushRadius: number,
+  originX: number,
+  originY: number,
+  aimAngle: number,
+  sweepRadius: number
+): number {
+  if (tile.subMask === undefined) return 0;
+
+  let carved = 0;
+  let mask = tile.subMask;
+  const baseX = tileCol * SUB_RES * SUB_SIZE;
+  const baseY = tileRow * SUB_RES * SUB_SIZE;
+  const aimCos = Math.cos(aimAngle);
+  const aimSin = Math.sin(aimAngle);
+
+  for (let sr = 0; sr < SUB_RES; sr++) {
+    const cy = baseY + (sr + 0.5) * SUB_SIZE;
+    for (let sc = 0; sc < SUB_RES; sc++) {
+      const bit = sr * SUB_RES + sc;
+      if (((mask >> bit) & 1) === 0) continue;
+      const cx = baseX + (sc + 0.5) * SUB_SIZE;
+      if (
+        isPointInShovelSweep(
+          cx,
+          cy,
+          brushX,
+          brushY,
+          brushRadius,
+          originX,
+          originY,
+          aimCos,
+          aimSin,
+          sweepRadius
+        )
+      ) {
+        mask &= ~(1 << bit);
+        carved++;
+      }
+    }
+  }
+
+  if (carved > 0 && mask !== 0 && countSubMaskBits(mask) <= 2) {
+    carved += countSubMaskBits(mask);
+    mask = 0;
+  }
+
+  tile.subMask = mask;
+  return carved;
+}
+
 export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
   const variant = Math.floor(rng() * 4);
   switch (type) {
@@ -39,15 +202,17 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'lantern_flare':
       return { type, hp: 0, maxHp: 0, variant };
     case 'dirt':
+      return { type, hp: 1, maxHp: 1, variant, subMask: SUB_FULL_MASK };
     case 'gravel':
     case 'dynamite':
       return { type, hp: 1, maxHp: 1, variant };
     case 'clay':
+      return { type, hp: 2, maxHp: 2, variant, subMask: SUB_FULL_MASK };
     case 'root':
     case 'coffin':
       return { type, hp: 2, maxHp: 2, variant };
     case 'rock':
-      return { type, hp: 3, maxHp: 3, variant };
+      return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
     case 'steam_pipe':
       return {
         type,

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CHECKPOINT_INTERVAL_ROWS, GRID_COLS } from './constants';
-import { WorldGenerator, isPassableOrBreakable } from './generator';
+import { CHECKPOINT_INTERVAL_ROWS, GRID_COLS, SUB_FULL_MASK, SUB_SIZE } from './constants';
+import {
+  WorldGenerator,
+  carveSubMaskCircle,
+  carveSubMaskSweep,
+  createTile,
+  isPassableOrBreakable,
+  isSubCellSolid,
+} from './generator';
 
 function createSeededRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -45,5 +52,50 @@ describe('WorldGenerator', () => {
       row.some((tile) => tile.type === 'escape_hatch')
     );
     expect(hasSecondHatch).toBe(true);
+  });
+
+  it('carves diagonal/circular sub-cells cleanly while preserving untouched corners', () => {
+    const dirt = createTile('dirt');
+    expect(dirt.subMask).toBe(SUB_FULL_MASK);
+
+    const rows = [[dirt]];
+    // Carve top-left corner at (6, 6) with radius 18px
+    const carved = carveSubMaskCircle(dirt, 0, 0, 6, 6, 18);
+    expect(carved).toBeGreaterThan(0);
+    expect(carved).toBeLessThan(16);
+
+    // Sub-cell (0, 0) center is at (6.5, 6.5) -> carved out
+    expect(isSubCellSolid(rows, 0, 0)).toBe(false);
+    // Bottom-right sub-cell (3, 3) center is at (45.5, 45.5) -> still solid
+    expect(isSubCellSolid(rows, 3, 3)).toBe(true);
+    expect(SUB_SIZE).toBe(13);
+  });
+
+  it('auto-crumbles 1-2 leftover stray micro sub-cells when carving most of a tile', () => {
+    const dirt = createTile('dirt');
+    // Pre-set mask so only 3 sub-cells remain (bits 0, 1, 15)
+    dirt.subMask = (1 << 0) | (1 << 1) | (1 << 15);
+    // Carve bit 0 at (6, 6) with radius 10px -> leaves 2 stray bits (1 and 15) -> auto-clears to 0
+    const carved = carveSubMaskCircle(dirt, 0, 0, 6, 6, 10);
+    expect(carved).toBe(3);
+    expect(dirt.subMask).toBe(0);
+  });
+
+  it('carves a 180-degree forward sweep ahead of Rick without carving behind', () => {
+    const dirtRight = createTile('dirt');
+    const dirtLeft = createTile('dirt');
+    const rows = [[dirtLeft, dirtRight]];
+
+    // Rick stands right at the seam (x = 50, y = 26) aiming straight right (angle = 0)
+    const originX = 50;
+    const originY = 26;
+    carveSubMaskSweep(dirtRight, 0, 1, 76, 26, 24, originX, originY, 0, 38);
+    carveSubMaskSweep(dirtLeft, 0, 0, 76, 26, 24, originX, originY, 0, 38);
+
+    // Front column of right tile should be carved out for smooth clearance
+    expect(isSubCellSolid(rows, 1, 4)).toBe(false);
+    expect(isSubCellSolid(rows, 2, 4)).toBe(false);
+    // Far left sub-cell behind Rick remains solid
+    expect(isSubCellSolid(rows, 1, 0)).toBe(true);
   });
 });

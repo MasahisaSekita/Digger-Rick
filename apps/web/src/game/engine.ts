@@ -1,5 +1,6 @@
 import { soundFx, type DigMaterial } from './audio';
 import {
+  BRUSH_RADIUS,
   CANVAS_HEIGHT,
   CHECKPOINT_INTERVAL_ROWS,
   DIG_COOLDOWN,
@@ -11,13 +12,28 @@ import {
   MOVE_SPEED,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
+  POWER_BRUSH_RADIUS,
   POWER_DIG_COOLDOWN,
+  POWER_SWEEP_RADIUS,
+  SHOVEL_REACH,
   STRATA_CONFIG,
+  SUB_RES,
+  SUB_SIZE,
+  SWEEP_RADIUS,
   TILE_SIZE,
   WALL_WIDTH,
   getStratumForDepth,
 } from './constants';
-import { WorldGenerator, isDestructibleTile, isSolidTile } from './generator';
+import {
+  WorldGenerator,
+  carveSubMaskCircle,
+  carveSubMaskSweep,
+  isBrushCarvableTile,
+  isDestructibleTile,
+  isPointInShovelSweep,
+  isSolidTile,
+  isSubCellSolid,
+} from './generator';
 import { renderGame } from './renderer';
 import { saveGuestRun } from './storage';
 import type {
@@ -109,6 +125,7 @@ export class DiggerGameEngine {
     canvasY: 0,
     down: false,
     powerQueued: false,
+    moveImpulseTimer: 0,
   };
 
   private hudSyncAccumulator = 0;
@@ -234,6 +251,7 @@ export class DiggerGameEngine {
     };
     this.pointer.down = false;
     this.pointer.powerQueued = false;
+    this.pointer.moveImpulseTimer = 0;
   }
 
   setPointerState(
@@ -246,6 +264,7 @@ export class DiggerGameEngine {
     this.pointer.canvasX = canvasX;
     this.pointer.canvasY = canvasY;
     this.pointer.down = down;
+    this.pointer.moveImpulseTimer = 0.14;
     if (triggerPower) {
       this.pointer.powerQueued = true;
     }
@@ -343,6 +362,9 @@ export class DiggerGameEngine {
     }
     if (this.sharpEdgeTimer > 0) this.sharpEdgeTimer = Math.max(0, this.sharpEdgeTimer - dt);
     if (this.flareBlindTimer > 0) this.flareBlindTimer = Math.max(0, this.flareBlindTimer - dt);
+    if (this.pointer.moveImpulseTimer > 0) {
+      this.pointer.moveImpulseTimer = Math.max(0, this.pointer.moveImpulseTimer - dt);
+    }
     if (this.shakeAmount > 0) this.shakeAmount = Math.max(0, this.shakeAmount - dt * 28);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
@@ -350,8 +372,9 @@ export class DiggerGameEngine {
     }
 
     this.ensureRowsAhead();
-    this.updatePlayerMovement(dt);
+    // Dig first so carved openings are immediately walkable on the same frame
     this.handleDigging(dt);
+    this.updatePlayerMovement(dt);
     this.updateWorldHazards(dt);
     this.updatePressure(dt);
     this.updateEffects(dt);
@@ -380,13 +403,17 @@ export class DiggerGameEngine {
     if (this.controls.left) moveDir -= 1;
     if (this.controls.right) moveDir += 1;
 
-    // Gentle assisted steering when holding mouse left-click horizontally/diagonally
-    if (moveDir === 0 && this.pointer.active && this.pointer.down) {
+    // Move smoothly toward the clicked/held direction regardless of cursor distance
+    if (
+      moveDir === 0 &&
+      this.pointer.active &&
+      (this.pointer.down || this.pointer.moveImpulseTimer > 0)
+    ) {
       const px = this.player.x + PLAYER_WIDTH / 2;
       const worldX = this.pointer.canvasX - WALL_WIDTH;
       const dx = worldX - px;
-      if (Math.abs(dx) > 16) {
-        moveDir = Math.sign(dx) * 0.72;
+      if (Math.abs(dx) > 6) {
+        moveDir = Math.sign(dx) * Math.min(1, Math.abs(dx) / 14);
       }
     }
 
@@ -477,56 +504,105 @@ export class DiggerGameEngine {
   }
 
   private resolveHorizontalCollisions(): void {
-    const topRow = Math.floor((this.player.y + 4) / TILE_SIZE);
-    const botRow = Math.floor((this.player.y + PLAYER_HEIGHT - 4) / TILE_SIZE);
-    const leftCol = Math.floor(this.player.x / TILE_SIZE);
-    const rightCol = Math.floor((this.player.x + PLAYER_WIDTH - 0.01) / TILE_SIZE);
+    const leftSubCol = Math.floor(this.player.x / SUB_SIZE);
+    const rightSubCol = Math.floor((this.player.x + PLAYER_WIDTH - 0.01) / SUB_SIZE);
+    const topSubRow = Math.floor((this.player.y + 3) / SUB_SIZE);
+    const botSubRow = Math.floor((this.player.y + PLAYER_HEIGHT - 3) / SUB_SIZE);
 
-    for (let r = topRow; r <= botRow; r++) {
-      const row = this.rows[r];
-      if (!row) continue;
+    if (this.player.vx < 0) {
+      let blockedCount = 0;
+      for (let sr = topSubRow; sr <= botSubRow; sr++) {
+        if (isSubCellSolid(this.rows, sr, leftSubCol)) {
+          blockedCount++;
+        }
+      }
 
-      if (this.player.vx < 0 && leftCol >= 0 && row[leftCol] && isSolidTile(row[leftCol].type)) {
-        this.player.x = (leftCol + 1) * TILE_SIZE;
-      } else if (
-        this.player.vx > 0 &&
-        rightCol < GRID_COLS &&
-        row[rightCol] &&
-        isSolidTile(row[rightCol].type)
-      ) {
-        this.player.x = rightCol * TILE_SIZE - PLAYER_WIDTH;
+      if (blockedCount > 0) {
+        // Step up 1-2 sub-cells (up to 26px) so Rick walks cleanly up diagonal carved slopes
+        const lowestClearRow = botSubRow - blockedCount + 1;
+        let onlyBottomBlocked = true;
+        for (let sr = topSubRow; sr < lowestClearRow; sr++) {
+          if (isSubCellSolid(this.rows, sr, leftSubCol)) {
+            onlyBottomBlocked = false;
+            break;
+          }
+        }
+        const stepY = lowestClearRow * SUB_SIZE - PLAYER_HEIGHT;
+        if (
+          blockedCount <= 2 &&
+          onlyBottomBlocked &&
+          this.player.grounded &&
+          !this.hasSolidHeadroom(this.player.x, stepY)
+        ) {
+          this.player.y = stepY;
+        } else {
+          this.player.x = (leftSubCol + 1) * SUB_SIZE;
+        }
+      }
+    } else if (this.player.vx > 0) {
+      let blockedCount = 0;
+      for (let sr = topSubRow; sr <= botSubRow; sr++) {
+        if (isSubCellSolid(this.rows, sr, rightSubCol)) {
+          blockedCount++;
+        }
+      }
+
+      if (blockedCount > 0) {
+        const lowestClearRow = botSubRow - blockedCount + 1;
+        let onlyBottomBlocked = true;
+        for (let sr = topSubRow; sr < lowestClearRow; sr++) {
+          if (isSubCellSolid(this.rows, sr, rightSubCol)) {
+            onlyBottomBlocked = false;
+            break;
+          }
+        }
+        const stepY = lowestClearRow * SUB_SIZE - PLAYER_HEIGHT;
+        if (
+          blockedCount <= 2 &&
+          onlyBottomBlocked &&
+          this.player.grounded &&
+          !this.hasSolidHeadroom(this.player.x, stepY)
+        ) {
+          this.player.y = stepY;
+        } else {
+          this.player.x = rightSubCol * SUB_SIZE - PLAYER_WIDTH;
+        }
       }
     }
   }
 
+  private hasSolidHeadroom(px: number, py: number): boolean {
+    const leftSubCol = Math.floor((px + 2) / SUB_SIZE);
+    const rightSubCol = Math.floor((px + PLAYER_WIDTH - 2) / SUB_SIZE);
+    const topSubRow = Math.floor(py / SUB_SIZE);
+    for (let sc = leftSubCol; sc <= rightSubCol; sc++) {
+      if (isSubCellSolid(this.rows, topSubRow, sc)) return true;
+    }
+    return false;
+  }
+
   private resolveVerticalCollisions(): void {
     this.player.grounded = false;
-    const leftCol = Math.floor((this.player.x + 3) / TILE_SIZE);
-    const rightCol = Math.floor((this.player.x + PLAYER_WIDTH - 3) / TILE_SIZE);
-    const topRow = Math.floor(this.player.y / TILE_SIZE);
-    const botRow = Math.floor((this.player.y + PLAYER_HEIGHT) / TILE_SIZE);
+    const leftSubCol = Math.floor((this.player.x + 3) / SUB_SIZE);
+    const rightSubCol = Math.floor((this.player.x + PLAYER_WIDTH - 3) / SUB_SIZE);
+    const topSubRow = Math.floor(this.player.y / SUB_SIZE);
+    const botSubRow = Math.floor((this.player.y + PLAYER_HEIGHT) / SUB_SIZE);
 
     if (this.player.vy >= 0) {
-      const row = this.rows[botRow];
-      if (row) {
-        for (let c = leftCol; c <= rightCol; c++) {
-          if (row[c] && isSolidTile(row[c].type)) {
-            this.player.y = botRow * TILE_SIZE - PLAYER_HEIGHT;
-            this.player.vy = 0;
-            this.player.grounded = true;
-            return;
-          }
+      for (let sc = leftSubCol; sc <= rightSubCol; sc++) {
+        if (isSubCellSolid(this.rows, botSubRow, sc)) {
+          this.player.y = botSubRow * SUB_SIZE - PLAYER_HEIGHT;
+          this.player.vy = 0;
+          this.player.grounded = true;
+          return;
         }
       }
     } else {
-      const row = this.rows[topRow];
-      if (row) {
-        for (let c = leftCol; c <= rightCol; c++) {
-          if (row[c] && isSolidTile(row[c].type)) {
-            this.player.y = (topRow + 1) * TILE_SIZE;
-            this.player.vy = 0;
-            return;
-          }
+      for (let sc = leftSubCol; sc <= rightSubCol; sc++) {
+        if (isSubCellSolid(this.rows, topSubRow, sc)) {
+          this.player.y = (topSubRow + 1) * SUB_SIZE;
+          this.player.vy = 0;
+          return;
         }
       }
     }
@@ -545,127 +621,251 @@ export class DiggerGameEngine {
     const angle = Math.atan2(dy, dx);
     this.player.aimAngle = angle;
 
-    const centerCol = Math.floor(px / TILE_SIZE);
-    const centerRow = Math.floor(py / TILE_SIZE);
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(SHOVEL_REACH, Math.max(14, dist));
+    const brushX = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(angle) * clampedDist));
+    const brushY = Math.max(8, py + Math.sin(angle) * clampedDist);
 
-    // Prefer exact hovered adjacent/diagonal cell if cursor is directly over it
-    const hoverCol = Math.floor(worldX / TILE_SIZE);
-    const hoverRow = Math.floor(worldY / TILE_SIZE);
-    if (
-      hoverCol >= 0 &&
-      hoverCol < GRID_COLS &&
-      hoverRow >= 0 &&
-      Math.abs(hoverCol - centerCol) <= 1 &&
-      Math.abs(hoverRow - centerRow) <= 1 &&
-      (hoverCol !== centerCol || hoverRow !== centerRow)
-    ) {
-      const hovered = this.rows[hoverRow]?.[hoverCol];
-      if (hovered && isSolidTile(hovered.type)) {
-        return {
-          row: hoverRow,
-          col: hoverCol,
-          isDigging: this.pointer.down,
-          isDestructible: isDestructibleTile(hovered.type),
-        };
-      }
-    }
+    const row = Math.max(0, Math.floor(brushY / TILE_SIZE));
+    const col = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(brushX / TILE_SIZE)));
+    const radius = this.sharpEdgeTimer > 0 ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
+    const tile = this.rows[row]?.[col];
 
-    // Otherwise snap to 8-way direction vector
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    let dCol = Math.abs(cos) > 0.36 ? Math.sign(cos) : 0;
-    let dRow = Math.abs(sin) > 0.36 ? Math.sign(sin) : 0;
-    if (dCol === 0 && dRow === 0) dRow = 1;
-
-    const candidates: Array<[number, number]> = [[centerRow + dRow, centerCol + dCol]];
-    if (dRow !== 0 && dCol !== 0) {
-      if (Math.abs(dy) >= Math.abs(dx)) {
-        candidates.push([centerRow + dRow, centerCol], [centerRow, centerCol + dCol]);
-      } else {
-        candidates.push([centerRow, centerCol + dCol], [centerRow + dRow, centerCol]);
-      }
-    }
-
-    for (const [r, c] of candidates) {
-      if (c < 0 || c >= GRID_COLS || r < 0) continue;
-      const tile = this.rows[r]?.[c];
-      if (tile && isSolidTile(tile.type)) {
-        return {
-          row: r,
-          col: c,
-          isDigging: this.pointer.down,
-          isDestructible: isDestructibleTile(tile.type),
-        };
-      }
-    }
-
-    const fallbackCol = Math.max(0, Math.min(GRID_COLS - 1, centerCol + dCol));
-    const fallbackRow = Math.max(0, centerRow + dRow);
-    const fallbackTile = this.rows[fallbackRow]?.[fallbackCol];
     return {
-      row: fallbackRow,
-      col: fallbackCol,
+      brushX,
+      brushY,
+      radius,
+      row,
+      col,
       isDigging: this.pointer.down,
-      isDestructible: Boolean(fallbackTile && isDestructibleTile(fallbackTile.type)),
+      isDestructible: Boolean(tile && isDestructibleTile(tile.type)),
+      inRange: true,
     };
   }
 
   private handleDigging(_dt: number): void {
-    const centerCol = Math.floor((this.player.x + PLAYER_WIDTH / 2) / TILE_SIZE);
-    const feetRow = Math.floor((this.player.y + PLAYER_HEIGHT + 4) / TILE_SIZE);
-    const midRow = Math.floor((this.player.y + PLAYER_HEIGHT * 0.55) / TILE_SIZE);
-
     const aimTarget = this.computeAimTarget();
-    const isPower = this.powerQueued || this.controls.powerDig || this.pointer.powerQueued;
+    const isMousePower = this.pointer.powerQueued;
+    const isKeyPower = this.powerQueued || this.controls.powerDig;
+    const isPower = isMousePower || isKeyPower;
     this.powerQueued = false;
     this.pointer.powerQueued = false;
 
     if (this.digCooldown > 0) return;
 
     const damage = this.sharpEdgeTimer > 0 ? 3 : isPower ? 2 : 1;
-    const cooldown = this.sharpEdgeTimer > 0 ? 0.095 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
+    const cooldown = this.sharpEdgeTimer > 0 ? 0.09 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
+    const radius = this.sharpEdgeTimer > 0 || isPower ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
 
-    // 0. Mouse hold-click / right-click directional digging (8-way & diagonal)
-    if (aimTarget && (this.pointer.down || isPower)) {
-      const aimedTile = this.rows[aimTarget.row]?.[aimTarget.col];
-      if (aimedTile && isSolidTile(aimedTile.type)) {
-        this.player.facing =
-          aimTarget.col * TILE_SIZE + TILE_SIZE / 2 >= this.player.x + PLAYER_WIDTH / 2 ? 1 : -1;
-        this.swingAtTile(aimTarget.row, aimTarget.col, damage, isPower, cooldown);
+    // 0. Mouse hold-click / right-click directional carving (always clamped to shovel reach around Rick)
+    if (aimTarget && (this.pointer.down || isMousePower)) {
+      this.player.facing =
+        aimTarget.brushX >= this.player.x + PLAYER_WIDTH / 2 ? 1 : -1;
+      if (this.carveBrushAt(aimTarget.brushX, aimTarget.brushY, radius, damage, isPower, cooldown)) {
         return;
       }
     }
 
-    // 1. Dig downward when holding Down or pressing Power Strike while grounded
-    if (this.controls.down || (isPower && this.player.grounded)) {
-      const targetRow = this.rows[feetRow];
-      if (targetRow && targetRow[centerCol] && isSolidTile(targetRow[centerCol].type)) {
-        this.swingAtTile(feetRow, centerCol, damage, isPower, cooldown);
-        return;
-      }
-    }
+    // 1. Keyboard fallback: Down, Left, Right, or Space Power Strike using circular brush
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
 
-    // 2. Dig horizontally if pushing into an adjacent solid block
-    if (this.controls.left || this.controls.right) {
-      const dir = this.controls.left ? -1 : 1;
-      const sideX = dir < 0 ? this.player.x - 4 : this.player.x + PLAYER_WIDTH + 4;
-      const targetCol = Math.floor(sideX / TILE_SIZE);
-      if (targetCol >= 0 && targetCol < GRID_COLS) {
-        const targetRow = this.rows[midRow];
-        if (targetRow && targetRow[targetCol] && isSolidTile(targetRow[targetCol].type)) {
-          this.swingAtTile(midRow, targetCol, damage, isPower, cooldown);
-          return;
+    if (this.controls.down || this.controls.left || this.controls.right || isKeyPower) {
+      const bx = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(this.player.aimAngle) * 24));
+      const by = Math.max(8, py + Math.sin(this.player.aimAngle) * 24);
+      this.carveBrushAt(bx, by, radius, damage, isPower, cooldown);
+    }
+  }
+
+  private carveBrushAt(
+    brushX: number,
+    brushY: number,
+    radius: number,
+    damage: number,
+    isPower: boolean,
+    cooldown: number
+  ): boolean {
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+    const sweepRadius =
+      this.sharpEdgeTimer > 0 || isPower ? POWER_SWEEP_RADIUS : SWEEP_RADIUS;
+    const aimAngle = this.player.aimAngle;
+
+    const minRow = Math.max(
+      0,
+      Math.floor(Math.min(brushY - radius, py - sweepRadius) / TILE_SIZE)
+    );
+    const maxRow = Math.min(
+      this.rows.length - 1,
+      Math.floor(Math.max(brushY + radius, py + sweepRadius) / TILE_SIZE)
+    );
+    const minCol = Math.max(
+      0,
+      Math.floor(Math.min(brushX - radius, px - sweepRadius) / TILE_SIZE)
+    );
+    const maxCol = Math.min(
+      GRID_COLS - 1,
+      Math.floor(Math.max(brushX + radius, px + sweepRadius) / TILE_SIZE)
+    );
+
+    let hitAnything = false;
+    let totalCarvedSubCells = 0;
+    let hitDiscreteProp: { row: number; col: number; distSq: number } | null = null;
+    let hitIndestructible = false;
+    let primaryMaterial: DigMaterial = 'dirt';
+    let primaryColor = '#6b4c35';
+
+    const maxPropReach = SHOVEL_REACH + TILE_SIZE * 0.7;
+
+    for (let r = minRow; r <= maxRow; r++) {
+      const row = this.rows[r];
+      if (!row) continue;
+
+      for (let c = minCol; c <= maxCol; c++) {
+        const tile = row[c];
+        if (!tile || !isSolidTile(tile.type)) continue;
+
+        if (isBrushCarvableTile(tile.type)) {
+          // Verify the brush/180-deg shovel sweep actually touches an active sub-cell
+          if (
+            !this.brushOverlapsActiveSubCell(
+              tile,
+              r,
+              c,
+              brushX,
+              brushY,
+              radius,
+              px,
+              py,
+              aimAngle,
+              sweepRadius
+            )
+          ) {
+            continue;
+          }
+
+          hitAnything = true;
+          primaryMaterial = this.materialForTile(tile.type);
+          primaryColor = this.colorForTile(tile.type);
+
+          if (tile.hp > 0) {
+            tile.hp -= damage;
+          }
+
+          if (tile.hp <= 0) {
+            const carved = carveSubMaskSweep(
+              tile,
+              r,
+              c,
+              brushX,
+              brushY,
+              radius,
+              px,
+              py,
+              aimAngle,
+              sweepRadius
+            );
+            totalCarvedSubCells += carved;
+
+            if (tile.subMask === 0) {
+              this.breakTile(r, c, tile);
+            } else if (carved > 0) {
+              this.score += carved * 2;
+              this.comboTimer = 1.65;
+            }
+          }
+        } else if (isDestructibleTile(tile.type)) {
+          const propCx = c * TILE_SIZE + TILE_SIZE / 2;
+          const propCy = r * TILE_SIZE + TILE_SIZE / 2;
+          if (Math.hypot(propCx - px, propCy - py) <= maxPropReach) {
+            const dSq = (propCx - brushX) ** 2 + (propCy - brushY) ** 2;
+            if (!hitDiscreteProp || dSq < hitDiscreteProp.distSq) {
+              hitDiscreteProp = { row: r, col: c, distSq: dSq };
+            }
+          }
+        } else {
+          // Only clang indestructible props inside the main brush circle
+          const propCx = c * TILE_SIZE + TILE_SIZE / 2;
+          const propCy = r * TILE_SIZE + TILE_SIZE / 2;
+          if (Math.hypot(propCx - brushX, propCy - brushY) <= radius + TILE_SIZE * 0.45) {
+            hitIndestructible = true;
+          }
         }
       }
     }
 
-    // 3. Airborne Power Strike can cleave downward
-    if (isPower) {
-      const targetRow = this.rows[feetRow];
-      if (targetRow && targetRow[centerCol] && isSolidTile(targetRow[centerCol].type)) {
-        this.swingAtTile(feetRow, centerCol, damage, true, cooldown);
+    if (hitDiscreteProp && totalCarvedSubCells === 0) {
+      this.swingAtTile(hitDiscreteProp.row, hitDiscreteProp.col, damage, isPower, cooldown);
+      return true;
+    }
+
+    if (hitAnything) {
+      this.digCooldown = cooldown;
+      this.player.digSwingTimer = 0.17;
+      if (isPower) {
+        soundFx.playPowerStrike();
+        this.shakeAmount = Math.max(this.shakeAmount, 4.2);
+      } else {
+        soundFx.playDig(primaryMaterial);
+      }
+      this.spawnParticles(brushX, brushY, primaryColor, totalCarvedSubCells > 0 ? 7 : 4);
+      return true;
+    }
+
+    if (hitIndestructible) {
+      this.digCooldown = cooldown;
+      this.player.digSwingTimer = 0.17;
+      soundFx.playDig('clang');
+      this.spawnParticles(brushX, brushY, '#94a3b8', 5);
+      if (isPower) this.shakeAmount = Math.max(this.shakeAmount, 3);
+      return true;
+    }
+
+    return false;
+  }
+
+  private brushOverlapsActiveSubCell(
+    tile: Tile,
+    tileRow: number,
+    tileCol: number,
+    brushX: number,
+    brushY: number,
+    radius: number,
+    originX: number,
+    originY: number,
+    aimAngle: number,
+    sweepRadius: number
+  ): boolean {
+    const mask = tile.subMask ?? 0xffff;
+    const baseX = tileCol * TILE_SIZE;
+    const baseY = tileRow * TILE_SIZE;
+    const aimCos = Math.cos(aimAngle);
+    const aimSin = Math.sin(aimAngle);
+
+    for (let sr = 0; sr < SUB_RES; sr++) {
+      const cy = baseY + (sr + 0.5) * SUB_SIZE;
+      for (let sc = 0; sc < SUB_RES; sc++) {
+        if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) continue;
+        const cx = baseX + (sc + 0.5) * SUB_SIZE;
+        if (
+          isPointInShovelSweep(
+            cx,
+            cy,
+            brushX,
+            brushY,
+            radius,
+            originX,
+            originY,
+            aimCos,
+            aimSin,
+            sweepRadius
+          )
+        ) {
+          return true;
+        }
       }
     }
+    return false;
   }
 
   private swingAtTile(
@@ -679,7 +879,7 @@ export class DiggerGameEngine {
     if (!tile) return;
 
     this.digCooldown = cooldown;
-    this.player.digSwingTimer = 0.15;
+    this.player.digSwingTimer = 0.17;
 
     if (!isDestructibleTile(tile.type)) {
       soundFx.playDig('clang');
@@ -876,10 +1076,12 @@ export class DiggerGameEngine {
         return;
       }
 
-      const rRow = Math.floor(rubble.y / TILE_SIZE);
-      const rCol = Math.floor(rubble.x / TILE_SIZE);
-      const hitTile = this.rows[rRow]?.[rCol];
-      if (!hitTile || isSolidTile(hitTile.type) || rubble.y > this.cameraY + CANVAS_HEIGHT + 120) {
+      const rSubRow = Math.floor(rubble.y / SUB_SIZE);
+      const rSubCol = Math.floor(rubble.x / SUB_SIZE);
+      if (
+        isSubCellSolid(this.rows, rSubRow, rSubCol) ||
+        rubble.y > this.cameraY + CANVAS_HEIGHT + 120
+      ) {
         this.spawnParticles(rubble.x, rubble.y, '#8b7b6b', 6);
         this.fallingRubble.splice(i, 1);
       }
@@ -895,15 +1097,24 @@ export class DiggerGameEngine {
     this.spawnParticles(ex, ey, '#f97316', 28);
     this.spawnParticles(ex, ey, '#fde047', 16);
 
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
         const rr = centerRow + dr;
         const cc = centerCol + dc;
         const t = this.rows[rr]?.[cc];
         if (!t) continue;
         if (t.type === 'escape_hatch' || t.type === 'crypt_brick') continue;
 
-        if (isDestructibleTile(t.type) || t.type === 'boulder') {
+        if (isBrushCarvableTile(t.type)) {
+          const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 1.48);
+          if (carved > 0) {
+            if (t.subMask === 0) {
+              this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+              this.obstaclesCleared++;
+              this.score += 20;
+            }
+          }
+        } else if (Math.abs(dr) <= 1 && Math.abs(dc) <= 1 && (isDestructibleTile(t.type) || t.type === 'boulder')) {
           this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
           this.obstaclesCleared++;
           this.score += 20;

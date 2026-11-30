@@ -34,6 +34,8 @@ export interface Tile {
   steamActive?: boolean;
   /** Whether this tile was already triggered/looted */
   triggered?: boolean;
+  /** 16-bit 4x4 sub-cell bitmask for brush-carved earth tiles (0xffff = intact) */
+  subMask?: number;
 }
 
 export type CauseOfEnd =
@@ -129,10 +131,14 @@ export interface PlayerState {
 }
 
 export interface AimTarget {
+  brushX: number;
+  brushY: number;
+  radius: number;
   row: number;
   col: number;
   isDigging: boolean;
   isDestructible: boolean;
+  inRange: boolean;
 }
 
 export interface DeathSequence {

@@ -5,10 +5,14 @@ import {
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   STRATA_CONFIG,
+  SUB_FULL_MASK,
+  SUB_RES,
+  SUB_SIZE,
   TILE_SIZE,
   WALL_WIDTH,
   getStratumForDepth,
 } from './constants';
+import { isSubCellSolid } from './generator';
 import type { AimTarget, DeathSequence, PlayerState, RenderState, Tile } from './types';
 
 interface NeighborMask {
@@ -23,7 +27,37 @@ interface NeighborMask {
 }
 
 function isMergeableEarth(type: Tile['type']): boolean {
-  return type === 'dirt' || type === 'clay' || type === 'rock';
+  return (
+    type === 'dirt' ||
+    type === 'clay' ||
+    type === 'rock' ||
+    type === 'boulder' ||
+    type === 'root' ||
+    type === 'coffin' ||
+    type === 'gravel' ||
+    type === 'dynamite' ||
+    type === 'pipe' ||
+    type === 'steam_pipe'
+  );
+}
+
+function isOpenCavernTile(type: Tile['type'] | undefined): boolean {
+  return type === 'empty' || type === 'escape_hatch' || type === 'crypt_brick';
+}
+
+function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
+  let openNeighbors = 0;
+  if (isOpenCavernTile(rows[r - 1]?.[c]?.type)) openNeighbors++;
+  if (isOpenCavernTile(rows[r + 1]?.[c]?.type)) openNeighbors++;
+  if (c > 0 && isOpenCavernTile(rows[r]?.[c - 1]?.type)) openNeighbors++;
+  if (c < GRID_COLS - 1 && isOpenCavernTile(rows[r]?.[c + 1]?.type)) openNeighbors++;
+  return openNeighbors < 3;
+}
+
+function hasEdgeFill(tile: Tile | undefined, edgeMask: number): boolean {
+  if (!tile || !isMergeableEarth(tile.type)) return false;
+  const mask = tile.subMask ?? SUB_FULL_MASK;
+  return (mask & edgeMask) === edgeMask;
 }
 
 function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
@@ -33,10 +67,10 @@ function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
   const rightTile = c < GRID_COLS - 1 ? rows[r]?.[c + 1] : undefined;
 
   return {
-    top: topTile ? isMergeableEarth(topTile.type) : false,
-    bottom: botTile ? isMergeableEarth(botTile.type) : false,
-    left: c === 0 ? true : Boolean(leftTile && isMergeableEarth(leftTile.type)),
-    right: c === GRID_COLS - 1 ? true : Boolean(rightTile && isMergeableEarth(rightTile.type)),
+    top: hasEdgeFill(topTile, 0xf000),
+    bottom: hasEdgeFill(botTile, 0x000f),
+    left: c === 0 ? true : hasEdgeFill(leftTile, 0x8888),
+    right: c === GRID_COLS - 1 ? true : hasEdgeFill(rightTile, 0x1111),
     topType: topTile?.type,
     bottomType: botTile?.type,
     leftType: leftTile?.type,
@@ -88,7 +122,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       const tile = row[c];
       const screenX = WALL_WIDTH + c * TILE_SIZE;
       const neighbors = getNeighborMask(state.rows, r, c);
-      drawTile(ctx, tile, screenX, screenY, state.time, neighbors);
+      drawTile(ctx, state.rows, r, c, tile, screenX, screenY, state.time, neighbors);
     }
   }
 
@@ -263,9 +297,120 @@ function drawSideWalls(ctx: CanvasRenderingContext2D, cameraY: number, wallColor
   }
 }
 
-function earthColorForType(type?: Tile['type']): string {
+function stratumEarthKind(r: number, rows: Tile[][], c: number): 'dirt' | 'clay' | 'rock' {
+  const neighbors = [
+    rows[r - 1]?.[c]?.type,
+    rows[r + 1]?.[c]?.type,
+    rows[r]?.[c - 1]?.type,
+    rows[r]?.[c + 1]?.type,
+  ];
+  if (neighbors.includes('dirt')) return 'dirt';
+  if (neighbors.includes('clay')) return 'clay';
+  if (neighbors.includes('rock')) return 'rock';
+  if (r < 60) return 'dirt';
+  if (r < 150) return 'clay';
+  return 'rock';
+}
+
+function drawEmbeddedStratumBg(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
+  variant: number,
+  x: number,
+  y: number,
+  s: number,
+  n: NeighborMask,
+  forceKind?: 'dirt' | 'clay' | 'rock'
+): 'dirt' | 'clay' | 'rock' {
+  const kind = forceKind ?? stratumEarthKind(r, rows, c);
+  const tl = !n.top && !n.left ? 14 : 0;
+  const tr = !n.top && !n.right ? 14 : 0;
+  const br = !n.bottom && !n.right ? 14 : 0;
+  const bl = !n.bottom && !n.left ? 14 : 0;
+
+  if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
+
+  if (kind === 'clay') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+    ctx.clip();
+    ctx.fillStyle = variant % 2 === 0 ? '#9c4426' : '#8f3c20';
+    ctx.fillRect(x, y, s, s);
+    ctx.fillStyle = '#b85b38';
+    ctx.fillRect(x, y + 12, s, 5);
+    ctx.fillStyle = '#702b14';
+    ctx.fillRect(x, y + 31, s, 6);
+    ctx.restore();
+    drawExposedEarthRim(ctx, x, y, s, n, '#471a0b');
+    return 'clay';
+  }
+
+  if (kind === 'rock') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+    ctx.clip();
+    ctx.fillStyle = variant % 2 === 0 ? '#4b5565' : '#434d5c';
+    ctx.fillRect(x, y, s, s);
+    ctx.fillStyle = '#6b788c';
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + 4);
+    ctx.lineTo(x + s - 8, y + 5);
+    ctx.lineTo(x + s * 0.62, y + s * 0.36);
+    ctx.lineTo(x + s * 0.25, y + s * 0.32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#272e3a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y + 26);
+    ctx.lineTo(x + 27, y + 31);
+    ctx.lineTo(x + 39, y + 22);
+    ctx.stroke();
+    ctx.restore();
+    drawExposedEarthRim(ctx, x, y, s, n, '#1e2430');
+    return 'rock';
+  }
+
+  // Dirt
+  ctx.fillStyle = variant % 2 === 0 ? '#573722' : '#4e311d';
+  ctx.beginPath();
+  ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+  ctx.fill();
+
+  if (!n.top) {
+    ctx.fillStyle = '#7c5134';
+    ctx.beginPath();
+    ctx.roundRect(x + (tl ? 2 : 0), y + 1, s - (tl ? 2 : 0) - (tr ? 2 : 0), 7, [
+      tl ? 10 : 0,
+      tr ? 10 : 0,
+      3,
+      3,
+    ]);
+    ctx.fill();
+  }
+  drawExposedEarthRim(ctx, x, y, s, n, '#26160c');
+
+  ctx.fillStyle = '#3a2213';
+  for (let i = 0; i < 4; i++) {
+    const cx = x + 12 + ((i * 15 + variant * 13) % (s - 24));
+    const cy = y + 14 + ((i * 17 + variant * 9) % (s - 24));
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return 'dirt';
+}
+
+function earthColorForType(type: Tile['type'] | undefined, row: number): string {
   if (type === 'clay') return '#8f3c20';
   if (type === 'rock') return '#434d5c';
+  if (type === 'dirt') return '#4e311d';
+  if (row >= 150) return '#434d5c';
+  if (row >= 60) return '#8f3c20';
   return '#4e311d';
 }
 
@@ -274,9 +419,10 @@ function drawTunnelCornerFillets(
   x: number,
   y: number,
   s: number,
-  n: NeighborMask
+  n: NeighborMask,
+  row: number
 ): void {
-  const r = 11;
+  const rad = 11;
   const drawWedge = (cx: number, cy: number, ax: number, ay: number, bx: number, by: number, color: string) => {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -288,16 +434,16 @@ function drawTunnelCornerFillets(
   };
 
   if (n.top && n.left && isMergeableEarth(n.topType ?? 'empty')) {
-    drawWedge(x, y, x + r, y, x, y + r, earthColorForType(n.topType));
+    drawWedge(x, y, x + rad, y, x, y + rad, earthColorForType(n.topType, row));
   }
   if (n.top && n.right && isMergeableEarth(n.topType ?? 'empty')) {
-    drawWedge(x + s, y, x + s - r, y, x + s, y + r, earthColorForType(n.topType));
+    drawWedge(x + s, y, x + s - rad, y, x + s, y + rad, earthColorForType(n.topType, row));
   }
   if (n.bottom && n.left && isMergeableEarth(n.bottomType ?? 'empty')) {
-    drawWedge(x, y + s, x + r, y + s, x, y + s - r, earthColorForType(n.bottomType));
+    drawWedge(x, y + s, x + rad, y + s, x, y + s - rad, earthColorForType(n.bottomType, row));
   }
   if (n.bottom && n.right && isMergeableEarth(n.bottomType ?? 'empty')) {
-    drawWedge(x + s, y + s, x + s - r, y + s, x + s, y + s - r, earthColorForType(n.bottomType));
+    drawWedge(x + s, y + s, x + s - rad, y + s, x + s, y + s - rad, earthColorForType(n.bottomType, row));
   }
 }
 
@@ -338,40 +484,151 @@ function drawAimTarget(
   buffActive: boolean,
   time: number
 ): void {
-  const tx = WALL_WIDTH + target.col * TILE_SIZE;
-  const ty = target.row * TILE_SIZE - cameraY;
-  const s = TILE_SIZE;
-  const pad = target.isDigging ? 3 + Math.sin(time * 28) * 1.5 : 4;
-  const color = !target.isDestructible
-    ? 'rgba(148, 163, 184, 0.7)'
-    : buffActive
+  const bx = WALL_WIDTH + target.brushX;
+  const by = target.brushY - cameraY;
+
+  if (!target.inRange) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(bx, by, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(bx - 4, by - 4);
+    ctx.lineTo(bx + 4, by + 4);
+    ctx.moveTo(bx + 4, by - 4);
+    ctx.lineTo(bx - 4, by + 4);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  const pulse = target.isDigging ? Math.sin(time * 30) * 2 : 0;
+  const r = Math.max(10, target.radius + pulse);
+  const color = buffActive
     ? 'rgba(56, 189, 248, 0.95)'
-    : 'rgba(251, 191, 36, 0.9)';
+    : target.isDigging
+    ? 'rgba(251, 191, 36, 0.95)'
+    : 'rgba(251, 191, 36, 0.55)';
 
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = target.isDigging ? 3 : 2;
-  const len = 11;
-
+  ctx.lineWidth = target.isDigging ? 2.8 : 1.8;
+  if (!target.isDigging) {
+    ctx.setLineDash([5, 4]);
+  }
   ctx.beginPath();
-  // Top-left bracket
-  ctx.moveTo(tx + pad, ty + pad + len);
-  ctx.lineTo(tx + pad, ty + pad);
-  ctx.lineTo(tx + pad + len, ty + pad);
-  // Top-right bracket
-  ctx.moveTo(tx + s - pad - len, ty + pad);
-  ctx.lineTo(tx + s - pad, ty + pad);
-  ctx.lineTo(tx + s - pad, ty + pad + len);
-  // Bottom-right bracket
-  ctx.moveTo(tx + s - pad, ty + s - pad - len);
-  ctx.lineTo(tx + s - pad, ty + s - pad);
-  ctx.lineTo(tx + s - pad - len, ty + s - pad);
-  // Bottom-left bracket
-  ctx.moveTo(tx + pad + len, ty + s - pad);
-  ctx.lineTo(tx + pad, ty + s - pad);
-  ctx.lineTo(tx + pad, ty + s - pad - len);
+  ctx.arc(bx, by, r, 0, Math.PI * 2);
   ctx.stroke();
+
+  if (target.isDigging) {
+    ctx.fillStyle = buffActive ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 191, 36, 0.15)';
+    ctx.fill();
+  }
+
+  ctx.setLineDash([]);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(bx, by, 2.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
+}
+
+function drawSubCellEarth(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
+  tile: Tile,
+  x: number,
+  y: number
+): void {
+  drawCavernBackdrop(ctx, x, y, TILE_SIZE);
+
+  const mask = tile.subMask ?? SUB_FULL_MASK;
+  const baseColor =
+    tile.type === 'clay'
+      ? tile.variant % 2 === 0
+        ? '#9c4426'
+        : '#8f3c20'
+      : tile.type === 'rock'
+      ? tile.variant % 2 === 0
+        ? '#4b5565'
+        : '#434d5c'
+      : tile.variant % 2 === 0
+      ? '#573722'
+      : '#4e311d';
+
+  const rimColor =
+    tile.type === 'clay' ? '#471a0b' : tile.type === 'rock' ? '#1e2430' : '#26160c';
+
+  for (let sr = 0; sr < SUB_RES; sr++) {
+    for (let sc = 0; sc < SUB_RES; sc++) {
+      if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) continue;
+
+      const globalSr = r * SUB_RES + sr;
+      const globalSc = c * SUB_RES + sc;
+      const topS = isSubCellSolid(rows, globalSr - 1, globalSc);
+      const botS = isSubCellSolid(rows, globalSr + 1, globalSc);
+      const leftS = isSubCellSolid(rows, globalSr, globalSc - 1);
+      const rightS = isSubCellSolid(rows, globalSr, globalSc + 1);
+
+      const stl = !topS && !leftS ? 6 : 0;
+      const str = !topS && !rightS ? 6 : 0;
+      const sbr = !botS && !rightS ? 6 : 0;
+      const sbl = !botS && !leftS ? 6 : 0;
+
+      const sx = x + sc * SUB_SIZE;
+      const sy = y + sr * SUB_SIZE;
+      const sz = SUB_SIZE + 0.6;
+
+      ctx.fillStyle = baseColor;
+      ctx.beginPath();
+      ctx.roundRect(sx, sy, sz, sz, [stl, str, sbr, sbl]);
+      ctx.fill();
+
+      // Subtle clay band or rock facet inside intact sub-cells
+      if (tile.type === 'clay' && sr % 2 === 1) {
+        ctx.fillStyle = '#b85b38';
+        ctx.fillRect(sx, sy + 3, sz, 4);
+      } else if (tile.type === 'rock' && sr === 0) {
+        ctx.fillStyle = '#6b788c';
+        ctx.fillRect(sx, sy + 2, sz, 4);
+      } else if (tile.type === 'dirt' && !topS) {
+        ctx.fillStyle = '#7c5134';
+        ctx.beginPath();
+        ctx.roundRect(sx, sy, sz, 4.5, [stl, str, 2, 2]);
+        ctx.fill();
+      }
+
+      // Organic carved tunnel rim along exposed sub-cell edges
+      if (!topS || !botS || !leftS || !rightS) {
+        ctx.strokeStyle = rimColor;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        if (!topS) {
+          ctx.moveTo(sx + (stl ? 4 : 0), sy + 0.5);
+          ctx.lineTo(sx + SUB_SIZE - (str ? 4 : 0), sy + 0.5);
+        }
+        if (!botS) {
+          ctx.moveTo(sx + (sbl ? 4 : 0), sy + SUB_SIZE - 0.5);
+          ctx.lineTo(sx + SUB_SIZE - (sbr ? 4 : 0), sy + SUB_SIZE - 0.5);
+        }
+        if (!leftS) {
+          ctx.moveTo(sx + 0.5, sy + (stl ? 4 : 0));
+          ctx.lineTo(sx + 0.5, sy + SUB_SIZE - (sbl ? 4 : 0));
+        }
+        if (!rightS) {
+          ctx.moveTo(sx + SUB_SIZE - 0.5, sy + (str ? 4 : 0));
+          ctx.lineTo(sx + SUB_SIZE - 0.5, sy + SUB_SIZE - (sbr ? 4 : 0));
+        }
+        ctx.stroke();
+      }
+    }
+  }
 }
 
 function drawCavernBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
@@ -381,6 +638,9 @@ function drawCavernBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number,
 
 function drawTile(
   ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
   tile: Tile,
   x: number,
   y: number,
@@ -393,12 +653,22 @@ function drawTile(
   const br = !n.bottom && !n.right ? 14 : 0;
   const bl = !n.bottom && !n.left ? 14 : 0;
 
+  // Approach 2: Brush-carved earth tiles with partial sub-cell masks
+  if (
+    (tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock') &&
+    tile.subMask !== undefined &&
+    tile.subMask < SUB_FULL_MASK
+  ) {
+    drawSubCellEarth(ctx, rows, r, c, tile, x, y);
+    return;
+  }
+
   switch (tile.type) {
     case 'empty': {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
       ctx.fillRect(x, y, s, s);
       // Concave organic earth fillets at tunnel corners
-      drawTunnelCornerFillets(ctx, x, y, s, n);
+      drawTunnelCornerFillets(ctx, x, y, s, n, r);
       return;
     }
 
@@ -487,16 +757,16 @@ function drawTile(
     }
 
     case 'boulder': {
-      // Indestructible circular granite boulder inside the square cell
-      drawCavernBackdrop(ctx, x, y, s);
+      // Heavy round granite stone lodged directly inside the surrounding dirt/stone
+      const bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       const cx = x + s / 2;
       const cy = y + s / 2;
-      const radius = s * 0.44;
+      const radius = s * 0.4;
 
-      // Drop shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      // Dark earthen socket shadow around the boulder
+      ctx.fillStyle = 'rgba(10, 8, 8, 0.55)';
       ctx.beginPath();
-      ctx.arc(cx + 2, cy + 3, radius, 0, Math.PI * 2);
+      ctx.arc(cx, cy + 1.5, radius + 2.5, 0, Math.PI * 2);
       ctx.fill();
 
       // Main circular granite body
@@ -510,65 +780,122 @@ function drawTile(
       ctx.fill();
 
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      // Specular rim & heavy granite seam
+      // Specular rim & granite fracture seam
       ctx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(cx, cy, radius - 4, Math.PI * 1.1, Math.PI * 1.65);
       ctx.stroke();
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 2);
+      ctx.lineTo(cx + 1, cy + 5);
+      ctx.lineTo(cx + 7, cy - 2);
+      ctx.stroke();
+
+      // Dirt/stone crumbs overlapping the bottom rim so it feels seated in the earth
+      ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+      ctx.beginPath();
+      ctx.ellipse(cx - 10, cy + radius - 2, 7, 3.5, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(cx + 9, cy + radius - 1, 6, 3.2, -0.25, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
 
     case 'root': {
-      // Organic gnarled tree roots woven over dark earth
-      drawCavernBackdrop(ctx, x, y, s);
-      ctx.fillStyle = '#332013';
+      // Organic branching tree roots woven directly through seamless dirt/clay
+      const rootSoilKind = r >= 60 && r < 150 ? 'clay' : 'dirt';
+      drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n, rootSoilKind);
+
+      ctx.save();
       ctx.beginPath();
-      ctx.roundRect(x + 2, y + 2, s - 4, s - 4, 8);
-      ctx.fill();
+      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+      ctx.clip();
 
       ctx.lineCap = 'round';
-      ctx.strokeStyle = '#5c3415';
-      ctx.lineWidth = 10;
+      // Secondary fine rootlets
+      ctx.strokeStyle = '#6e3f19';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.moveTo(x + 4, y + 11);
-      ctx.bezierCurveTo(x + 20, y + 18, x + 28, y + 36, x + s - 4, y + s - 9);
+      ctx.moveTo(x + 14, y + 16);
+      ctx.quadraticCurveTo(x + 8, y + 32, x + 3, y + s - 4);
+      ctx.moveTo(x + 30, y + 24);
+      ctx.quadraticCurveTo(x + 41, y + 14, x + s - 3, y + 7);
+      ctx.moveTo(x + 24, y + 30);
+      ctx.quadraticCurveTo(x + 28, y + 43, x + 36, y + s - 2);
+      ctx.stroke();
+
+      // Main gnarled roots (outer dark bark + inner wood + highlight)
+      ctx.strokeStyle = '#47260d';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, y + 9);
+      ctx.bezierCurveTo(x + 19, y + 16, x + 28, y + 36, x + s - 2, y + s - 8);
+      ctx.moveTo(x + s - 4, y + 12);
+      ctx.quadraticCurveTo(x + s * 0.45, y + s * 0.46, x + 5, y + s - 8);
       ctx.stroke();
 
       ctx.strokeStyle = '#9a5b25';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
-      ctx.moveTo(x + 4, y + 11);
-      ctx.bezierCurveTo(x + 20, y + 18, x + 28, y + 36, x + s - 4, y + s - 9);
-      ctx.moveTo(x + s - 6, y + 10);
-      ctx.quadraticCurveTo(x + s * 0.48, y + s * 0.48, x + 7, y + s - 9);
+      ctx.moveTo(x + 2, y + 9);
+      ctx.bezierCurveTo(x + 19, y + 16, x + 28, y + 36, x + s - 2, y + s - 8);
+      ctx.moveTo(x + s - 4, y + 12);
+      ctx.quadraticCurveTo(x + s * 0.45, y + s * 0.46, x + 5, y + s - 8);
       ctx.stroke();
 
-      // Bark highlight
-      ctx.strokeStyle = '#c47b3b';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#c98443';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(x + 7, y + 11);
-      ctx.quadraticCurveTo(x + 22, y + 22, x + 36, y + 35);
+      ctx.moveTo(x + 5, y + 9);
+      ctx.quadraticCurveTo(x + 20, y + 19, x + 37, y + 34);
       ctx.stroke();
+
+      // Overlapping soil clods so the roots sit inside the dirt
+      ctx.fillStyle = rootSoilKind === 'clay' ? '#8f3c20' : '#4e311d';
+      ctx.beginPath();
+      ctx.ellipse(x + 22, y + 25, 5, 3.2, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(x + 39, y + 38, 4.5, 2.8, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
       break;
     }
 
     case 'coffin': {
-      // Classic tapered hexagonal coffin inside dark soil
-      drawCavernBackdrop(ctx, x, y, s);
+      // Classic tapered hexagonal coffin buried in earth (or free-standing in crypts)
+      const buried = isBuriedInStratum(rows, r, c);
+      if (buried) {
+        drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      } else {
+        drawCavernBackdrop(ctx, x, y, s);
+      }
+
       const cx = x + s / 2;
+      // Recessed grave pocket shadow
+      ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, y + 3);
+      ctx.lineTo(cx + 12, y + 3);
+      ctx.lineTo(cx + 19.5, y + 18);
+      ctx.lineTo(cx + 14.5, y + s - 3);
+      ctx.lineTo(cx - 14.5, y + s - 3);
+      ctx.lineTo(cx - 19.5, y + 18);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.fillStyle = '#73411f';
       ctx.beginPath();
-      ctx.moveTo(cx - 11, y + 4);
-      ctx.lineTo(cx + 11, y + 4);
-      ctx.lineTo(cx + 18, y + 18);
-      ctx.lineTo(cx + 13, y + s - 4);
-      ctx.lineTo(cx - 13, y + s - 4);
-      ctx.lineTo(cx - 18, y + 18);
+      ctx.moveTo(cx - 10, y + 5);
+      ctx.lineTo(cx + 10, y + 5);
+      ctx.lineTo(cx + 17, y + 18);
+      ctx.lineTo(cx + 12, y + s - 5);
+      ctx.lineTo(cx - 12, y + s - 5);
+      ctx.lineTo(cx - 17, y + 18);
       ctx.closePath();
       ctx.fill();
 
@@ -584,17 +911,22 @@ function drawTile(
     }
 
     case 'gravel': {
-      // Loose rounded pebble mound (shakes right before collapsing)
-      drawCavernBackdrop(ctx, x, y, s);
+      // Loose rounded pebble pocket embedded in surrounding earth
+      drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      ctx.fillStyle = 'rgba(14, 11, 10, 0.55)';
+      ctx.beginPath();
+      ctx.roundRect(x + 4, y + 4, s - 8, s - 8, 10);
+      ctx.fill();
+
       const shakeX = tile.fuseTimer !== undefined ? Math.sin(time * 48) * 2.5 : 0;
       const pebbles = [
-        { px: 14, py: 15, r: 8, c: '#a8a29e' },
-        { px: 31, py: 13, r: 9, c: '#78716c' },
-        { px: 41, py: 24, r: 7, c: '#d6d3d1' },
-        { px: 12, py: 32, r: 8.5, c: '#78716c' },
-        { px: 26, py: 27, r: 9.5, c: '#a8a29e' },
-        { px: 20, py: 41, r: 7.5, c: '#d6d3d1' },
-        { px: 36, py: 39, r: 8, c: '#8c857e' },
+        { px: 15, py: 15, r: 7.5, c: '#a8a29e' },
+        { px: 31, py: 14, r: 8.5, c: '#78716c' },
+        { px: 39, py: 24, r: 6.5, c: '#d6d3d1' },
+        { px: 13, py: 32, r: 8, c: '#78716c' },
+        { px: 26, py: 27, r: 9, c: '#a8a29e' },
+        { px: 20, py: 40, r: 7, c: '#d6d3d1' },
+        { px: 35, py: 38, r: 7.5, c: '#8c857e' },
       ];
       for (const p of pebbles) {
         ctx.fillStyle = p.c;
@@ -620,7 +952,11 @@ function drawTile(
 
     case 'pipe':
     case 'steam_pipe': {
-      drawCavernBackdrop(ctx, x, y, s);
+      if (isBuriedInStratum(rows, r, c)) {
+        drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      } else {
+        drawCavernBackdrop(ctx, x, y, s);
+      }
       // Cylindrical brushed iron pipe
       const pipeGrad = ctx.createLinearGradient(x, y + 11, x, y + s - 11);
       pipeGrad.addColorStop(0, '#334155');
@@ -670,8 +1006,13 @@ function drawTile(
     }
 
     case 'dynamite': {
-      drawCavernBackdrop(ctx, x, y, s);
-      // Bundle of 3 red cylindrical dynamite sticks
+      // Bundle of TNT sticks buried inside a small earthen niche
+      const bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      ctx.fillStyle = 'rgba(10, 8, 8, 0.62)';
+      ctx.beginPath();
+      ctx.roundRect(x + 7, y + 8, s - 14, s - 12, 8);
+      ctx.fill();
+
       const stickXs = [x + 11, x + 21, x + 31];
       for (const sx of stickXs) {
         ctx.fillStyle = '#dc2626';
@@ -691,6 +1032,13 @@ function drawTile(
       ctx.font = 'bold 9px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('TNT', x + s / 2, y + 32);
+
+      // Soil clods partially burying the bottom of the TNT bundle
+      ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+      ctx.beginPath();
+      ctx.ellipse(x + 17, y + s - 6, 8, 3.8, 0.1, 0, Math.PI * 2);
+      ctx.ellipse(x + 34, y + s - 6, 8, 3.8, -0.1, 0, Math.PI * 2);
+      ctx.fill();
 
       // Fuse cord
       ctx.strokeStyle = '#d6d3d1';
@@ -732,19 +1080,43 @@ function drawTile(
     }
 
     case 'loot': {
-      const bob = Math.sin(time * 5 + x) * 3;
+      const buried = isBuriedInStratum(rows, r, c);
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      if (buried) {
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2 + 1, 13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const bob = buried ? 0 : Math.sin(time * 5 + x) * 3;
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
-      ctx.arc(x + s / 2, y + s / 2 + bob, 9, 0, Math.PI * 2);
+      ctx.arc(x + s / 2, y + s / 2 + bob, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = 2;
       ctx.stroke();
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(x + s / 2, y + s / 2 + 9, 11, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 
     case 'sharp_edge': {
-      const bob = Math.sin(time * 5 + y) * 3;
+      const buried = isBuriedInStratum(rows, r, c);
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      if (buried) {
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2 + 1, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const bob = buried ? 0 : Math.sin(time * 5 + y) * 3;
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
       ctx.moveTo(x + s / 2, y + 12 + bob);
@@ -756,19 +1128,47 @@ function drawTile(
       ctx.strokeStyle = '#e0f2fe';
       ctx.lineWidth = 2;
       ctx.stroke();
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(x + s / 2, y + s / 2 + 11, 11, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 
     case 'lantern_flare': {
-      const bob = Math.sin(time * 5 + x) * 3;
-      ctx.fillStyle = '#f97316';
+      const buried = isBuriedInStratum(rows, r, c);
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      if (buried) {
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2 + 1, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const bob = buried ? 0 : Math.sin(time * 5 + x) * 3;
+      // Brass & orange flare lantern / stick
+      ctx.fillStyle = '#ea580c';
       ctx.beginPath();
-      ctx.roundRect(x + s / 2 - 7, y + s / 2 - 10 + bob, 14, 20, 4);
+      ctx.roundRect(x + s / 2 - 7, y + s / 2 - 11 + bob, 14, 21, 4);
       ctx.fill();
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Top cap & glowing flame window
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(x + s / 2 - 5, y + s / 2 - 13 + bob, 10, 3);
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(x + s / 2, y + s / 2 + bob, 4, 0, Math.PI * 2);
+      ctx.arc(x + s / 2, y + s / 2 + bob, 4.5, 0, Math.PI * 2);
       ctx.fill();
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(x + s / 2, y + s / 2 + 10, 11, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
   }
@@ -844,7 +1244,12 @@ function drawPlayer(
   } else {
     const bob =
       player.grounded && Math.abs(player.vx) > 20 ? Math.sin(player.walkPhase * 14) * 2 : 0;
-    ctx.translate(0, bob);
+    const digProgress = player.digSwingTimer > 0 ? 1 - Math.min(1, player.digSwingTimer / 0.17) : 0;
+    const digLean =
+      player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 0.16 * player.facing : 0;
+    const digDip = player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 2.5 : 0;
+    ctx.translate(0, bob + digDip);
+    ctx.rotate(digLean);
   }
 
   if (buffActive && !death) {
@@ -896,18 +1301,62 @@ function drawPlayer(
     ctx.fillRect(player.facing > 0 ? 0 : -11, -17, 11, 3);
   }
 
-  // Shovel (points smoothly along aimAngle when aiming or swinging)
+  // Shovel + two-handed scooping animation
   if (drawShovel) {
-    const swingThrust =
-      player.digSwingTimer > 0
-        ? Math.sin((player.digSwingTimer / 0.15) * Math.PI) * 8
-        : 0;
-    const shovelRot = player.aimAngle - Math.PI / 2;
+    const isSwinging = player.digSwingTimer > 0;
+    const p = isSwinging ? 1 - Math.min(1, player.digSwingTimer / 0.17) : 0;
+    const dir = player.facing;
+
+    let scoopOffset = 0;
+    let thrust = 0;
+    let hasDirtOnBlade = false;
+
+    if (isSwinging) {
+      if (p < 0.32) {
+        // 1. Plunge shovel forward into the dirt
+        const t = p / 0.32;
+        thrust = t * 10;
+        scoopOffset = -0.45 * dir * t;
+      } else if (p < 0.78) {
+        // 2. Scoop & lift through an arc
+        const t = (p - 0.32) / 0.46;
+        thrust = 10 - t * 4;
+        scoopOffset = (-0.45 + t * 1.2) * dir;
+        hasDirtOnBlade = t < 0.85;
+      } else {
+        // 3. Fling dirt and recover
+        const t = (p - 0.78) / 0.22;
+        thrust = 6 * (1 - t);
+        scoopOffset = 0.75 * (1 - t) * dir;
+      }
+    }
+
+    const activeAimAngle = player.aimAngle + scoopOffset;
+    const shovelRot = activeAimAngle - Math.PI / 2;
+    const pivotX = Math.cos(activeAimAngle) * (5 + thrust);
+    const pivotY = Math.sin(activeAimAngle) * (5 + thrust) + 2;
+
+    // Arm & hand gripping the shovel handle
+    if (!handsUp) {
+      ctx.strokeStyle = coatTint;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(dir * 5, 1);
+      ctx.lineTo(pivotX - Math.cos(activeAimAngle) * 2, pivotY - Math.sin(activeAimAngle) * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = headTint;
+      ctx.beginPath();
+      ctx.arc(pivotX, pivotY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.save();
-    ctx.translate(Math.cos(player.aimAngle) * (6 + swingThrust), Math.sin(player.aimAngle) * (6 + swingThrust));
+    ctx.translate(pivotX, pivotY);
     ctx.rotate(shovelRot);
 
+    // Handle
     ctx.strokeStyle = '#92400e';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -915,6 +1364,7 @@ function drawPlayer(
     ctx.lineTo(0, 14);
     ctx.stroke();
 
+    // Blade
     ctx.fillStyle = buffActive ? '#38bdf8' : '#cbd5e1';
     ctx.beginPath();
     ctx.moveTo(-6, 13);
@@ -922,7 +1372,26 @@ function drawPlayer(
     ctx.lineTo(0, 23);
     ctx.closePath();
     ctx.fill();
+
+    // Dirt clump being scooped on blade
+    if (hasDirtOnBlade) {
+      ctx.fillStyle = '#784829';
+      ctx.beginPath();
+      ctx.arc(0, 17, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
+
+    // 180-degree motion swoosh arc during the scoop sweep
+    if (isSwinging && p >= 0.25 && p <= 0.85) {
+      ctx.strokeStyle = buffActive
+        ? 'rgba(56, 189, 248, 0.5)'
+        : 'rgba(251, 191, 36, 0.42)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 2, 26, player.aimAngle - Math.PI * 0.48, player.aimAngle + Math.PI * 0.48);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();

@@ -2,6 +2,15 @@ import type { CauseOfEnd, StratumId } from './types';
 
 export const GRID_COLS = 9;
 export const TILE_SIZE = 52;
+export const SUB_RES = 4;
+export const SUB_SIZE = TILE_SIZE / SUB_RES; // 13px
+export const SUB_FULL_MASK = 0xffff;
+export const BRUSH_RADIUS = 28;
+export const POWER_BRUSH_RADIUS = 35;
+export const SWEEP_RADIUS = 38;
+export const POWER_SWEEP_RADIUS = 45;
+export const SHOVEL_REACH = 36;
+export const MAX_POINTER_RANGE = 112;
 export const WALL_WIDTH = 46;
 export const CANVAS_WIDTH = GRID_COLS * TILE_SIZE + WALL_WIDTH * 2; // 560
 export const CANVAS_HEIGHT = 720;
@@ -9,8 +18,8 @@ export const CANVAS_HEIGHT = 720;
 export const METERS_PER_ROW = 1;
 export const CHECKPOINT_INTERVAL_ROWS = 150; // 150m, 300m, 450m...
 
-export const PLAYER_WIDTH = 30;
-export const PLAYER_HEIGHT = 40;
+export const PLAYER_WIDTH = 28;
+export const PLAYER_HEIGHT = 36;
 export const GRAVITY = 1280;
 export const MAX_FALL_SPEED = 560;
 export const MOVE_SPEED = 245;
