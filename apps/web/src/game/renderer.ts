@@ -8,11 +8,12 @@ import {
   SUB_FULL_MASK,
   SUB_RES,
   SUB_SIZE,
+  SURFACE_GROUND_ROW,
   TILE_SIZE,
   WALL_WIDTH,
   getStratumForDepth,
 } from './constants';
-import { isSubCellSolid } from './generator';
+import { castSpotlightRayY, findTopDugOpeningSpan, isSubCellSolid } from './generator';
 import type { AimTarget, DeathSequence, PlayerState, RenderState, Tile } from './types';
 
 interface NeighborMask {
@@ -98,9 +99,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-  // 2. Graveyard night sky near top
+  // 2. Graveyard night sky & surface mobsters near top
   if (state.cameraY < 260) {
-    drawGraveyardSurface(ctx, state.cameraY, state.time);
+    drawGraveyardSurface(ctx, state);
   }
 
   // 3. Side earth walls & depth ruler ticks
@@ -178,18 +179,25 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   }
 
   // 9. Darkness vignette + Rick's warm lantern glow
+  const surfaceAmbient =
+    !state.mobAlerted && state.cameraY < 140
+      ? stratum.ambientDarkness * 0.4
+      : stratum.ambientDarkness;
   drawLanternAndDarkness(
     ctx,
     state.player,
     state.cameraY,
-    stratum.ambientDarkness,
+    surfaceAmbient,
     state.flareBlindTimer > 0
   );
 
-  // 10. Gangster spotlight cone & descending cave-in ceiling
-  if (state.phase === 'playing' || state.phase === 'paused' || state.phase === 'dying') {
-    drawSpotlightAndGangsters(ctx, state);
+  // 10. Gangster spotlight cone & descending cave-in ceiling (only once alerted!)
+  if (
+    state.mobAlerted &&
+    (state.phase === 'playing' || state.phase === 'paused' || state.phase === 'dying')
+  ) {
     drawCollapseCeiling(ctx, state.collapseY - state.cameraY, state.time);
+    drawSpotlightAndGangsters(ctx, state);
   }
 
   // 11. Floating combat/score popups & escape prompt
@@ -234,15 +242,16 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   ctx.restore();
 }
 
-function drawGraveyardSurface(ctx: CanvasRenderingContext2D, cameraY: number, time: number): void {
-  const skyHeight = Math.max(0, 156 - cameraY);
-  if (skyHeight <= 0) return;
+function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const { cameraY, time } = state;
+  const surfaceY = SURFACE_GROUND_ROW * TILE_SIZE - cameraY;
+  if (surfaceY <= 0) return;
 
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, skyHeight);
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, surfaceY);
   skyGrad.addColorStop(0, '#070b14');
   skyGrad.addColorStop(1, '#141d2e');
   ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, skyHeight);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, surfaceY);
 
   // Full moon
   const moonY = 52 - cameraY * 0.4;
@@ -252,13 +261,48 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, cameraY: number, ti
   ctx.fill();
 
   // Tombstone silhouettes on the surface
-  const groundY = 148 - cameraY;
   ctx.fillStyle = '#0f172a';
-  const stones = [52, 118, 410, 488];
+  const stones = [36, 98, 434, 496];
   for (const sx of stones) {
     ctx.beginPath();
-    ctx.roundRect(sx, groundY - 38, 28, 38, [12, 12, 0, 0]);
+    ctx.roundRect(sx, surfaceY - 38, 28, 38, [12, 12, 0, 0]);
     ctx.fill();
+  }
+
+  // Mossy cemetery grass strip along the surface
+  ctx.fillStyle = '#1d3522';
+  ctx.fillRect(0, surfaceY - 4, CANVAS_WIDTH, 5);
+
+  // Casual flashlight beam from left mobster onto Rick's grave spot before alert
+  if (!state.mobAlerted) {
+    const beamGrad = ctx.createLinearGradient(154, surfaceY - 34, CANVAS_WIDTH / 2, surfaceY + 8);
+    beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
+    beamGrad.addColorStop(1, 'rgba(250, 204, 21, 0.04)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(154, surfaceY - 34);
+    ctx.lineTo(CANVAS_WIDTH / 2 + 44, surfaceY + 2);
+    ctx.lineTo(CANVAS_WIDTH / 2 - 36, surfaceY + 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Two Mobsters standing on the graveyard surface watching Rick
+  drawSurfaceMobster(ctx, 136, surfaceY, 1, 'flashlight', time, state.mobAlerted);
+  drawSurfaceMobster(ctx, 412, surfaceY, -1, 'tommy', time, state.mobAlerted);
+
+  // Subtle noir bark while watching on surface before alert
+  if (state.phase === 'playing' && !state.mobAlerted) {
+    const bark =
+      state.depthMeters < 3 ? '"Keep diggin\', old-timer..."' : '"Hey... he\'s goin\' too deep!"';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(58, surfaceY - 82, 170, 22, 6);
+    ctx.fill();
+    ctx.fillStyle = state.depthMeters < 3 ? '#fbbf24' : '#f87171';
+    ctx.font = 'bold 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(bark, 143, surfaceY - 67);
   }
 
   // Light noir rain streaks
@@ -266,7 +310,7 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, cameraY: number, ti
   ctx.lineWidth = 1;
   for (let i = 0; i < 24; i++) {
     const rx = (i * 53 + time * 90) % CANVAS_WIDTH;
-    const ry = (i * 37 + time * 320) % Math.max(20, skyHeight);
+    const ry = (i * 37 + time * 320) % Math.max(20, surfaceY);
     ctx.beginPath();
     ctx.moveTo(rx, ry);
     ctx.lineTo(rx - 4, ry + 12);
@@ -274,26 +318,87 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, cameraY: number, ti
   }
 }
 
-function drawSideWalls(ctx: CanvasRenderingContext2D, cameraY: number, wallColor: string): void {
-  ctx.fillStyle = wallColor;
-  ctx.fillRect(0, 0, WALL_WIDTH, CANVAS_HEIGHT);
-  ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, 0, WALL_WIDTH, CANVAS_HEIGHT);
+function drawSurfaceMobster(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  groundY: number,
+  facing: 1 | -1,
+  prop: 'flashlight' | 'tommy',
+  time: number,
+  alerted: boolean
+): void {
+  const sway = alerted ? Math.sin(time * 10) * 1.5 : Math.sin(time * 2 + x) * 0.6;
+  ctx.save();
+  ctx.translate(x + sway, groundY);
 
-  const firstMeter = Math.max(0, Math.floor(cameraY / TILE_SIZE / 10) * 10);
-  const lastMeter = Math.ceil((cameraY + CANVAS_HEIGHT) / TILE_SIZE / 10) * 10;
+  // Trenchcoat & legs
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.roundRect(-12, -36, 24, 36, [6, 6, 1, 1]);
+  ctx.fill();
+
+  // Coat collar
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-7, -36, 14, 5);
+
+  // Head
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.arc(0, -44, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fedora hat
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(-13, -50, 26, 3);
+  ctx.fillRect(-8, -57, 16, 8);
+
+  if (prop === 'flashlight') {
+    // Arm holding flashlight + glowing cigarette ember
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(facing > 0 ? 8 : -16, -30, 10, 4);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(facing > 0 ? 17 : -19, -30, 3, 4);
+
+    const ember = 0.55 + Math.sin(time * 6) * 0.45;
+    ctx.fillStyle = `rgba(249, 115, 22, ${ember})`;
+    ctx.beginPath();
+    ctx.arc(facing * 6, -42, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Tommy-gun silhouette held across chest
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-14, -26, 28, 4);
+    ctx.beginPath();
+    ctx.arc(facing * -2, -21, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawSideWalls(ctx: CanvasRenderingContext2D, cameraY: number, wallColor: string): void {
+  const wallTopY = Math.max(0, SURFACE_GROUND_ROW * TILE_SIZE - cameraY);
+  if (wallTopY < CANVAS_HEIGHT) {
+    ctx.fillStyle = wallColor;
+    ctx.fillRect(0, wallTopY, WALL_WIDTH, CANVAS_HEIGHT - wallTopY);
+    ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, wallTopY, WALL_WIDTH, CANVAS_HEIGHT - wallTopY);
+  }
+
+  const zeroOffset = SURFACE_GROUND_ROW - 1;
+  const firstMeter = Math.max(10, Math.floor((cameraY / TILE_SIZE - zeroOffset) / 10) * 10);
+  const lastMeter = Math.ceil(((cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 10) * 10;
 
   ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
   ctx.textAlign = 'right';
 
   for (let m = firstMeter; m <= lastMeter; m += 10) {
-    const y = m * TILE_SIZE - cameraY;
+    const y = (m + zeroOffset) * TILE_SIZE - cameraY;
+    if (y < wallTopY) continue;
     ctx.fillStyle = '#334155';
     ctx.fillRect(WALL_WIDTH - 10, y, 10, 2);
     ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, y, 10, 2);
-    if (m > 0) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(`${m}m`, WALL_WIDTH - 13, y + 4);
-    }
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(`${m}m`, WALL_WIDTH - 13, y + 4);
   }
 }
 
@@ -1504,43 +1609,126 @@ function drawLanternAndDarkness(
 }
 
 function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderState): void {
-  const beamX = WALL_WIDTH + state.spotlightX;
+  const rawOriginWorldY = Math.max(
+    SURFACE_GROUND_ROW * TILE_SIZE,
+    Math.max(state.cameraY, state.collapseY + 2)
+  );
+  const span = findTopDugOpeningSpan(state.rows, rawOriginWorldY, state.spotlightX);
+  const originWorldY = span.openingY;
+  const originScreenY = originWorldY - state.cameraY;
+
+  const maxWobble = Math.max(0, Math.min(10, span.halfWidth - 8));
+  const wobble = Math.sin(state.time * 3.4) * maxWobble;
+  const clampedCenterX = Math.max(
+    span.centerX - Math.max(0, span.halfWidth - 8),
+    Math.min(span.centerX + Math.max(0, span.halfWidth - 8), state.spotlightX)
+  );
+  const beamWorldX = clampedCenterX + wobble;
+  const beamX = WALL_WIDTH + beamWorldX;
   const blinded = state.flareBlindTimer > 0;
   const caught = state.phase === 'dying' && state.deathSequence?.cause === 'spotlight';
 
   if (!blinded) {
-    const beamGrad = ctx.createLinearGradient(beamX, 0, beamX, 340);
+    const maxBeamDist = 340;
+    const flicker = 0.82 + 0.18 * Math.sin(state.time * 27) * Math.cos(state.time * 11);
     const alertRatio = caught ? 1 : state.suspicion / 100;
     const r = Math.round(250 - alertRatio * 10);
     const g = Math.round(204 - alertRatio * 130);
     const b = Math.round(21 + alertRatio * 40);
+    const peakAlpha = (caught ? 0.56 : 0.36) * flicker;
 
-    beamGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${caught ? 0.55 : 0.36})`);
-    beamGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.02)`);
+    const rayCount = 24;
+    const topHalf = Math.min(16, Math.max(5, span.halfWidth - 2));
+    const botHalf = 78;
 
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(beamX - 18, 0);
-    ctx.lineTo(beamX + 18, 0);
-    ctx.lineTo(beamX + 92, 340);
-    ctx.lineTo(beamX - 92, 340);
-    ctx.closePath();
-    ctx.fill();
+    const rawTopX: number[] = [];
+    const rawBotX: number[] = [];
+    const rawHitY: number[] = [];
+
+    for (let i = 0; i <= rayCount; i++) {
+      const offsetNorm = (i / rayCount) * 2 - 1;
+      const sx = beamWorldX + offsetNorm * topHalf;
+      const ex = beamWorldX + offsetNorm * botHalf;
+      const hitY = castSpotlightRayY(state.rows, sx, ex, originWorldY, maxBeamDist);
+      const frac = Math.max(0, (hitY - originWorldY) / maxBeamDist);
+      rawTopX.push(sx);
+      rawBotX.push(sx + (ex - sx) * frac);
+      rawHitY.push(hitY);
+    }
+
+    // Smooth neighboring hit depths so 13px sub-cell steps look soft and organic
+    const smoothHitY = rawHitY.map((val, i) => {
+      const prev = rawHitY[Math.max(0, i - 1)];
+      const next = rawHitY[Math.min(rayCount, i + 1)];
+      return (prev + val * 2 + next) * 0.25;
+    });
+
+    for (let i = 0; i < rayCount; i++) {
+      const h0 = smoothHitY[i];
+      const h1 = smoothHitY[i + 1];
+      const maxH = Math.max(h0, h1);
+      if (maxH <= originWorldY + 6) continue;
+
+      const midFrac = (i + 0.5) / rayCount;
+      const edgeFade = Math.pow(Math.sin(midFrac * Math.PI), 1.45);
+      const sliceAlpha = peakAlpha * edgeFade;
+      if (sliceAlpha < 0.01) continue;
+
+      const xTop0 = WALL_WIDTH + rawTopX[i] - 0.5;
+      const xTop1 = WALL_WIDTH + rawTopX[i + 1] + 0.5;
+      const xBot0 = WALL_WIDTH + rawBotX[i] - 0.5;
+      const xBot1 = WALL_WIDTH + rawBotX[i + 1] + 0.5;
+      const yBot0 = h0 - state.cameraY;
+      const yBot1 = h1 - state.cameraY;
+      const gradBottomY = Math.max(originScreenY + 12, Math.max(yBot0, yBot1));
+
+      const sliceGrad = ctx.createLinearGradient(0, originScreenY, 0, gradBottomY);
+      sliceGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(sliceAlpha * 0.55).toFixed(3)})`);
+      sliceGrad.addColorStop(0.2, `rgba(${r}, ${g}, ${b}, ${sliceAlpha.toFixed(3)})`);
+      sliceGrad.addColorStop(0.72, `rgba(${r}, ${g}, ${b}, ${(sliceAlpha * 0.38).toFixed(3)})`);
+      sliceGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+
+      ctx.fillStyle = sliceGrad;
+      ctx.beginPath();
+      ctx.moveTo(xTop0, originScreenY);
+      ctx.lineTo(xTop1, originScreenY);
+      ctx.lineTo(xBot1, yBot1);
+      ctx.lineTo(xBot0, yBot0);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle soft glow pool where the center of the beam lands on earth
+    const midIdx = Math.floor(rayCount / 2);
+    const centerHitY = smoothHitY[midIdx];
+    if (centerHitY > originWorldY + 18 && centerHitY < originWorldY + maxBeamDist - 12) {
+      const poolX = WALL_WIDTH + rawBotX[midIdx];
+      const poolY = centerHitY - state.cameraY;
+      const poolGrad = ctx.createRadialGradient(poolX, poolY, 2, poolX, poolY, 28);
+      poolGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(peakAlpha * 0.45).toFixed(3)})`);
+      poolGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.fillStyle = poolGrad;
+      ctx.beginPath();
+      ctx.arc(poolX, poolY, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
+  // Mobster silhouette peering down right above the dug shaft opening
+  const gy = Math.max(10, originScreenY - 2);
   ctx.fillStyle = '#090d16';
-  const gx1 = Math.max(WALL_WIDTH + 24, Math.min(CANVAS_WIDTH - WALL_WIDTH - 44, beamX - 24));
+  const gx1 = Math.max(WALL_WIDTH + 20, Math.min(CANVAS_WIDTH - WALL_WIDTH - 20, beamX));
   ctx.beginPath();
-  ctx.arc(gx1, 14, 14, 0, Math.PI * 2);
+  ctx.arc(gx1, gy - 2, 12, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillRect(gx1 - 14, 6, 28, 4);
-  ctx.fillRect(gx1 - 9, 0, 18, 8);
+  ctx.fillRect(gx1 - 14, gy - 9, 28, 3.5);
+  ctx.fillRect(gx1 - 9, gy - 15, 18, 7);
 
   if (blinded) {
     ctx.fillStyle = '#fb923c';
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('BLINDED!', beamX, 26);
+    ctx.fillText('BLINDED!', gx1, gy + 16);
   }
 }
 

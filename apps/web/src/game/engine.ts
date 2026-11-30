@@ -9,6 +9,7 @@ import {
   JUMP_VELOCITY,
   MAX_FALL_SPEED,
   METERS_PER_ROW,
+  MOB_ALERT_DEPTH_METERS,
   MOVE_SPEED,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
@@ -19,6 +20,7 @@ import {
   STRATA_CONFIG,
   SUB_RES,
   SUB_SIZE,
+  SURFACE_GROUND_ROW,
   SWEEP_RADIUS,
   TILE_SIZE,
   WALL_WIDTH,
@@ -28,6 +30,8 @@ import {
   WorldGenerator,
   carveSubMaskCircle,
   carveSubMaskSweep,
+  castSpotlightRayY,
+  findTopDugOpeningSpan,
   isBrushCarvableTile,
   isDestructibleTile,
   isPointInShovelSweep,
@@ -90,7 +94,8 @@ export class DiggerGameEngine {
   private combo = 1;
   private maxCombo = 1;
   private comboTimer = 0;
-  private maxDepthRow = 0;
+  private maxDepthRow = SURFACE_GROUND_ROW - 1;
+  private mobAlerted = false;
   private obstaclesCleared = 0;
   private coffinsSmashed = 0;
   private checkpointsReached = 0;
@@ -142,16 +147,20 @@ export class DiggerGameEngine {
   private createInitialPlayer(): PlayerState {
     return {
       x: Math.floor(GRID_COLS / 2) * TILE_SIZE + (TILE_SIZE - PLAYER_WIDTH) / 2,
-      y: 1.2 * TILE_SIZE,
+      y: SURFACE_GROUND_ROW * TILE_SIZE - PLAYER_HEIGHT,
       vx: 0,
       vy: 0,
       facing: 1,
-      grounded: false,
+      grounded: true,
       digSwingTimer: 0,
       powerStrikeTimer: 0,
       walkPhase: 0,
       aimAngle: Math.PI / 2,
     };
+  }
+
+  private getDepthMeters(): number {
+    return Math.max(0, (this.maxDepthRow - (SURFACE_GROUND_ROW - 1)) * METERS_PER_ROW);
   }
 
   attachCanvas(canvas: HTMLCanvasElement): void {
@@ -292,9 +301,10 @@ export class DiggerGameEngine {
     this.rows = this.generator.generateRows(0, 60);
     this.player = this.createInitialPlayer();
     this.cameraY = 0;
-    this.collapseY = -140;
+    this.collapseY = (SURFACE_GROUND_ROW - 2) * TILE_SIZE;
     this.spotlightX = PLAYFIELD_WIDTH / 2;
     this.suspicion = 0;
+    this.mobAlerted = false;
     this.sharpEdgeTimer = 0;
     this.flareBlindTimer = 0;
     this.durationSeconds = 0;
@@ -302,7 +312,7 @@ export class DiggerGameEngine {
     this.combo = 1;
     this.maxCombo = 1;
     this.comboTimer = 0;
-    this.maxDepthRow = 0;
+    this.maxDepthRow = SURFACE_GROUND_ROW - 1;
     this.obstaclesCleared = 0;
     this.coffinsSmashed = 0;
     this.checkpointsReached = 0;
@@ -481,7 +491,8 @@ export class DiggerGameEngine {
       this.maxDepthRow = currentRow;
       this.score += gained * 5;
 
-      const checkpointIndex = Math.floor(currentRow / CHECKPOINT_INTERVAL_ROWS);
+      const depthRow = Math.max(0, currentRow - (SURFACE_GROUND_ROW - 1));
+      const checkpointIndex = Math.floor(depthRow / CHECKPOINT_INTERVAL_ROWS);
       if (
         checkpointIndex > 0 &&
         checkpointIndex * CHECKPOINT_INTERVAL_ROWS > this.lastCheckpointDepth
@@ -770,6 +781,7 @@ export class DiggerGameEngine {
             if (tile.subMask === 0) {
               this.breakTile(r, c, tile);
             } else if (carved > 0) {
+              tile.playerDug = true;
               this.score += carved * 2;
               this.comboTimer = 1.65;
             }
@@ -919,7 +931,7 @@ export class DiggerGameEngine {
     const cx = col * TILE_SIZE + TILE_SIZE / 2;
     const cy = row * TILE_SIZE + TILE_SIZE / 2;
 
-    this.rows[row][col] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+    this.rows[row][col] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
     this.obstaclesCleared++;
     this.combo = Math.min(8, this.combo + 1);
     this.maxCombo = Math.max(this.maxCombo, this.combo);
@@ -971,6 +983,10 @@ export class DiggerGameEngine {
       for (let c = leftCol; c <= rightCol; c++) {
         const tile = row[c];
         if (!tile) continue;
+
+        if (!isSolidTile(tile.type)) {
+          tile.playerDug = true;
+        }
 
         if (tile.type === 'escape_hatch') {
           touchingHatch = true;
@@ -1108,14 +1124,15 @@ export class DiggerGameEngine {
         if (isBrushCarvableTile(t.type)) {
           const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 1.48);
           if (carved > 0) {
+            t.playerDug = true;
             if (t.subMask === 0) {
-              this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+              this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
               this.obstaclesCleared++;
               this.score += 20;
             }
           }
         } else if (Math.abs(dr) <= 1 && Math.abs(dc) <= 1 && (isDestructibleTile(t.type) || t.type === 'boulder')) {
-          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.obstaclesCleared++;
           this.score += 20;
         }
@@ -1130,10 +1147,27 @@ export class DiggerGameEngine {
   }
 
   private updatePressure(dt: number): void {
-    const depth = this.maxDepthRow * METERS_PER_ROW;
+    const depth = this.getDepthMeters();
+
+    // Mobsters watch casually from the surface until Rick descends past MOB_ALERT_DEPTH_METERS
+    if (!this.mobAlerted) {
+      if (depth >= MOB_ALERT_DEPTH_METERS) {
+        this.mobAlerted = true;
+        this.collapseY = Math.min(this.player.y - TILE_SIZE * 2.5, (SURFACE_GROUND_ROW - 0.6) * TILE_SIZE);
+        soundFx.playWarning();
+        this.addFloatingText(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y - 26,
+          "HEY! HE'S BOLTING!",
+          '#ef4444'
+        );
+      } else {
+        return;
+      }
+    }
 
     // 1. Cave-In Ceiling descent (pauses briefly while standing on an escape hatch floor)
-    if (this.durationSeconds > 1.8 && !this.nearEscapeHatch) {
+    if (!this.nearEscapeHatch) {
       const baseSpeed = Math.min(88, 34 + depth * 0.17);
       this.collapseY += baseSpeed * dt;
       // Rubberband gently if player is diving ultra-fast
@@ -1148,22 +1182,37 @@ export class DiggerGameEngine {
       return;
     }
 
-    // 2. Gangster Spotlight Sweep
-    const sweepSpeed = 1.15 + Math.min(0.85, depth * 0.0025);
-    this.spotlightX =
-      PLAYFIELD_WIDTH / 2 + Math.sin(this.time * sweepSpeed) * (PLAYFIELD_WIDTH * 0.36);
+    // 2. Gangster Spotlight follows the dug opening at the top & probes down the tunnel
+    const rawOriginWorldY = Math.max(
+      SURFACE_GROUND_ROW * TILE_SIZE,
+      Math.max(this.cameraY, this.collapseY + 2)
+    );
+    const span = findTopDugOpeningSpan(
+      this.rows,
+      rawOriginWorldY,
+      this.player.x + PLAYER_WIDTH / 2
+    );
+    this.spotlightX += (span.centerX - this.spotlightX) * Math.min(1, dt * 6.5);
 
     if (this.flareBlindTimer > 0 || this.nearEscapeHatch) {
       this.suspicion = Math.max(0, this.suspicion - 35 * dt);
       return;
     }
 
-    const playerScreenY = this.player.y - this.cameraY;
+    const maxWobble = Math.max(0, Math.min(10, span.halfWidth - 8));
+    const beamCenterX = this.spotlightX + Math.sin(this.time * 3.4) * maxWobble;
     const playerCenterX = this.player.x + PLAYER_WIDTH / 2;
-    const inSpotlightCone = Math.abs(playerCenterX - this.spotlightX) < 68;
-    const nearTop = playerScreenY < 260;
+    const playerHeadY = this.player.y + 8;
+    const topHalf = Math.min(16, Math.max(5, span.halfWidth - 2));
+    const rayTopX =
+      beamCenterX + Math.max(-topHalf, Math.min(topHalf, (playerCenterX - beamCenterX) * 0.25));
+    const rayHitY = castSpotlightRayY(this.rows, rayTopX, playerCenterX, span.openingY, 340);
+    const inSpotlightCone =
+      Math.abs(playerCenterX - beamCenterX) < 60 &&
+      playerHeadY >= span.openingY - 8 &&
+      playerHeadY <= rayHitY + 10;
 
-    if (inSpotlightCone && nearTop) {
+    if (inSpotlightCone) {
       this.suspicion = Math.min(100, this.suspicion + 40 * dt);
       if (this.suspicion > 55) {
         soundFx.playWarning();
@@ -1235,7 +1284,7 @@ export class DiggerGameEngine {
 
     const run: RunStats = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      depthMeters: this.maxDepthRow * METERS_PER_ROW,
+      depthMeters: this.getDepthMeters(),
       durationSeconds: Number(this.durationSeconds.toFixed(1)),
       obstaclesCleared: this.obstaclesCleared,
       coffinsSmashed: this.coffinsSmashed,
@@ -1379,7 +1428,7 @@ export class DiggerGameEngine {
 
   private render(): void {
     if (!this.ctx || !this.canvas) return;
-    const depthMeters = this.maxDepthRow * METERS_PER_ROW;
+    const depthMeters = this.getDepthMeters();
 
     renderGame(this.ctx, {
       phase: this.phase,
@@ -1401,13 +1450,16 @@ export class DiggerGameEngine {
       depthMeters,
       deathSequence: this.deathSequence,
       aimTarget: this.computeAimTarget(),
+      mobAlerted: this.mobAlerted,
     });
   }
 
   getHudSnapshot(): HudSnapshot {
-    const depthMeters = this.maxDepthRow * METERS_PER_ROW;
+    const depthMeters = this.getDepthMeters();
     const stratum = getStratumForDepth(depthMeters);
-    const heatDist = Math.max(0, Math.round((this.player.y - this.collapseY) / TILE_SIZE));
+    const heatDist = this.mobAlerted
+      ? Math.max(0, Math.round((this.player.y - this.collapseY) / TILE_SIZE))
+      : Math.max(0, MOB_ALERT_DEPTH_METERS - depthMeters);
 
     return {
       phase: this.phase,
@@ -1429,6 +1481,7 @@ export class DiggerGameEngine {
       lastRun: this.lastRun,
       introBeat: this.introBeat,
       muted: soundFx.isMuted(),
+      mobAlerted: this.mobAlerted,
     };
   }
 

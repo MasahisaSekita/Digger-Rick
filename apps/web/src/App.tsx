@@ -24,6 +24,7 @@ const INITIAL_HUD: HudSnapshot = {
   lastRun: null,
   introBeat: 0,
   muted: false,
+  mobAlerted: false,
 };
 
 export default function App() {
@@ -390,17 +391,23 @@ export default function App() {
                   display: 'flex',
                   justifyContent: 'space-between',
                   fontSize: 12,
-                  color: hud.suspicion > 60 ? '#f87171' : '#cbd5e1',
+                  color: !hud.mobAlerted
+                    ? '#fbbf24'
+                    : hud.suspicion > 60
+                    ? '#f87171'
+                    : '#cbd5e1',
                 }}
               >
-                <span>Gangster Spotlight Suspicion</span>
-                <strong>{hud.suspicion}%</strong>
+                <span>
+                  {hud.mobAlerted ? 'Gangster Spotlight Suspicion' : 'Mobsters Watching (Surface)'}
+                </span>
+                <strong>{hud.mobAlerted ? `${hud.suspicion}%` : 'Calm'}</strong>
               </div>
               <div className="meter-track">
                 <div
                   className="meter-fill"
                   style={{
-                    width: `${hud.suspicion}%`,
+                    width: `${hud.mobAlerted ? hud.suspicion : 0}%`,
                     background:
                       hud.suspicion > 65
                         ? '#ef4444'
@@ -421,7 +428,11 @@ export default function App() {
                 color: '#94a3b8',
               }}
             >
-              <span>Cave-In Lead: {hud.heatDistanceMeters}m</span>
+              <span>
+                {hud.mobAlerted
+                  ? `Cave-In Lead: ${hud.heatDistanceMeters}m`
+                  : `Chase starts at: ${hud.depthMeters + hud.heatDistanceMeters}m`}
+              </span>
               <span>Checkpoints: {hud.checkpointsReached}</span>
             </div>
 

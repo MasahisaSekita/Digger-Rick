@@ -4,6 +4,7 @@ import {
   SUB_FULL_MASK,
   SUB_RES,
   SUB_SIZE,
+  SURFACE_GROUND_ROW,
   getStratumForDepth,
 } from './constants';
 import type { Tile, TileType } from './types';
@@ -192,6 +193,103 @@ export function carveSubMaskSweep(
   return carved;
 }
 
+export interface DugOpeningSpan {
+  centerX: number;
+  halfWidth: number;
+  openingY: number;
+}
+
+function isSubCellPlayerDug(rows: Tile[][], subRow: number, subCol: number): boolean {
+  if (subRow < 0 || subCol < 0 || subCol >= GRID_COLS * SUB_RES) return false;
+  const macroRow = Math.floor(subRow / SUB_RES);
+  const macroCol = Math.floor(subCol / SUB_RES);
+  const tile = rows[macroRow]?.[macroCol];
+  if (!tile || !tile.playerDug) return false;
+  return !isSubCellSolid(rows, subRow, subCol);
+}
+
+export function findTopDugOpeningSpan(
+  rows: Tile[][],
+  startWorldY: number,
+  targetWorldX: number
+): DugOpeningSpan {
+  const startSubRow = Math.max(SURFACE_GROUND_ROW * SUB_RES, Math.floor(startWorldY / SUB_SIZE));
+  const totalSubCols = GRID_COLS * SUB_RES;
+
+  for (let srOffset = 0; srOffset < SUB_RES * 3; srOffset++) {
+    const sr = startSubRow + srOffset;
+    let bestSpan: DugOpeningSpan | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+
+    let sc = 0;
+    while (sc < totalSubCols) {
+      if (!isSubCellPlayerDug(rows, sr, sc)) {
+        sc++;
+        continue;
+      }
+      const spanStart = sc;
+      while (sc < totalSubCols && isSubCellPlayerDug(rows, sr, sc)) {
+        sc++;
+      }
+      const spanEnd = sc - 1;
+      const centerX = ((spanStart + spanEnd + 1) * 0.5) * SUB_SIZE;
+      const halfWidth = Math.max(8, (spanEnd - spanStart + 1) * 0.5 * SUB_SIZE);
+      const dist = Math.abs(centerX - targetWorldX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestSpan = {
+          centerX,
+          halfWidth,
+          openingY: Math.max(startWorldY, sr * SUB_SIZE),
+        };
+      }
+    }
+
+    if (bestSpan !== null) {
+      return bestSpan;
+    }
+  }
+
+  return {
+    centerX: targetWorldX,
+    halfWidth: 16,
+    openingY: startWorldY,
+  };
+}
+
+export function findTopDugOpeningX(
+  rows: Tile[][],
+  startWorldY: number,
+  targetWorldX: number
+): number {
+  return findTopDugOpeningSpan(rows, startWorldY, targetWorldX).centerX;
+}
+
+export function castSpotlightRayY(
+  rows: Tile[][],
+  startWorldX: number,
+  endWorldX: number,
+  startWorldY: number,
+  maxDist: number
+): number {
+  const stepSize = SUB_SIZE * 0.5;
+  const steps = Math.max(1, Math.ceil(maxDist / stepSize));
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const wx = startWorldX + (endWorldX - startWorldX) * t;
+    const wy = startWorldY + maxDist * t;
+    const sr = Math.floor(wy / SUB_SIZE);
+    const sc = Math.max(0, Math.min(GRID_COLS * SUB_RES - 1, Math.floor(wx / SUB_SIZE)));
+
+    if (isSubCellSolid(rows, sr, sc)) {
+      return wy;
+    }
+  }
+
+  return startWorldY + maxDist;
+}
+
 export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
   const variant = Math.floor(rng() * 4);
   switch (type) {
@@ -251,9 +349,10 @@ export class WorldGenerator {
     let r = startRow;
 
     while (r < endRow) {
+      const depthRow = r - (SURFACE_GROUND_ROW - 1);
       // Checkpoint chamber every CHECKPOINT_INTERVAL_ROWS (150m, 300m, ...)
-      if (r >= CHECKPOINT_INTERVAL_ROWS && r % CHECKPOINT_INTERVAL_ROWS === 0) {
-        const chamber = this.buildCheckpointChamber(r);
+      if (depthRow >= CHECKPOINT_INTERVAL_ROWS && depthRow % CHECKPOINT_INTERVAL_ROWS === 0) {
+        const chamber = this.buildCheckpointChamber(depthRow);
         for (let i = 0; i < chamber.length && r < endRow; i++) {
           rows.push(chamber[i]);
           r++;
@@ -262,7 +361,11 @@ export class WorldGenerator {
       }
 
       // Occasional forgotten crypt open tunnel in deep zones (150m+)
-      if (r > 165 && r % 29 === 0 && r % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 6) {
+      if (
+        depthRow > 165 &&
+        depthRow % 29 === 0 &&
+        depthRow % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 6
+      ) {
         const crypt = this.buildCryptRoom();
         for (let i = 0; i < crypt.length && r < endRow; i++) {
           rows.push(crypt[i]);
@@ -279,20 +382,18 @@ export class WorldGenerator {
   }
 
   private generateSingleRow(rowIndex: number): Tile[] {
-    // Top of the graveyard: open grave pit at rows 0..3
-    if (rowIndex < 3) {
-      return Array.from({ length: GRID_COLS }, (_, col) =>
-        col >= 3 && col <= 5 ? createTile('empty', this.rng) : createTile('dirt', this.rng)
-      );
+    // Rows above SURFACE_GROUND_ROW are open graveyard surface sky/lawn
+    if (rowIndex < SURFACE_GROUND_ROW) {
+      return Array.from({ length: GRID_COLS }, () => createTile('empty', this.rng));
     }
 
-    if (rowIndex === 3) {
-      return Array.from({ length: GRID_COLS }, (_, col) =>
-        col >= 3 && col <= 5 ? createTile('dirt', this.rng) : createTile('root', this.rng)
-      );
+    // Surface topsoil row where Rick stands and starts digging
+    if (rowIndex === SURFACE_GROUND_ROW) {
+      return Array.from({ length: GRID_COLS }, () => createTile('dirt', this.rng));
     }
 
-    const stratum = getStratumForDepth(rowIndex);
+    const depthMeters = Math.max(0, rowIndex - (SURFACE_GROUND_ROW - 1));
+    const stratum = getStratumForDepth(depthMeters);
     const row: Tile[] = [];
 
     // Shift guaranteed diggable path column slightly left or right
@@ -403,8 +504,8 @@ export class WorldGenerator {
     return createTile('rock', this.rng);
   }
 
-  private buildCheckpointChamber(rowIndex: number): Tile[][] {
-    const hatchOnLeft = (rowIndex / CHECKPOINT_INTERVAL_ROWS) % 2 === 1;
+  private buildCheckpointChamber(depthRow: number): Tile[][] {
+    const hatchOnLeft = (depthRow / CHECKPOINT_INTERVAL_ROWS) % 2 === 1;
     const hatchCol = hatchOnLeft ? 1 : GRID_COLS - 2;
     const buffCol = hatchOnLeft ? GRID_COLS - 2 : 1;
 

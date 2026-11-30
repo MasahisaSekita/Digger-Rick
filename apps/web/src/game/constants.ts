@@ -16,6 +16,8 @@ export const CANVAS_WIDTH = GRID_COLS * TILE_SIZE + WALL_WIDTH * 2; // 560
 export const CANVAS_HEIGHT = 720;
 
 export const METERS_PER_ROW = 1;
+export const SURFACE_GROUND_ROW = 3;
+export const MOB_ALERT_DEPTH_METERS = 7;
 export const CHECKPOINT_INTERVAL_ROWS = 150; // 150m, 300m, 450m...
 
 export const PLAYER_WIDTH = 28;

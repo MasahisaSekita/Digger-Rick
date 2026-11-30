@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CHECKPOINT_INTERVAL_ROWS, GRID_COLS, SUB_FULL_MASK, SUB_SIZE } from './constants';
+import {
+  CHECKPOINT_INTERVAL_ROWS,
+  GRID_COLS,
+  SUB_FULL_MASK,
+  SUB_SIZE,
+  SURFACE_GROUND_ROW,
+  TILE_SIZE,
+} from './constants';
 import {
   WorldGenerator,
   carveSubMaskCircle,
   carveSubMaskSweep,
+  castSpotlightRayY,
   createTile,
+  findTopDugOpeningX,
   isPassableOrBreakable,
   isSubCellSolid,
 } from './generator';
@@ -38,15 +47,19 @@ describe('WorldGenerator', () => {
     const gen = new WorldGenerator(createSeededRng(1337));
     const rows = gen.generateRows(0, 320);
 
-    const firstCheckpointWindow = rows.slice(CHECKPOINT_INTERVAL_ROWS, CHECKPOINT_INTERVAL_ROWS + 3);
+    const offset = SURFACE_GROUND_ROW - 1;
+    const firstCheckpointWindow = rows.slice(
+      offset + CHECKPOINT_INTERVAL_ROWS,
+      offset + CHECKPOINT_INTERVAL_ROWS + 3
+    );
     const hasFirstHatch = firstCheckpointWindow.some((row) =>
       row.some((tile) => tile.type === 'escape_hatch')
     );
     expect(hasFirstHatch).toBe(true);
 
     const secondCheckpointWindow = rows.slice(
-      CHECKPOINT_INTERVAL_ROWS * 2,
-      CHECKPOINT_INTERVAL_ROWS * 2 + 3
+      offset + CHECKPOINT_INTERVAL_ROWS * 2,
+      offset + CHECKPOINT_INTERVAL_ROWS * 2 + 3
     );
     const hasSecondHatch = secondCheckpointWindow.some((row) =>
       row.some((tile) => tile.type === 'escape_hatch')
@@ -97,5 +110,27 @@ describe('WorldGenerator', () => {
     expect(isSubCellSolid(rows, 2, 4)).toBe(false);
     // Far left sub-cell behind Rick remains solid
     expect(isSubCellSolid(rows, 1, 0)).toBe(true);
+  });
+
+  it('tracks the top player-dug opening, ignores untouched air pockets, and stops rays on solid earth', () => {
+    const gen = new WorldGenerator(createSeededRng(7));
+    const rows = gen.generateRows(0, 10);
+
+    // Untouched natural air pocket on col 7 (playerDug = false/undefined)
+    rows[3][7] = createTile('empty');
+    // Player-dug opening on col 2
+    rows[3][2] = { ...createTile('empty'), playerDug: true };
+    rows[4][2] = { ...createTile('empty'), playerDug: true };
+
+    const startY = SURFACE_GROUND_ROW * TILE_SIZE;
+    // Even if targetWorldX is near col 7, spotlight ignores the untouched air pocket
+    const openingX = findTopDugOpeningX(rows, startY, 7 * TILE_SIZE + 26);
+    expect(openingX).toBeGreaterThanOrEqual(2 * TILE_SIZE);
+    expect(openingX).toBeLessThanOrEqual(3 * TILE_SIZE);
+
+    // Ray down col 2 passes through rows 3..4 and stops on solid dirt at row 5
+    const hitY = castSpotlightRayY(rows, 2 * TILE_SIZE + 26, 2 * TILE_SIZE + 26, startY, 340);
+    expect(hitY).toBeGreaterThanOrEqual(5 * TILE_SIZE);
+    expect(hitY).toBeLessThan(6 * TILE_SIZE);
   });
 });

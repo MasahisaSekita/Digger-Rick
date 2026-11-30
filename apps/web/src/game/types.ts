@@ -36,6 +36,8 @@ export interface Tile {
   triggered?: boolean;
   /** 16-bit 4x4 sub-cell bitmask for brush-carved earth tiles (0xffff = intact) */
   subMask?: number;
+  /** True when the player actually dug or passed through this tile */
+  playerDug?: boolean;
 }
 
 export type CauseOfEnd =
@@ -89,6 +91,7 @@ export interface HudSnapshot {
   lastRun: RunStats | null;
   introBeat: number;
   muted: boolean;
+  mobAlerted: boolean;
 }
 
 export interface Particle {
@@ -175,4 +178,5 @@ export interface RenderState {
   depthMeters: number;
   deathSequence: DeathSequence | null;
   aimTarget: AimTarget | null;
+  mobAlerted: boolean;
 }
