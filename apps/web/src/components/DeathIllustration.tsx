@@ -1,0 +1,144 @@
+import type { CauseOfEnd } from '../game/types';
+
+interface DeathIllustrationProps {
+  cause: CauseOfEnd;
+}
+
+export function DeathIllustration({ cause }: DeathIllustrationProps) {
+  return (
+    <div className="death-art-frame" aria-hidden="true">
+      <svg viewBox="0 0 240 116" className="death-art-svg">
+        <defs>
+          <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#141926" />
+            <stop offset="100%" stopColor="#090c12" />
+          </linearGradient>
+          <linearGradient id="beamCone" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgba(250, 204, 21, 0.55)" />
+            <stop offset="100%" stopColor="rgba(239, 68, 68, 0.08)" />
+          </linearGradient>
+          <radialGradient id="boomGlow" cx="50%" cy="60%" r="55%">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="50%" stopColor="#f97316" />
+            <stop offset="100%" stopColor="rgba(220, 38, 38, 0)" />
+          </radialGradient>
+        </defs>
+
+        <rect width="240" height="116" rx="10" fill="url(#cardBg)" />
+
+        {cause === 'spotlight' && (
+          <g>
+            {/* Spotlight beam pinning Rick */}
+            <polygon points="88,0 152,0 198,116 42,116" fill="url(#beamCone)" />
+            {/* Mobster silhouettes at top */}
+            <circle cx="92" cy="14" r="8" fill="#05070c" />
+            <rect x="80" y="7" width="24" height="3" fill="#05070c" />
+            <circle cx="148" cy="14" r="8" fill="#05070c" />
+            <rect x="136" y="7" width="24" height="3" fill="#05070c" />
+            {/* Rick with hands up */}
+            <rect x="108" y="66" width="24" height="28" rx="6" fill="#334155" />
+            <circle cx="120" cy="54" r="10" fill="#e2b89b" />
+            <ellipse cx="120" cy="44" rx="12" ry="4.5" fill="#475569" />
+            <rect x="114" y="55" width="12" height="3.5" fill="#cbd5e1" />
+            {/* Arms raised */}
+            <path d="M108 72 L94 52 M132 72 L146 52" stroke="#334155" strokeWidth="5" strokeLinecap="round" />
+            {/* Dropped shovel on ground */}
+            <path d="M148 98 L174 88" stroke="#92400e" strokeWidth="3.5" strokeLinecap="round" />
+            <polygon points="174,84 184,88 176,94" fill="#cbd5e1" />
+            <text x="120" y="34" textAnchor="middle" fill="#f87171" fontSize="11" fontWeight="900">
+              FREEZE!
+            </text>
+          </g>
+        )}
+
+        {(cause === 'cave_in' || cause === 'falling_rubble') && (
+          <g>
+            {/* Mound of dirt and boulders */}
+            <path d="M22,106 Q68,54 120,58 Q172,54 218,106 Z" fill="#4e311d" />
+            <circle cx="88" cy="76" r="16" fill="#64748b" stroke="#1e293b" strokeWidth="2" />
+            <circle cx="124" cy="68" r="19" fill="#78716c" stroke="#292524" strokeWidth="2" />
+            <circle cx="152" cy="80" r="14" fill="#475569" stroke="#1e293b" strokeWidth="2" />
+            {cause === 'falling_rubble' && (
+              <>
+                <circle cx="102" cy="28" r="7" fill="#a8a29e" stroke="#292524" strokeWidth="1.5" />
+                <circle cx="142" cy="20" r="6" fill="#78716c" stroke="#292524" strokeWidth="1.5" />
+                <path d="M102 10 L102 20 M142 6 L142 13" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="3 2" />
+              </>
+            )}
+            {/* Rick's boots & shovel sticking out */}
+            <rect x="64" y="88" width="14" height="8" rx="3" fill="#0f172a" transform="rotate(-14 64 88)" />
+            <rect x="158" y="92" width="14" height="8" rx="3" fill="#0f172a" transform="rotate(16 158 92)" />
+            <path d="M124 68 L138 30" stroke="#92400e" strokeWidth="4" strokeLinecap="round" />
+            <ellipse cx="110" cy="54" rx="11" ry="4.5" fill="#475569" transform="rotate(-18 110 54)" />
+          </g>
+        )}
+
+        {cause === 'steam_pipe' && (
+          <g>
+            {/* Iron pipe & red valve */}
+            <rect x="14" y="84" width="110" height="20" fill="#475569" />
+            <rect x="14" y="87" width="110" height="5" fill="#94a3b8" />
+            <rect x="64" y="74" width="14" height="12" fill="#b45309" />
+            <circle cx="71" cy="94" r="7" fill="#ef4444" stroke="#0f172a" strokeWidth="2" />
+            {/* Billowing steam blast */}
+            <polygon points="65,76 77,76 116,12 26,12" fill="rgba(241, 245, 249, 0.35)" />
+            <circle cx="62" cy="48" r="14" fill="rgba(241, 245, 249, 0.72)" />
+            <circle cx="84" cy="36" r="17" fill="rgba(226, 232, 240, 0.65)" />
+            <circle cx="60" cy="22" r="12" fill="rgba(248, 250, 252, 0.6)" />
+            {/* Flushed red Rick jumping in shock */}
+            <g transform="translate(154, 46)">
+              <rect x="-11" y="10" width="22" height="24" rx="5" fill="#334155" />
+              <circle cx="0" cy="-2" r="10" fill="#f87171" />
+              <rect x="-6" y="0" width="12" height="3" fill="#cbd5e1" />
+              <ellipse cx="0" cy="-14" rx="11" ry="4" fill="#475569" transform="rotate(12)" />
+            </g>
+            <text x="155" y="24" textAnchor="middle" fill="#fb7185" fontSize="11" fontWeight="900">
+              PSSSHHH!!
+            </text>
+          </g>
+        )}
+
+        {cause === 'dynamite' && (
+          <g>
+            {/* Big explosion burst */}
+            <circle cx="120" cy="68" r="50" fill="url(#boomGlow)" />
+            <polygon
+              points="120,16 132,42 162,28 148,56 182,66 148,78 164,104 132,90 120,112 108,90 76,104 92,78 58,66 92,56 78,28 108,42"
+              fill="#f97316"
+              stroke="#fde047"
+              strokeWidth="2"
+            />
+            {/* Rick's soot silhouette & flying flat cap */}
+            <g transform="translate(168, 36) rotate(32)">
+              <rect x="-8" y="-2" width="16" height="18" rx="4" fill="#1c1917" />
+              <circle cx="0" cy="-10" r="7.5" fill="#57534e" />
+            </g>
+            <ellipse cx="72" cy="26" rx="11" ry="4.5" fill="#475569" transform="rotate(-28 72 26)" />
+            <text x="120" y="72" textAnchor="middle" fill="#7f1d1d" fontSize="14" fontWeight="900">
+              KABOOM!
+            </text>
+          </g>
+        )}
+
+        {cause === 'escaped' && (
+          <g>
+            {/* Glowing green exit hatch & escape tunnel */}
+            <rect x="0" y="92" width="240" height="24" fill="#1e293b" />
+            <path d="M84,92 L84,36 A36,30 0 0,1 156,36 L156,92 Z" fill="#064e3b" stroke="#34d399" strokeWidth="3" />
+            <text x="120" y="54" textAnchor="middle" fill="#a7f3d0" fontSize="10" fontWeight="900">
+              EXIT
+            </text>
+            {/* Rick tipping his cap as he walks out */}
+            <rect x="110" y="62" width="20" height="24" rx="5" fill="#334155" />
+            <circle cx="120" cy="52" r="8.5" fill="#e2b89b" />
+            <ellipse cx="124" cy="40" rx="10" ry="4" fill="#475569" transform="rotate(14 124 40)" />
+            {/* Gold sparkle accents */}
+            <circle cx="56" cy="40" r="3" fill="#fbbf24" />
+            <circle cx="184" cy="34" r="3.5" fill="#34d399" />
+            <circle cx="196" cy="64" r="2.5" fill="#fbbf24" />
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+}

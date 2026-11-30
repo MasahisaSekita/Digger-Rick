@@ -10,6 +10,7 @@ import {
   MAX_FALL_SPEED,
   METERS_PER_ROW,
   MOB_ALERT_DEPTH_METERS,
+  MOB_BARKS,
   MOVE_SPEED,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
@@ -25,6 +26,7 @@ import {
   TILE_SIZE,
   WALL_WIDTH,
   getStratumForDepth,
+  pickCauseQuip,
 } from './constants';
 import {
   WorldGenerator,
@@ -48,6 +50,8 @@ import type {
   FloatingText,
   GamePhase,
   HudSnapshot,
+  MobBark,
+  MobBarkTone,
   Particle,
   PlayerState,
   RunStats,
@@ -96,6 +100,8 @@ export class DiggerGameEngine {
   private comboTimer = 0;
   private maxDepthRow = SURFACE_GROUND_ROW - 1;
   private mobAlerted = false;
+  private mobBark: MobBark | null = null;
+  private mobBarkCooldown = 0;
   private obstaclesCleared = 0;
   private coffinsSmashed = 0;
   private checkpointsReached = 0;
@@ -305,6 +311,8 @@ export class DiggerGameEngine {
     this.spotlightX = PLAYFIELD_WIDTH / 2;
     this.suspicion = 0;
     this.mobAlerted = false;
+    this.mobBark = null;
+    this.mobBarkCooldown = 0;
     this.sharpEdgeTimer = 0;
     this.flareBlindTimer = 0;
     this.durationSeconds = 0;
@@ -944,6 +952,9 @@ export class DiggerGameEngine {
     } else if (tile.type === 'coffin') {
       points = 50;
       this.coffinsSmashed++;
+      if (this.mobAlerted && Math.random() < 0.35) {
+        this.triggerMobBark('coffin', 'angry', 2.6);
+      }
       const roll = Math.random();
       if (roll < 0.35) {
         points += 75;
@@ -994,22 +1005,25 @@ export class DiggerGameEngine {
         }
 
         if (tile.type === 'loot') {
-          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.score += 100 * this.combo;
           soundFx.playPickup('loot');
           this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, `+${100 * this.combo}`, '#fbbf24');
         } else if (tile.type === 'sharp_edge') {
-          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.sharpEdgeTimer = 7.5;
           soundFx.playPickup('buff');
           this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'RAZOR SHOVEL!', '#38bdf8');
         } else if (tile.type === 'lantern_flare') {
-          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.flareBlindTimer = 5.5;
           this.suspicion = 0;
           this.collapseY = Math.min(this.collapseY, this.cameraY - 170);
           soundFx.playPickup('flare');
           this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'FLARE BLIND!', '#fb923c');
+          if (this.mobAlerted) {
+            this.triggerMobBark('blinded', 'blinded', 3.4, true);
+          }
         }
       }
     }
@@ -1107,6 +1121,9 @@ export class DiggerGameEngine {
   private detonateDynamite(centerRow: number, centerCol: number): void {
     soundFx.playExplosion();
     this.shakeAmount = 11;
+    if (this.mobAlerted && Math.random() < 0.55) {
+      this.triggerMobBark('dynamite', 'angry', 2.6);
+    }
 
     const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
     const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
@@ -1155,6 +1172,7 @@ export class DiggerGameEngine {
         this.mobAlerted = true;
         this.collapseY = Math.min(this.player.y - TILE_SIZE * 2.5, (SURFACE_GROUND_ROW - 0.6) * TILE_SIZE);
         soundFx.playWarning();
+        this.triggerMobBark('alert', 'alert', 2.6, true);
         this.addFloatingText(
           this.player.x + PLAYER_WIDTH / 2,
           this.player.y - 26,
@@ -1217,8 +1235,14 @@ export class DiggerGameEngine {
       if (this.suspicion > 55) {
         soundFx.playWarning();
       }
+      if (this.suspicion > 68) {
+        this.triggerMobBark('alert', 'alert', 2.4);
+      }
     } else {
       this.suspicion = Math.max(0, this.suspicion - 24 * dt);
+      if (this.mobBarkCooldown <= 0 && !this.mobBark && Math.random() < dt * 0.28) {
+        this.triggerMobBark('ambient', 'angry', 2.7);
+      }
     }
 
     if (this.suspicion >= 100) {
@@ -1226,7 +1250,30 @@ export class DiggerGameEngine {
     }
   }
 
+  private triggerMobBark(
+    category: keyof typeof MOB_BARKS,
+    tone: MobBarkTone,
+    duration = 2.8,
+    force = false
+  ): void {
+    if (!force && (this.mobBark !== null || this.mobBarkCooldown > 0)) return;
+    const pool = MOB_BARKS[category];
+    const text = pool[Math.floor(Math.random() * pool.length)];
+    this.mobBark = { text, timer: duration, maxTimer: duration, tone };
+    this.mobBarkCooldown = 5.5;
+  }
+
   private updateEffects(dt: number): void {
+    if (this.mobBarkCooldown > 0) {
+      this.mobBarkCooldown = Math.max(0, this.mobBarkCooldown - dt);
+    }
+    if (this.mobBark) {
+      this.mobBark.timer -= dt;
+      if (this.mobBark.timer <= 0) {
+        this.mobBark = null;
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -1293,6 +1340,7 @@ export class DiggerGameEngine {
       escaped,
       checkpointsReached: this.checkpointsReached,
       causeOfEnd: cause,
+      endQuip: pickCauseQuip(cause),
       playedAt: new Date().toISOString(),
     };
 
@@ -1451,6 +1499,7 @@ export class DiggerGameEngine {
       deathSequence: this.deathSequence,
       aimTarget: this.computeAimTarget(),
       mobAlerted: this.mobAlerted,
+      mobBark: this.mobBark,
     });
   }
 

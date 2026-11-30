@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DeathIllustration } from './components/DeathIllustration';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
 import { loadGuestProfile } from './game/storage';
@@ -322,10 +323,13 @@ export default function App() {
                 >
                   {hud.lastRun.escaped ? 'Escaped Alive' : 'Run Ended'}
                 </span>
-                <h2 className="noir-title" style={{ fontSize: 25 }}>
+                <DeathIllustration cause={hud.lastRun.causeOfEnd} />
+                <h2 className="noir-title" style={{ fontSize: 24 }}>
                   {endMeta.title}
                 </h2>
-                <p className="noir-subtitle">{endMeta.quip}</p>
+                <p className="noir-subtitle" style={{ fontStyle: 'italic' }}>
+                  {hud.lastRun.endQuip ?? endMeta.quips[0]}
+                </p>
 
                 <div className="stat-grid" style={{ marginBottom: 16 }}>
                   <div className="stat-box">

@@ -59,6 +59,7 @@ export interface RunStats {
   escaped: boolean;
   checkpointsReached: number;
   causeOfEnd: CauseOfEnd;
+  endQuip?: string;
   playedAt: string;
 }
 
@@ -158,6 +159,15 @@ export interface DeathSequence {
   impactY?: number;
 }
 
+export type MobBarkTone = 'blinded' | 'alert' | 'angry';
+
+export interface MobBark {
+  text: string;
+  timer: number;
+  maxTimer: number;
+  tone: MobBarkTone;
+}
+
 export interface RenderState {
   phase: GamePhase;
   introBeat: number;
@@ -179,4 +189,5 @@ export interface RenderState {
   deathSequence: DeathSequence | null;
   aimTarget: AimTarget | null;
   mobAlerted: boolean;
+  mobBark: MobBark | null;
 }

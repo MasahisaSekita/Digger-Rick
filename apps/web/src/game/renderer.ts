@@ -14,7 +14,7 @@ import {
   getStratumForDepth,
 } from './constants';
 import { castSpotlightRayY, findTopDugOpeningSpan, isSubCellSolid } from './generator';
-import type { AimTarget, DeathSequence, PlayerState, RenderState, Tile } from './types';
+import type { AimTarget, DeathSequence, MobBark, PlayerState, RenderState, Tile } from './types';
 
 interface NeighborMask {
   top: boolean;
@@ -1714,22 +1714,75 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
     }
   }
 
-  // Mobster silhouette peering down right above the dug shaft opening
-  const gy = Math.max(10, originScreenY - 2);
-  ctx.fillStyle = '#090d16';
-  const gx1 = Math.max(WALL_WIDTH + 20, Math.min(CANVAS_WIDTH - WALL_WIDTH - 20, beamX));
-  ctx.beginPath();
-  ctx.arc(gx1, gy - 2, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillRect(gx1 - 14, gy - 9, 28, 3.5);
-  ctx.fillRect(gx1 - 9, gy - 15, 18, 7);
-
-  if (blinded) {
+  if (state.mobBark && state.phase === 'playing') {
+    drawMobSpeechBubble(ctx, state.mobBark, beamX, originScreenY);
+  } else if (blinded) {
+    const gy = Math.max(18, originScreenY + 12);
+    const gx1 = Math.max(WALL_WIDTH + 32, Math.min(CANVAS_WIDTH - WALL_WIDTH - 32, beamX));
     ctx.fillStyle = '#fb923c';
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('BLINDED!', gx1, gy + 16);
+    ctx.fillText('BLINDED!', gx1, gy);
   }
+}
+
+function drawMobSpeechBubble(
+  ctx: CanvasRenderingContext2D,
+  bark: MobBark,
+  beamX: number,
+  originScreenY: number
+): void {
+  const alpha = Math.min(1, bark.timer * 2.5, (bark.maxTimer - bark.timer) * 6 + 0.25);
+  if (alpha <= 0.02) return;
+
+  const accent =
+    bark.tone === 'blinded' ? '#fb923c' : bark.tone === 'alert' ? '#ef4444' : '#fbbf24';
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = 'bold 11px "Segoe UI", system-ui, sans-serif';
+  const textWidth = ctx.measureText(bark.text).width;
+  const boxW = Math.min(CANVAS_WIDTH - WALL_WIDTH * 2 - 12, textWidth + 22);
+  const boxH = 26;
+  const halfW = boxW / 2;
+
+  const bubbleX = Math.max(
+    WALL_WIDTH + halfW + 6,
+    Math.min(CANVAS_WIDTH - WALL_WIDTH - halfW - 6, beamX)
+  );
+  const bubbleY = Math.max(46, Math.min(180, originScreenY + 26));
+  const tailTipX = Math.max(bubbleX - halfW + 14, Math.min(bubbleX + halfW - 14, beamX));
+
+  // Speech bubble box
+  ctx.fillStyle = 'rgba(11, 15, 24, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(bubbleX - halfW, bubbleY, boxW, boxH, 7);
+  ctx.fill();
+
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Comic pointer tail toward the light above
+  ctx.fillStyle = 'rgba(11, 15, 24, 0.92)';
+  ctx.beginPath();
+  ctx.moveTo(tailTipX - 6, bubbleY + 1);
+  ctx.lineTo(tailTipX, bubbleY - 8);
+  ctx.lineTo(tailTipX + 6, bubbleY + 1);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = accent;
+  ctx.beginPath();
+  ctx.moveTo(tailTipX - 6, bubbleY);
+  ctx.lineTo(tailTipX, bubbleY - 8);
+  ctx.lineTo(tailTipX + 6, bubbleY);
+  ctx.stroke();
+
+  ctx.fillStyle = accent;
+  ctx.textAlign = 'center';
+  ctx.fillText(bark.text, bubbleX, bubbleY + 17);
+  ctx.restore();
 }
 
 function drawCollapseCeiling(ctx: CanvasRenderingContext2D, screenCollapseY: number, time: number): void {

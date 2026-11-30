@@ -107,6 +107,22 @@ body {
   line-height: 1.5;
 }
 
+.death-art-frame {
+  width: 100%;
+  max-width: 248px;
+  margin: 4px auto 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #334155;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.death-art-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .speech-box {
   background: #0f141e;
   border-left: 3px solid #fbbf24;

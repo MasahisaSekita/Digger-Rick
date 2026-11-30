@@ -81,29 +81,93 @@ export function getStratumForDepth(depthMeters: number): StratumId {
   return 'topsoil';
 }
 
-export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quip: string }> = {
+export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }> = {
   spotlight: {
     title: 'Caught in the Spotlight',
-    quip: '"Hold it right there, old-timer. Nobody walks out on a grave."',
+    quips: [
+      '"Hold it right there, old-timer. Nobody walks out on their own funeral."',
+      'Note to self: next time, dig under a shady oak tree first.',
+      'Turns out 40-watt flashlights beat thirty years on the shovel.',
+      'Should have kept your head down when the boys peeked into the hole.',
+    ],
   },
   cave_in: {
     title: 'Buried by Cave-In',
-    quip: 'The graveyard dirt finally settled its tab.',
+    quips: [
+      'Looks like you finally hit that six-foot quota after all.',
+      "Free burial, zero paperwork. St. Jude's Cemetery thanks you.",
+      'The dirt above had one rule: dig faster than gravity.',
+      'The graveyard dirt finally settled its tab.',
+    ],
   },
   steam_pipe: {
     title: 'Scalded by Utility Main',
-    quip: 'City maintenance never did mark that high-pressure steam line.',
+    quips: [
+      'City maintenance never did mark that high-pressure steam line.',
+      'Steamed like a street-cart hot dog at 11:55 PM.',
+      'Looked for an escape tunnel, found the municipal boiler instead.',
+      'Pro tip: when the brass valve glows red, step back.',
+    ],
   },
   dynamite: {
     title: 'Blasted by Smuggler Dynamite',
-    quip: 'Too close to the fuse. Thirty years of digging, zero years in demolition.',
+    quips: [
+      'Thirty years of digging, zero years in bomb disposal.',
+      'Good news: you cleared the boulders. Bad news: also your boots.',
+      "The mob didn't even have to pull a trigger for that one.",
+      'That fuse was shorter than a Monday morning temper.',
+    ],
   },
   falling_rubble: {
     title: 'Crushed by Loose Gravel',
-    quip: 'Never stand under gravel when you pull the plug.',
+    quips: [
+      'Never stand under loose gravel when you pull the plug.',
+      'Rule #1 of grave digging: pebbles fall down, not sideways.',
+      'Death by driveway gravel. Not quite the blaze of glory.',
+      "That's what happens when you tickle an unstable gravel pocket.",
+    ],
   },
   escaped: {
     title: 'Clean Getaway!',
-    quip: 'Out through the drain tunnel while the boys upstairs are still staring into a hole.',
+    quips: [
+      'Out through the drain tunnel while the boys upstairs are still staring into a hole.',
+      'Left your flat cap behind as a decoy. Veteran gravedigger move.',
+      "First round at the diner's on whatever gold teeth you pocketed.",
+      'Nothing says retirement like vanishing through a storm drain.',
+    ],
   },
 };
+
+export function pickCauseQuip(cause: CauseOfEnd, rng: () => number = Math.random): string {
+  const pool = CAUSE_LABELS[cause].quips;
+  return pool[Math.floor(rng() * pool.length) % pool.length];
+}
+
+export const MOB_BARKS = {
+  blinded: [
+    'MY EYES! WHO THREW A FLARE?!',
+    "AGH! I CAN'T SEE A THING!",
+    'DID HE JUST FLASHBANG US?!',
+    "MY RETINAS! WHERE'D HE GO?!",
+  ],
+  alert: [
+    "HOLD IT RIGHT THERE, POPS!",
+    "WE SEE YOUR SHOVEL! DON'T MOVE!",
+    'LIGHT HIM UP, BOYS!',
+  ],
+  coffin: [
+    'DID HE JUST SMASH A COFFIN?!',
+    'HEY! SHOW SOME RESPECT DOWN THERE!',
+  ],
+  dynamite: [
+    'WAS THAT DYNAMITE?!',
+    "WHERE'D THE OLD MAN GET TNT?!",
+  ],
+  ambient: [
+    "WHERE'D THE OLD MAN GO?!",
+    "STOP DIGGIN' AND GET BACK HERE!",
+    'HOW DEEP DOES THIS GRAVEYARD GO?!',
+    'CHECK THE OTHER SHAFT!',
+    "HE'S STILL DOWN THERE SOMEWHERE!",
+  ],
+} as const;
