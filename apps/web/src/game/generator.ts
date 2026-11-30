@@ -1,0 +1,288 @@
+import { CHECKPOINT_INTERVAL_ROWS, GRID_COLS, getStratumForDepth } from './constants';
+import type { Tile, TileType } from './types';
+
+export type RngFn = () => number;
+
+export function isSolidTile(type: TileType): boolean {
+  return (
+    type !== 'empty' &&
+    type !== 'escape_hatch' &&
+    type !== 'loot' &&
+    type !== 'sharp_edge' &&
+    type !== 'lantern_flare'
+  );
+}
+
+export function isDestructibleTile(type: TileType): boolean {
+  return (
+    type === 'dirt' ||
+    type === 'clay' ||
+    type === 'rock' ||
+    type === 'root' ||
+    type === 'coffin' ||
+    type === 'gravel' ||
+    type === 'dynamite'
+  );
+}
+
+export function isPassableOrBreakable(type: TileType): boolean {
+  return !isSolidTile(type) || isDestructibleTile(type);
+}
+
+export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
+  const variant = Math.floor(rng() * 4);
+  switch (type) {
+    case 'empty':
+    case 'escape_hatch':
+    case 'loot':
+    case 'sharp_edge':
+    case 'lantern_flare':
+      return { type, hp: 0, maxHp: 0, variant };
+    case 'dirt':
+    case 'gravel':
+    case 'dynamite':
+      return { type, hp: 1, maxHp: 1, variant };
+    case 'clay':
+    case 'root':
+    case 'coffin':
+      return { type, hp: 2, maxHp: 2, variant };
+    case 'rock':
+      return { type, hp: 3, maxHp: 3, variant };
+    case 'steam_pipe':
+      return {
+        type,
+        hp: Number.POSITIVE_INFINITY,
+        maxHp: Number.POSITIVE_INFINITY,
+        variant,
+        steamPhase: rng() * 3.4,
+        steamActive: false,
+      };
+    case 'pipe':
+    case 'boulder':
+    case 'crypt_brick':
+    default:
+      return {
+        type,
+        hp: Number.POSITIVE_INFINITY,
+        maxHp: Number.POSITIVE_INFINITY,
+        variant,
+      };
+  }
+}
+
+export class WorldGenerator {
+  private rng: RngFn;
+  private pathCol = Math.floor(GRID_COLS / 2);
+
+  constructor(rng: RngFn = Math.random) {
+    this.rng = rng;
+  }
+
+  /**
+   * Generates a deterministic chunk of rows starting at `startRow` up to `endRow` (exclusive).
+   */
+  generateRows(startRow: number, endRow: number): Tile[][] {
+    const rows: Tile[][] = [];
+    let r = startRow;
+
+    while (r < endRow) {
+      // Checkpoint chamber every CHECKPOINT_INTERVAL_ROWS (150m, 300m, ...)
+      if (r >= CHECKPOINT_INTERVAL_ROWS && r % CHECKPOINT_INTERVAL_ROWS === 0) {
+        const chamber = this.buildCheckpointChamber(r);
+        for (let i = 0; i < chamber.length && r < endRow; i++) {
+          rows.push(chamber[i]);
+          r++;
+        }
+        continue;
+      }
+
+      // Occasional forgotten crypt open tunnel in deep zones (150m+)
+      if (r > 165 && r % 29 === 0 && r % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 6) {
+        const crypt = this.buildCryptRoom();
+        for (let i = 0; i < crypt.length && r < endRow; i++) {
+          rows.push(crypt[i]);
+          r++;
+        }
+        continue;
+      }
+
+      rows.push(this.generateSingleRow(r));
+      r++;
+    }
+
+    return rows;
+  }
+
+  private generateSingleRow(rowIndex: number): Tile[] {
+    // Top of the graveyard: open grave pit at rows 0..3
+    if (rowIndex < 3) {
+      return Array.from({ length: GRID_COLS }, (_, col) =>
+        col >= 3 && col <= 5 ? createTile('empty', this.rng) : createTile('dirt', this.rng)
+      );
+    }
+
+    if (rowIndex === 3) {
+      return Array.from({ length: GRID_COLS }, (_, col) =>
+        col >= 3 && col <= 5 ? createTile('dirt', this.rng) : createTile('root', this.rng)
+      );
+    }
+
+    const stratum = getStratumForDepth(rowIndex);
+    const row: Tile[] = [];
+
+    // Shift guaranteed diggable path column slightly left or right
+    const step = this.rng();
+    if (step < 0.32 && this.pathCol > 1) {
+      this.pathCol--;
+    } else if (step > 0.68 && this.pathCol < GRID_COLS - 2) {
+      this.pathCol++;
+    }
+
+    for (let col = 0; col < GRID_COLS; col++) {
+      row.push(this.pickTileForStratum(stratum, rowIndex, col));
+    }
+
+    // Inject occasional horizontal utility pipe in clay_mains / bedrock
+    if ((stratum === 'clay_mains' || stratum === 'bedrock') && rowIndex % 11 === 0) {
+      const fromLeft = this.rng() < 0.5;
+      const pipeLen = 2 + Math.floor(this.rng() * 2);
+      for (let i = 0; i < pipeLen; i++) {
+        const c = fromLeft ? i : GRID_COLS - 1 - i;
+        const isTip = i === pipeLen - 1;
+        row[c] = createTile(isTip && this.rng() < 0.72 ? 'steam_pipe' : 'pipe', this.rng);
+      }
+    }
+
+    // Guarantee a 2-column navigable corridor so no row can soft-lock the player
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    if (!isPassableOrBreakable(row[this.pathCol].type)) {
+      row[this.pathCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+    }
+    if (!isPassableOrBreakable(row[neighborCol].type)) {
+      row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+    }
+
+    return row;
+  }
+
+  private baseFillForStratum(stratum: ReturnType<typeof getStratumForDepth>): TileType {
+    switch (stratum) {
+      case 'topsoil':
+        return 'dirt';
+      case 'clay_mains':
+        return 'clay';
+      case 'crypts':
+        return this.rng() < 0.5 ? 'clay' : 'rock';
+      case 'bedrock':
+        return 'rock';
+    }
+  }
+
+  private pickTileForStratum(
+    stratum: ReturnType<typeof getStratumForDepth>,
+    rowIndex: number,
+    col: number
+  ): Tile {
+    const roll = this.rng();
+
+    if (stratum === 'topsoil') {
+      if (roll < 0.06) return createTile('empty', this.rng);
+      if (roll < 0.14) return createTile('root', this.rng);
+      if (roll < 0.21) return createTile('coffin', this.rng);
+      if (roll < 0.27 && rowIndex > 12) return createTile('boulder', this.rng);
+      if (roll < 0.31 && rowIndex > 18) return createTile('gravel', this.rng);
+      if (roll < 0.34) return createTile('loot', this.rng);
+      if (roll < 0.355 && rowIndex > 20) return createTile('sharp_edge', this.rng);
+      return createTile('dirt', this.rng);
+    }
+
+    if (stratum === 'clay_mains') {
+      if (roll < 0.07) return createTile('empty', this.rng);
+      if (roll < 0.15) return createTile('gravel', this.rng);
+      if (roll < 0.22) return createTile('root', this.rng);
+      if (roll < 0.29) return createTile('coffin', this.rng);
+      if (roll < 0.36) return createTile('boulder', this.rng);
+      if (roll < 0.4) return createTile('dynamite', this.rng);
+      if (roll < 0.43) return createTile('loot', this.rng);
+      if (roll < 0.445) return createTile('lantern_flare', this.rng);
+      if (roll < 0.62) return createTile('dirt', this.rng);
+      return createTile('clay', this.rng);
+    }
+
+    if (stratum === 'crypts') {
+      if (col === 0 || col === GRID_COLS - 1) {
+        return this.rng() < 0.35 ? createTile('crypt_brick', this.rng) : createTile('rock', this.rng);
+      }
+      if (roll < 0.14) return createTile('empty', this.rng);
+      if (roll < 0.23) return createTile('coffin', this.rng);
+      if (roll < 0.3) return createTile('gravel', this.rng);
+      if (roll < 0.37) return createTile('boulder', this.rng);
+      if (roll < 0.42) return createTile('dynamite', this.rng);
+      if (roll < 0.46) return createTile('loot', this.rng);
+      if (roll < 0.478) return createTile('sharp_edge', this.rng);
+      if (roll < 0.492) return createTile('lantern_flare', this.rng);
+      if (roll < 0.72) return createTile('clay', this.rng);
+      return createTile('rock', this.rng);
+    }
+
+    // bedrock (endless mode 260m+)
+    if (roll < 0.11) return createTile('empty', this.rng);
+    if (roll < 0.19) return createTile('gravel', this.rng);
+    if (roll < 0.27) return createTile('boulder', this.rng);
+    if (roll < 0.34) return createTile('coffin', this.rng);
+    if (roll < 0.4) return createTile('dynamite', this.rng);
+    if (roll < 0.44) return createTile('loot', this.rng);
+    if (roll < 0.46) return createTile('sharp_edge', this.rng);
+    if (roll < 0.475) return createTile('lantern_flare', this.rng);
+    if (roll < 0.62) return createTile('clay', this.rng);
+    return createTile('rock', this.rng);
+  }
+
+  private buildCheckpointChamber(rowIndex: number): Tile[][] {
+    const hatchOnLeft = (rowIndex / CHECKPOINT_INTERVAL_ROWS) % 2 === 1;
+    const hatchCol = hatchOnLeft ? 1 : GRID_COLS - 2;
+    const buffCol = hatchOnLeft ? GRID_COLS - 2 : 1;
+
+    const r0 = Array.from({ length: GRID_COLS }, (_, col) => {
+      if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+      if (col >= 3 && col <= 5) return createTile('empty', this.rng);
+      return createTile('empty', this.rng);
+    });
+
+    const r1 = Array.from({ length: GRID_COLS }, (_, col) => {
+      if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+      if (col === hatchCol) return createTile('escape_hatch', this.rng);
+      if (col === buffCol) return createTile('lantern_flare', this.rng);
+      if (col === Math.floor(GRID_COLS / 2)) return createTile('loot', this.rng);
+      return createTile('empty', this.rng);
+    });
+
+    const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
+      if (col >= 3 && col <= 5) return createTile('dirt', this.rng);
+      return createTile('crypt_brick', this.rng);
+    });
+
+    this.pathCol = Math.floor(GRID_COLS / 2);
+    return [r0, r1, r2];
+  }
+
+  private buildCryptRoom(): Tile[][] {
+    const r0 = Array.from({ length: GRID_COLS }, (_, col) =>
+      col === 0 || col === GRID_COLS - 1 ? createTile('crypt_brick', this.rng) : createTile('empty', this.rng)
+    );
+    const r1 = Array.from({ length: GRID_COLS }, (_, col) => {
+      if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+      if (col === 2 || col === GRID_COLS - 3) return createTile('coffin', this.rng);
+      if (col === 4) return createTile('loot', this.rng);
+      return createTile('empty', this.rng);
+    });
+    const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
+      if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+      if (col === 1 || col === GRID_COLS - 2) return createTile('steam_pipe', this.rng);
+      if (col >= 3 && col <= 5) return createTile('gravel', this.rng);
+      return createTile('clay', this.rng);
+    });
+    this.pathCol = 4;
+    return [r0, r1, r2];
+  }
+}

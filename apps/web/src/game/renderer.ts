@@ -1,0 +1,1101 @@
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  GRID_COLS,
+  PLAYER_HEIGHT,
+  PLAYER_WIDTH,
+  STRATA_CONFIG,
+  TILE_SIZE,
+  WALL_WIDTH,
+  getStratumForDepth,
+} from './constants';
+import type { AimTarget, DeathSequence, PlayerState, RenderState, Tile } from './types';
+
+interface NeighborMask {
+  top: boolean;
+  right: boolean;
+  bottom: boolean;
+  left: boolean;
+  topType?: Tile['type'];
+  leftType?: Tile['type'];
+  rightType?: Tile['type'];
+  bottomType?: Tile['type'];
+}
+
+function isMergeableEarth(type: Tile['type']): boolean {
+  return type === 'dirt' || type === 'clay' || type === 'rock';
+}
+
+function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
+  const topTile = rows[r - 1]?.[c];
+  const botTile = rows[r + 1]?.[c];
+  const leftTile = c > 0 ? rows[r]?.[c - 1] : undefined;
+  const rightTile = c < GRID_COLS - 1 ? rows[r]?.[c + 1] : undefined;
+
+  return {
+    top: topTile ? isMergeableEarth(topTile.type) : false,
+    bottom: botTile ? isMergeableEarth(botTile.type) : false,
+    left: c === 0 ? true : Boolean(leftTile && isMergeableEarth(leftTile.type)),
+    right: c === GRID_COLS - 1 ? true : Boolean(rightTile && isMergeableEarth(rightTile.type)),
+    topType: topTile?.type,
+    bottomType: botTile?.type,
+    leftType: leftTile?.type,
+    rightType: rightTile?.type,
+  };
+}
+
+export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const stratumId = getStratumForDepth(state.depthMeters);
+  const stratum = STRATA_CONFIG[stratumId];
+
+  ctx.save();
+
+  // Camera shake
+  if (state.shakeAmount > 0.2) {
+    const sx = (Math.random() - 0.5) * state.shakeAmount * 2;
+    const sy = (Math.random() - 0.5) * state.shakeAmount * 2;
+    ctx.translate(sx, sy);
+  }
+
+  // 1. Background gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+  bgGrad.addColorStop(0, stratum.bgTop);
+  bgGrad.addColorStop(1, stratum.bgBottom);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // 2. Graveyard night sky near top
+  if (state.cameraY < 260) {
+    drawGraveyardSurface(ctx, state.cameraY, state.time);
+  }
+
+  // 3. Side earth walls & depth ruler ticks
+  drawSideWalls(ctx, state.cameraY, stratum.wallColor);
+
+  // 4. Visible tile grid (with top-neighbor awareness for organic silhouettes)
+  const firstRow = Math.max(0, Math.floor(state.cameraY / TILE_SIZE) - 1);
+  const lastRow = Math.min(
+    state.rows.length - 1,
+    Math.ceil((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 1
+  );
+
+  for (let r = firstRow; r <= lastRow; r++) {
+    const row = state.rows[r];
+    if (!row) continue;
+    const screenY = r * TILE_SIZE - state.cameraY;
+
+    for (let c = 0; c < GRID_COLS; c++) {
+      const tile = row[c];
+      const screenX = WALL_WIDTH + c * TILE_SIZE;
+      const neighbors = getNeighborMask(state.rows, r, c);
+      drawTile(ctx, tile, screenX, screenY, state.time, neighbors);
+    }
+  }
+
+  // 4b. Aim target reticle when pointing/holding to dig
+  if (state.phase === 'playing' && state.aimTarget) {
+    drawAimTarget(ctx, state.aimTarget, state.cameraY, state.sharpEdgeTimer > 0, state.time);
+  }
+
+  // 5. Falling gravel rubble hazards (jagged stone chunks)
+  for (const rubble of state.fallingRubble) {
+    const rx = WALL_WIDTH + rubble.x;
+    const ry = rubble.y - state.cameraY;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.fillStyle = '#9ca3af';
+    ctx.beginPath();
+    ctx.moveTo(-11, -4);
+    ctx.lineTo(-3, -12);
+    ctx.lineTo(10, -7);
+    ctx.lineTo(12, 5);
+    ctx.lineTo(2, 11);
+    ctx.lineTo(-10, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. Player (Digger Rick) + Death-specific character animation
+  drawPlayer(
+    ctx,
+    state.player,
+    state.cameraY,
+    state.sharpEdgeTimer > 0,
+    state.time,
+    state.phase === 'dying' ? state.deathSequence : null
+  );
+
+  // 7. Particles
+  for (const p of state.particles) {
+    const alpha = Math.max(0, p.life / p.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(WALL_WIDTH + p.x - p.size / 2, p.y - state.cameraY - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // 8. Death shockwaves / muzzle flashes / crush debris overlays
+  if (state.phase === 'dying' && state.deathSequence) {
+    drawDeathOverlayEffects(ctx, state.deathSequence, state.player, state.cameraY);
+  }
+
+  // 9. Darkness vignette + Rick's warm lantern glow
+  drawLanternAndDarkness(
+    ctx,
+    state.player,
+    state.cameraY,
+    stratum.ambientDarkness,
+    state.flareBlindTimer > 0
+  );
+
+  // 10. Gangster spotlight cone & descending cave-in ceiling
+  if (state.phase === 'playing' || state.phase === 'paused' || state.phase === 'dying') {
+    drawSpotlightAndGangsters(ctx, state);
+    drawCollapseCeiling(ctx, state.collapseY - state.cameraY, state.time);
+  }
+
+  // 11. Floating combat/score popups & escape prompt
+  ctx.textAlign = 'center';
+  for (const ft of state.floatingTexts) {
+    const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
+    ctx.globalAlpha = alpha;
+    ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#000000';
+    ctx.fillText(ft.text, WALL_WIDTH + ft.x + 1, ft.y - state.cameraY + 1);
+    ctx.fillStyle = ft.color;
+    ctx.fillText(ft.text, WALL_WIDTH + ft.x, ft.y - state.cameraY);
+  }
+  ctx.globalAlpha = 1;
+
+  if (state.nearEscapeHatch && state.phase === 'playing') {
+    const pulse = 0.78 + Math.sin(state.time * 7) * 0.22;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.92)';
+    const px = WALL_WIDTH + state.player.x + PLAYER_WIDTH / 2;
+    const py = state.player.y - state.cameraY - 22;
+    ctx.beginPath();
+    ctx.roundRect(px - 86, py - 18, 172, 26, 6);
+    ctx.fill();
+    ctx.fillStyle = '#06281e';
+    ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('PRESS [E] TO ESCAPE!', px, py - 1);
+    ctx.restore();
+  }
+
+  // 12. Suspicion edge danger pulse
+  if (state.suspicion > 35 && state.phase === 'playing') {
+    const intensity = Math.min(0.45, ((state.suspicion - 35) / 65) * 0.45);
+    const pulse = 0.7 + 0.3 * Math.sin(state.time * 12);
+    ctx.strokeStyle = `rgba(239, 68, 68, ${intensity * pulse})`;
+    ctx.lineWidth = 18;
+    ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  }
+
+  ctx.restore();
+}
+
+function drawGraveyardSurface(ctx: CanvasRenderingContext2D, cameraY: number, time: number): void {
+  const skyHeight = Math.max(0, 156 - cameraY);
+  if (skyHeight <= 0) return;
+
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, skyHeight);
+  skyGrad.addColorStop(0, '#070b14');
+  skyGrad.addColorStop(1, '#141d2e');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, skyHeight);
+
+  // Full moon
+  const moonY = 52 - cameraY * 0.4;
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+  ctx.beginPath();
+  ctx.arc(CANVAS_WIDTH - 95, moonY, 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tombstone silhouettes on the surface
+  const groundY = 148 - cameraY;
+  ctx.fillStyle = '#0f172a';
+  const stones = [52, 118, 410, 488];
+  for (const sx of stones) {
+    ctx.beginPath();
+    ctx.roundRect(sx, groundY - 38, 28, 38, [12, 12, 0, 0]);
+    ctx.fill();
+  }
+
+  // Light noir rain streaks
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 24; i++) {
+    const rx = (i * 53 + time * 90) % CANVAS_WIDTH;
+    const ry = (i * 37 + time * 320) % Math.max(20, skyHeight);
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx - 4, ry + 12);
+    ctx.stroke();
+  }
+}
+
+function drawSideWalls(ctx: CanvasRenderingContext2D, cameraY: number, wallColor: string): void {
+  ctx.fillStyle = wallColor;
+  ctx.fillRect(0, 0, WALL_WIDTH, CANVAS_HEIGHT);
+  ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, 0, WALL_WIDTH, CANVAS_HEIGHT);
+
+  const firstMeter = Math.max(0, Math.floor(cameraY / TILE_SIZE / 10) * 10);
+  const lastMeter = Math.ceil((cameraY + CANVAS_HEIGHT) / TILE_SIZE / 10) * 10;
+
+  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
+  ctx.textAlign = 'right';
+
+  for (let m = firstMeter; m <= lastMeter; m += 10) {
+    const y = m * TILE_SIZE - cameraY;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(WALL_WIDTH - 10, y, 10, 2);
+    ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, y, 10, 2);
+    if (m > 0) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(`${m}m`, WALL_WIDTH - 13, y + 4);
+    }
+  }
+}
+
+function earthColorForType(type?: Tile['type']): string {
+  if (type === 'clay') return '#8f3c20';
+  if (type === 'rock') return '#434d5c';
+  return '#4e311d';
+}
+
+function drawTunnelCornerFillets(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  s: number,
+  n: NeighborMask
+): void {
+  const r = 11;
+  const drawWedge = (cx: number, cy: number, ax: number, ay: number, bx: number, by: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ax, ay);
+    ctx.quadraticCurveTo(cx, cy, bx, by);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  if (n.top && n.left && isMergeableEarth(n.topType ?? 'empty')) {
+    drawWedge(x, y, x + r, y, x, y + r, earthColorForType(n.topType));
+  }
+  if (n.top && n.right && isMergeableEarth(n.topType ?? 'empty')) {
+    drawWedge(x + s, y, x + s - r, y, x + s, y + r, earthColorForType(n.topType));
+  }
+  if (n.bottom && n.left && isMergeableEarth(n.bottomType ?? 'empty')) {
+    drawWedge(x, y + s, x + r, y + s, x, y + s - r, earthColorForType(n.bottomType));
+  }
+  if (n.bottom && n.right && isMergeableEarth(n.bottomType ?? 'empty')) {
+    drawWedge(x + s, y + s, x + s - r, y + s, x + s, y + s - r, earthColorForType(n.bottomType));
+  }
+}
+
+function drawExposedEarthRim(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  s: number,
+  n: NeighborMask,
+  rimColor: string
+): void {
+  ctx.strokeStyle = rimColor;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  if (!n.top) {
+    ctx.moveTo(x + (!n.left ? 12 : 0), y + 1);
+    ctx.lineTo(x + s - (!n.right ? 12 : 0), y + 1);
+  }
+  if (!n.bottom) {
+    ctx.moveTo(x + (!n.left ? 12 : 0), y + s - 1);
+    ctx.lineTo(x + s - (!n.right ? 12 : 0), y + s - 1);
+  }
+  if (!n.left) {
+    ctx.moveTo(x + 1, y + (!n.top ? 12 : 0));
+    ctx.lineTo(x + 1, y + s - (!n.bottom ? 12 : 0));
+  }
+  if (!n.right) {
+    ctx.moveTo(x + s - 1, y + (!n.top ? 12 : 0));
+    ctx.lineTo(x + s - 1, y + s - (!n.bottom ? 12 : 0));
+  }
+  ctx.stroke();
+}
+
+function drawAimTarget(
+  ctx: CanvasRenderingContext2D,
+  target: AimTarget,
+  cameraY: number,
+  buffActive: boolean,
+  time: number
+): void {
+  const tx = WALL_WIDTH + target.col * TILE_SIZE;
+  const ty = target.row * TILE_SIZE - cameraY;
+  const s = TILE_SIZE;
+  const pad = target.isDigging ? 3 + Math.sin(time * 28) * 1.5 : 4;
+  const color = !target.isDestructible
+    ? 'rgba(148, 163, 184, 0.7)'
+    : buffActive
+    ? 'rgba(56, 189, 248, 0.95)'
+    : 'rgba(251, 191, 36, 0.9)';
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = target.isDigging ? 3 : 2;
+  const len = 11;
+
+  ctx.beginPath();
+  // Top-left bracket
+  ctx.moveTo(tx + pad, ty + pad + len);
+  ctx.lineTo(tx + pad, ty + pad);
+  ctx.lineTo(tx + pad + len, ty + pad);
+  // Top-right bracket
+  ctx.moveTo(tx + s - pad - len, ty + pad);
+  ctx.lineTo(tx + s - pad, ty + pad);
+  ctx.lineTo(tx + s - pad, ty + pad + len);
+  // Bottom-right bracket
+  ctx.moveTo(tx + s - pad, ty + s - pad - len);
+  ctx.lineTo(tx + s - pad, ty + s - pad);
+  ctx.lineTo(tx + s - pad - len, ty + s - pad);
+  // Bottom-left bracket
+  ctx.moveTo(tx + pad + len, ty + s - pad);
+  ctx.lineTo(tx + pad, ty + s - pad);
+  ctx.lineTo(tx + pad, ty + s - pad - len);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCavernBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  ctx.fillStyle = 'rgba(10, 8, 8, 0.42)';
+  ctx.fillRect(x, y, s, s);
+}
+
+function drawTile(
+  ctx: CanvasRenderingContext2D,
+  tile: Tile,
+  x: number,
+  y: number,
+  time: number,
+  n: NeighborMask
+): void {
+  const s = TILE_SIZE;
+  const tl = !n.top && !n.left ? 14 : 0;
+  const tr = !n.top && !n.right ? 14 : 0;
+  const br = !n.bottom && !n.right ? 14 : 0;
+  const bl = !n.bottom && !n.left ? 14 : 0;
+
+  switch (tile.type) {
+    case 'empty': {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      ctx.fillRect(x, y, s, s);
+      // Concave organic earth fillets at tunnel corners
+      drawTunnelCornerFillets(ctx, x, y, s, n);
+      return;
+    }
+
+    case 'dirt': {
+      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
+      ctx.fillStyle = tile.variant % 2 === 0 ? '#573722' : '#4e311d';
+      ctx.beginPath();
+      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+      ctx.fill();
+
+      // Organic cross-section top lip where exposed to air above
+      if (!n.top) {
+        ctx.fillStyle = '#7c5134';
+        ctx.beginPath();
+        ctx.roundRect(x + (tl ? 2 : 0), y + 1, s - (tl ? 2 : 0) - (tr ? 2 : 0), 7, [
+          tl ? 10 : 0,
+          tr ? 10 : 0,
+          3,
+          3,
+        ]);
+        ctx.fill();
+      }
+      drawExposedEarthRim(ctx, x, y, s, n, '#26160c');
+
+      ctx.fillStyle = '#3a2213';
+      for (let i = 0; i < 4; i++) {
+        const cx = x + 12 + ((i * 15 + tile.variant * 13) % (s - 24));
+        const cy = y + 14 + ((i * 17 + tile.variant * 9) % (s - 24));
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'clay': {
+      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+      ctx.clip();
+
+      ctx.fillStyle = tile.variant % 2 === 0 ? '#9c4426' : '#8f3c20';
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = '#b85b38';
+      ctx.fillRect(x, y + 12, s, 5);
+      ctx.fillStyle = '#702b14';
+      ctx.fillRect(x, y + 31, s, 6);
+      ctx.restore();
+
+      drawExposedEarthRim(ctx, x, y, s, n, '#471a0b');
+      break;
+    }
+
+    case 'rock': {
+      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+      ctx.clip();
+
+      ctx.fillStyle = tile.variant % 2 === 0 ? '#4b5565' : '#434d5c';
+      ctx.fillRect(x, y, s, s);
+
+      // Chiseled slate facet & cracks
+      ctx.fillStyle = '#6b788c';
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y + 4);
+      ctx.lineTo(x + s - 8, y + 5);
+      ctx.lineTo(x + s * 0.62, y + s * 0.36);
+      ctx.lineTo(x + s * 0.25, y + s * 0.32);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#272e3a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 12, y + 26);
+      ctx.lineTo(x + 27, y + 31);
+      ctx.lineTo(x + 39, y + 22);
+      ctx.stroke();
+      ctx.restore();
+
+      drawExposedEarthRim(ctx, x, y, s, n, '#1e2430');
+      break;
+    }
+
+    case 'boulder': {
+      // Indestructible circular granite boulder inside the square cell
+      drawCavernBackdrop(ctx, x, y, s);
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+      const radius = s * 0.44;
+
+      // Drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.beginPath();
+      ctx.arc(cx + 2, cy + 3, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Main circular granite body
+      const bGrad = ctx.createRadialGradient(cx - 7, cy - 8, 4, cx, cy, radius);
+      bGrad.addColorStop(0, '#94a3b8');
+      bGrad.addColorStop(0.55, '#64748b');
+      bGrad.addColorStop(1, '#334155');
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Specular rim & heavy granite seam
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 4, Math.PI * 1.1, Math.PI * 1.65);
+      ctx.stroke();
+      break;
+    }
+
+    case 'root': {
+      // Organic gnarled tree roots woven over dark earth
+      drawCavernBackdrop(ctx, x, y, s);
+      ctx.fillStyle = '#332013';
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, s - 4, s - 4, 8);
+      ctx.fill();
+
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#5c3415';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + 11);
+      ctx.bezierCurveTo(x + 20, y + 18, x + 28, y + 36, x + s - 4, y + s - 9);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#9a5b25';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + 11);
+      ctx.bezierCurveTo(x + 20, y + 18, x + 28, y + 36, x + s - 4, y + s - 9);
+      ctx.moveTo(x + s - 6, y + 10);
+      ctx.quadraticCurveTo(x + s * 0.48, y + s * 0.48, x + 7, y + s - 9);
+      ctx.stroke();
+
+      // Bark highlight
+      ctx.strokeStyle = '#c47b3b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 7, y + 11);
+      ctx.quadraticCurveTo(x + 22, y + 22, x + 36, y + 35);
+      ctx.stroke();
+      break;
+    }
+
+    case 'coffin': {
+      // Classic tapered hexagonal coffin inside dark soil
+      drawCavernBackdrop(ctx, x, y, s);
+      const cx = x + s / 2;
+      ctx.fillStyle = '#73411f';
+      ctx.beginPath();
+      ctx.moveTo(cx - 11, y + 4);
+      ctx.lineTo(cx + 11, y + 4);
+      ctx.lineTo(cx + 18, y + 18);
+      ctx.lineTo(cx + 13, y + s - 4);
+      ctx.lineTo(cx - 13, y + s - 4);
+      ctx.lineTo(cx - 18, y + 18);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#381e0c';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Brass cross trim
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(cx - 2, y + 11, 4, s - 22);
+      ctx.fillRect(cx - 7, y + 17, 14, 3.5);
+      break;
+    }
+
+    case 'gravel': {
+      // Loose rounded pebble mound (shakes right before collapsing)
+      drawCavernBackdrop(ctx, x, y, s);
+      const shakeX = tile.fuseTimer !== undefined ? Math.sin(time * 48) * 2.5 : 0;
+      const pebbles = [
+        { px: 14, py: 15, r: 8, c: '#a8a29e' },
+        { px: 31, py: 13, r: 9, c: '#78716c' },
+        { px: 41, py: 24, r: 7, c: '#d6d3d1' },
+        { px: 12, py: 32, r: 8.5, c: '#78716c' },
+        { px: 26, py: 27, r: 9.5, c: '#a8a29e' },
+        { px: 20, py: 41, r: 7.5, c: '#d6d3d1' },
+        { px: 36, py: 39, r: 8, c: '#8c857e' },
+      ];
+      for (const p of pebbles) {
+        ctx.fillStyle = p.c;
+        ctx.beginPath();
+        ctx.arc(x + p.px + shakeX, y + p.py, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#292524';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'crypt_brick': {
+      ctx.fillStyle = '#202736';
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = '#2b3447';
+      ctx.fillRect(x + 2, y + 2, s - 4, s / 2 - 3);
+      ctx.fillRect(x + 2, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+      ctx.fillRect(x + s / 2 + 1, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+      break;
+    }
+
+    case 'pipe':
+    case 'steam_pipe': {
+      drawCavernBackdrop(ctx, x, y, s);
+      // Cylindrical brushed iron pipe
+      const pipeGrad = ctx.createLinearGradient(x, y + 11, x, y + s - 11);
+      pipeGrad.addColorStop(0, '#334155');
+      pipeGrad.addColorStop(0.32, '#94a3b8');
+      pipeGrad.addColorStop(0.7, '#475569');
+      pipeGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = pipeGrad;
+      ctx.fillRect(x, y + 12, s, s - 24);
+
+      // End flange collars
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(x + 1, y + 9, 6, s - 18);
+      ctx.fillRect(x + s - 7, y + 9, 6, s - 18);
+
+      if (tile.type === 'steam_pipe') {
+        const cycle = (time + (tile.steamPhase ?? 0)) % 3.4;
+        const warning = cycle >= 1.8 && cycle < 2.4;
+        const erupting = cycle >= 2.4;
+
+        // Brass nozzle protruding upward
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(x + s / 2 - 6, y + 4, 12, 10);
+
+        // Valve wheel
+        ctx.fillStyle = erupting ? '#ef4444' : warning ? '#f59e0b' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        if (warning) {
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.45)';
+          ctx.beginPath();
+          ctx.arc(x + s / 2, y - 4, 6 + Math.sin(time * 24) * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (erupting) {
+          const grad = ctx.createLinearGradient(x, y + 8, x, y - s * 1.1);
+          grad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
+          grad.addColorStop(1, 'rgba(226, 232, 240, 0.05)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x + 11, y - s * 0.95, s - 22, s * 1.02);
+        }
+      }
+      break;
+    }
+
+    case 'dynamite': {
+      drawCavernBackdrop(ctx, x, y, s);
+      // Bundle of 3 red cylindrical dynamite sticks
+      const stickXs = [x + 11, x + 21, x + 31];
+      for (const sx of stickXs) {
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.roundRect(sx, y + 12, 9, s - 18, 4);
+        ctx.fill();
+        ctx.fillStyle = '#f87171';
+        ctx.fillRect(sx + 2, y + 14, 2, s - 22);
+      }
+      // Black binding straps & white TNT band
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(x + 10, y + 17, 31, 4);
+      ctx.fillRect(x + 10, y + s - 13, 31, 4);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(x + 12, y + 23, 27, 11);
+      ctx.fillStyle = '#991b1b';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TNT', x + s / 2, y + 32);
+
+      // Fuse cord
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + s / 2, y + 12);
+      ctx.quadraticCurveTo(x + s / 2 + 5, y + 6, x + s / 2 + 10, y + 6);
+      ctx.stroke();
+
+      if (tile.fuseTimer !== undefined) {
+        const flash = Math.sin(time * 32) > 0;
+        ctx.fillStyle = flash ? '#fde047' : '#f97316';
+        ctx.beginPath();
+        ctx.arc(x + s / 2 + 10, y + 6, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'escape_hatch': {
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = '#065f46';
+      ctx.beginPath();
+      ctx.roundRect(x + 6, y + 4, s - 12, s - 4, [14, 14, 0, 0]);
+      ctx.fill();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ecfdf5';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('EXIT', x + s / 2, y + 24);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(x + s - 14, y + s / 2 + 4, 3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'loot': {
+      const bob = Math.sin(time * 5 + x) * 3;
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(x + s / 2, y + s / 2 + bob, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      break;
+    }
+
+    case 'sharp_edge': {
+      const bob = Math.sin(time * 5 + y) * 3;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(x + s / 2, y + 12 + bob);
+      ctx.lineTo(x + s - 12, y + s / 2 + bob);
+      ctx.lineTo(x + s / 2, y + s - 12 + bob);
+      ctx.lineTo(x + 12, y + s / 2 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      break;
+    }
+
+    case 'lantern_flare': {
+      const bob = Math.sin(time * 5 + x) * 3;
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.roundRect(x + s / 2 - 7, y + s / 2 - 10 + bob, 14, 20, 4);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(x + s / 2, y + s / 2 + bob, 4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+  }
+
+  // Damage cracks on partially damaged blocks
+  if (Number.isFinite(tile.maxHp) && tile.hp > 0 && tile.hp < tile.maxHp) {
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x + 11, y + 11);
+    ctx.lineTo(x + s * 0.48, y + s * 0.46);
+    ctx.lineTo(x + s * 0.34, y + s * 0.78);
+    if (tile.maxHp - tile.hp >= 2) {
+      ctx.moveTo(x + s - 11, y + 14);
+      ctx.lineTo(x + s * 0.52, y + s * 0.5);
+      ctx.lineTo(x + s * 0.72, y + s * 0.84);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  cameraY: number,
+  buffActive: boolean,
+  time: number,
+  death: DeathSequence | null
+): void {
+  const px = WALL_WIDTH + player.x;
+  const py = player.y - cameraY;
+  const cx = px + PLAYER_WIDTH / 2;
+  const cy = py + PLAYER_HEIGHT / 2;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  let drawHat = true;
+  let drawShovel = true;
+  let handsUp = false;
+  let headTint = '#e2b89b';
+  let coatTint = '#334155';
+
+  if (death) {
+    const t = death.timer;
+    if (death.cause === 'dynamite') {
+      // Spin tumbling through the air + soot blackened
+      ctx.rotate(t * 14 * player.facing);
+      headTint = '#57534e';
+      coatTint = '#1c1917';
+      drawHat = false;
+      drawShovel = false;
+    } else if (death.cause === 'cave_in' || death.cause === 'falling_rubble') {
+      // Squashed flat beneath rock/gravel
+      const crush = Math.min(1, t / 0.16);
+      ctx.translate(0, crush * 12);
+      ctx.scale(1 + crush * 0.48, 1 - crush * 0.65);
+      drawShovel = false;
+    } else if (death.cause === 'steam_pipe') {
+      // Flushed red and shivering from scalding steam
+      ctx.translate(Math.sin(t * 55) * 3.5, Math.abs(Math.sin(t * 18)) * -4);
+      headTint = '#f87171';
+    } else if (death.cause === 'spotlight') {
+      // Surrender with arms raised
+      handsUp = true;
+      drawShovel = false;
+    } else if (death.cause === 'escaped') {
+      // Shrinking cleanly into the exit hatch
+      const shrink = Math.max(0.15, 1 - t / death.duration);
+      ctx.scale(shrink, shrink);
+      ctx.globalAlpha = shrink;
+    }
+  } else {
+    const bob =
+      player.grounded && Math.abs(player.vx) > 20 ? Math.sin(player.walkPhase * 14) * 2 : 0;
+    ctx.translate(0, bob);
+  }
+
+  if (buffActive && !death) {
+    ctx.strokeStyle = `rgba(56, 189, 248, ${0.45 + Math.sin(time * 16) * 0.25})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Body (coat & overalls)
+  ctx.fillStyle = coatTint;
+  ctx.beginPath();
+  ctx.roundRect(-11, -5, 22, 22, 5);
+  ctx.fill();
+
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-7, 2, 14, 15);
+
+  if (handsUp) {
+    ctx.strokeStyle = coatTint;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-10, -2);
+    ctx.lineTo(-16, -16);
+    ctx.moveTo(10, -2);
+    ctx.lineTo(16, -16);
+    ctx.stroke();
+  }
+
+  // Head
+  ctx.fillStyle = headTint;
+  ctx.beginPath();
+  ctx.arc(0, -11, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Grizzled mustache
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(-5 + player.facing * 2, -9, 10, 3);
+
+  // Flat cap (on head unless blown off)
+  if (drawHat) {
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(0, -17, 11, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(player.facing > 0 ? 0 : -11, -17, 11, 3);
+  }
+
+  // Shovel (points smoothly along aimAngle when aiming or swinging)
+  if (drawShovel) {
+    const swingThrust =
+      player.digSwingTimer > 0
+        ? Math.sin((player.digSwingTimer / 0.15) * Math.PI) * 8
+        : 0;
+    const shovelRot = player.aimAngle - Math.PI / 2;
+
+    ctx.save();
+    ctx.translate(Math.cos(player.aimAngle) * (6 + swingThrust), Math.sin(player.aimAngle) * (6 + swingThrust));
+    ctx.rotate(shovelRot);
+
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(0, 14);
+    ctx.stroke();
+
+    ctx.fillStyle = buffActive ? '#38bdf8' : '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(-6, 13);
+    ctx.lineTo(6, 13);
+    ctx.lineTo(0, 23);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  // Flying flat cap during dynamite blast
+  if (death && death.cause === 'dynamite') {
+    ctx.save();
+    ctx.translate(
+      WALL_WIDTH + death.originX + PLAYER_WIDTH / 2 + death.hatVx * death.timer,
+      death.originY - cameraY + death.hatOffsetY
+    );
+    ctx.rotate(death.hatRot);
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 11, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawDeathOverlayEffects(
+  ctx: CanvasRenderingContext2D,
+  death: DeathSequence,
+  player: PlayerState,
+  cameraY: number
+): void {
+  const t = death.timer;
+  const px = WALL_WIDTH + player.x + PLAYER_WIDTH / 2;
+  const py = player.y - cameraY + PLAYER_HEIGHT / 2;
+
+  if (death.cause === 'dynamite') {
+    const ex = WALL_WIDTH + (death.impactX ?? death.originX + PLAYER_WIDTH / 2);
+    const ey = (death.impactY ?? death.originY + PLAYER_HEIGHT / 2) - cameraY;
+    if (t < 0.45) {
+      const p = t / 0.45;
+      ctx.strokeStyle = `rgba(251, 146, 60, ${1 - p})`;
+      ctx.lineWidth = 6 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 14 + p * 95, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(254, 240, 138, ${(1 - p) * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 28 * (1 - p), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (death.cause === 'falling_rubble' || death.cause === 'cave_in') {
+    // Pile of heavy rock/rubble slabs resting directly on Rick
+    const crush = Math.min(1, t / 0.16);
+    const dropY = py - 24 * (1 - crush);
+    ctx.save();
+    ctx.translate(px, dropY);
+    const rocks = [
+      { ox: -12, oy: 2, r: 12, c: '#64748b' },
+      { ox: 10, oy: 3, r: 11, c: '#475569' },
+      { ox: 0, oy: -4, r: 14, c: '#78716c' },
+    ];
+    for (const r of rocks) {
+      ctx.fillStyle = r.c;
+      ctx.beginPath();
+      ctx.arc(r.ox, r.oy, r.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (death.cause === 'steam_pipe') {
+    // Comic billowing steam puffs around Rick
+    for (let i = 0; i < 4; i++) {
+      const angle = i * 1.57 + t * 5;
+      const dist = 14 + t * 24;
+      ctx.fillStyle = `rgba(241, 245, 249, ${Math.max(0, 0.7 - t * 0.55)})`;
+      ctx.beginPath();
+      ctx.arc(px + Math.cos(angle) * dist, py + Math.sin(angle) * dist, 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (death.cause === 'spotlight') {
+    // Muzzle flash streaks from above
+    if (Math.sin(t * 28) > 0.25) {
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(px - 18, 12);
+      ctx.lineTo(px - 10, py - 20);
+      ctx.moveTo(px + 14, 12);
+      ctx.lineTo(px + 8, py - 18);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawLanternAndDarkness(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  cameraY: number,
+  darkness: number,
+  flareActive: boolean
+): void {
+  const cx = WALL_WIDTH + player.x + PLAYER_WIDTH / 2;
+  const cy = player.y - cameraY + PLAYER_HEIGHT / 2;
+  const radius = flareActive ? 340 : 225;
+
+  const grad = ctx.createRadialGradient(cx, cy, 42, cx, cy, radius);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  grad.addColorStop(0.65, `rgba(5, 7, 12, ${darkness * 0.6})`);
+  grad.addColorStop(1, `rgba(5, 7, 12, ${Math.min(0.88, darkness + 0.28)})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+}
+
+function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const beamX = WALL_WIDTH + state.spotlightX;
+  const blinded = state.flareBlindTimer > 0;
+  const caught = state.phase === 'dying' && state.deathSequence?.cause === 'spotlight';
+
+  if (!blinded) {
+    const beamGrad = ctx.createLinearGradient(beamX, 0, beamX, 340);
+    const alertRatio = caught ? 1 : state.suspicion / 100;
+    const r = Math.round(250 - alertRatio * 10);
+    const g = Math.round(204 - alertRatio * 130);
+    const b = Math.round(21 + alertRatio * 40);
+
+    beamGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${caught ? 0.55 : 0.36})`);
+    beamGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.02)`);
+
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(beamX - 18, 0);
+    ctx.lineTo(beamX + 18, 0);
+    ctx.lineTo(beamX + 92, 340);
+    ctx.lineTo(beamX - 92, 340);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#090d16';
+  const gx1 = Math.max(WALL_WIDTH + 24, Math.min(CANVAS_WIDTH - WALL_WIDTH - 44, beamX - 24));
+  ctx.beginPath();
+  ctx.arc(gx1, 14, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(gx1 - 14, 6, 28, 4);
+  ctx.fillRect(gx1 - 9, 0, 18, 8);
+
+  if (blinded) {
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('BLINDED!', beamX, 26);
+  }
+}
+
+function drawCollapseCeiling(ctx: CanvasRenderingContext2D, screenCollapseY: number, time: number): void {
+  if (screenCollapseY < -10) {
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.25)';
+    ctx.fillRect(WALL_WIDTH, 0, GRID_COLS * TILE_SIZE, 6);
+    return;
+  }
+
+  const h = Math.max(0, screenCollapseY);
+  ctx.fillStyle = '#1c1512';
+  ctx.fillRect(WALL_WIDTH, 0, GRID_COLS * TILE_SIZE, h);
+
+  ctx.fillStyle = '#36271e';
+  ctx.beginPath();
+  ctx.moveTo(WALL_WIDTH, h - 10);
+  for (let i = 0; i <= 12; i++) {
+    const px = WALL_WIDTH + (i / 12) * (GRID_COLS * TILE_SIZE);
+    const py = h + Math.sin(i * 2.1 + time * 10) * 6;
+    ctx.lineTo(px, py);
+  }
+  ctx.lineTo(CANVAS_WIDTH - WALL_WIDTH, 0);
+  ctx.lineTo(WALL_WIDTH, 0);
+  ctx.closePath();
+  ctx.fill();
+}

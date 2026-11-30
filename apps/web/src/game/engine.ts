@@ -1,0 +1,1227 @@
+import { soundFx, type DigMaterial } from './audio';
+import {
+  CANVAS_HEIGHT,
+  CHECKPOINT_INTERVAL_ROWS,
+  DIG_COOLDOWN,
+  GRAVITY,
+  GRID_COLS,
+  JUMP_VELOCITY,
+  MAX_FALL_SPEED,
+  METERS_PER_ROW,
+  MOVE_SPEED,
+  PLAYER_HEIGHT,
+  PLAYER_WIDTH,
+  POWER_DIG_COOLDOWN,
+  STRATA_CONFIG,
+  TILE_SIZE,
+  WALL_WIDTH,
+  getStratumForDepth,
+} from './constants';
+import { WorldGenerator, isDestructibleTile, isSolidTile } from './generator';
+import { renderGame } from './renderer';
+import { saveGuestRun } from './storage';
+import type {
+  AimTarget,
+  CauseOfEnd,
+  DeathSequence,
+  FallingRubble,
+  FloatingText,
+  GamePhase,
+  HudSnapshot,
+  Particle,
+  PlayerState,
+  RunStats,
+  Tile,
+} from './types';
+
+export interface ControlState {
+  left: boolean;
+  right: boolean;
+  down: boolean;
+  up: boolean;
+  powerDig: boolean;
+  escape: boolean;
+}
+
+const PLAYFIELD_WIDTH = GRID_COLS * TILE_SIZE;
+
+export class DiggerGameEngine {
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private rafId: number | null = null;
+  private lastTimestamp = 0;
+
+  private onHudUpdate: (hud: HudSnapshot) => void;
+  private onRunComplete: (run: RunStats) => void;
+
+  private phase: GamePhase = 'title';
+  private introBeat = 0;
+  private time = 0;
+  private durationSeconds = 0;
+
+  private generator = new WorldGenerator();
+  private rows: Tile[][] = [];
+  private player: PlayerState = this.createInitialPlayer();
+
+  private cameraY = 0;
+  private collapseY = -140;
+  private spotlightX = PLAYFIELD_WIDTH / 2;
+  private suspicion = 0;
+  private sharpEdgeTimer = 0;
+  private flareBlindTimer = 0;
+
+  private score = 0;
+  private combo = 1;
+  private maxCombo = 1;
+  private comboTimer = 0;
+  private maxDepthRow = 0;
+  private obstaclesCleared = 0;
+  private coffinsSmashed = 0;
+  private checkpointsReached = 0;
+  private lastCheckpointDepth = 0;
+
+  private digCooldown = 0;
+  private coyoteTimer = 0;
+  private jumpQueued = false;
+  private powerQueued = false;
+  private shakeAmount = 0;
+
+  private particles: Particle[] = [];
+  private floatingTexts: FloatingText[] = [];
+  private fallingRubble: FallingRubble[] = [];
+  private nearEscapeHatch = false;
+  private lastRun: RunStats | null = null;
+  private pendingRun: RunStats | null = null;
+  private deathSequence: DeathSequence | null = null;
+
+  private controls: ControlState = {
+    left: false,
+    right: false,
+    down: false,
+    up: false,
+    powerDig: false,
+    escape: false,
+  };
+
+  private pointer = {
+    active: false,
+    canvasX: 0,
+    canvasY: 0,
+    down: false,
+    powerQueued: false,
+  };
+
+  private hudSyncAccumulator = 0;
+
+  constructor(
+    onHudUpdate: (hud: HudSnapshot) => void,
+    onRunComplete: (run: RunStats) => void
+  ) {
+    this.onHudUpdate = onHudUpdate;
+    this.onRunComplete = onRunComplete;
+    this.resetWorld('title');
+  }
+
+  private createInitialPlayer(): PlayerState {
+    return {
+      x: Math.floor(GRID_COLS / 2) * TILE_SIZE + (TILE_SIZE - PLAYER_WIDTH) / 2,
+      y: 1.2 * TILE_SIZE,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      grounded: false,
+      digSwingTimer: 0,
+      powerStrikeTimer: 0,
+      walkPhase: 0,
+      aimAngle: Math.PI / 2,
+    };
+  }
+
+  attachCanvas(canvas: HTMLCanvasElement): void {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.startLoop();
+    this.emitHud();
+  }
+
+  detach(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.canvas = null;
+    this.ctx = null;
+  }
+
+  startIntro(): void {
+    this.resetWorld('intro');
+    this.introBeat = 0;
+    this.emitHud();
+  }
+
+  advanceIntroOrStart(): void {
+    if (this.phase === 'title') {
+      this.startIntro();
+      return;
+    }
+    if (this.phase === 'intro') {
+      if (this.introBeat < 1) {
+        this.introBeat = 1;
+        this.emitHud();
+      } else {
+        this.beginPlay();
+      }
+    }
+  }
+
+  skipIntroToPlay(): void {
+    this.resetWorld('playing');
+    this.emitHud();
+  }
+
+  private beginPlay(): void {
+    this.phase = 'playing';
+    this.emitHud();
+  }
+
+  togglePause(): void {
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+      this.emitHud();
+    } else if (this.phase === 'paused') {
+      this.phase = 'playing';
+      this.lastTimestamp = performance.now();
+      this.emitHud();
+    }
+  }
+
+  toggleMute(): void {
+    soundFx.toggleMute();
+    this.emitHud();
+  }
+
+  triggerEscape(): void {
+    if (this.phase === 'playing' && this.nearEscapeHatch) {
+      this.finishRun('escaped');
+    }
+  }
+
+  skipDeathToGameOver(): void {
+    if (this.phase === 'dying') {
+      this.completeDeathToGameOver();
+    }
+  }
+
+  setControl(key: keyof ControlState, active: boolean): void {
+    const prev = this.controls[key];
+    this.controls[key] = active;
+
+    if (active && !prev) {
+      if (key === 'up') this.jumpQueued = true;
+      if (key === 'powerDig') this.powerQueued = true;
+      if (key === 'escape') this.triggerEscape();
+    }
+  }
+
+  resetControls(): void {
+    this.controls = {
+      left: false,
+      right: false,
+      down: false,
+      up: false,
+      powerDig: false,
+      escape: false,
+    };
+    this.pointer.down = false;
+    this.pointer.powerQueued = false;
+  }
+
+  setPointerState(
+    canvasX: number,
+    canvasY: number,
+    down: boolean,
+    triggerPower = false
+  ): void {
+    this.pointer.active = true;
+    this.pointer.canvasX = canvasX;
+    this.pointer.canvasY = canvasY;
+    this.pointer.down = down;
+    if (triggerPower) {
+      this.pointer.powerQueued = true;
+    }
+  }
+
+  updatePointerPosition(canvasX: number, canvasY: number): void {
+    this.pointer.active = true;
+    this.pointer.canvasX = canvasX;
+    this.pointer.canvasY = canvasY;
+  }
+
+  releasePointer(): void {
+    this.pointer.down = false;
+  }
+
+  clearPointer(): void {
+    this.pointer.active = false;
+    this.pointer.down = false;
+    this.pointer.powerQueued = false;
+  }
+
+  private resetWorld(targetPhase: GamePhase): void {
+    this.phase = targetPhase;
+    this.generator = new WorldGenerator();
+    this.rows = this.generator.generateRows(0, 60);
+    this.player = this.createInitialPlayer();
+    this.cameraY = 0;
+    this.collapseY = -140;
+    this.spotlightX = PLAYFIELD_WIDTH / 2;
+    this.suspicion = 0;
+    this.sharpEdgeTimer = 0;
+    this.flareBlindTimer = 0;
+    this.durationSeconds = 0;
+    this.score = 0;
+    this.combo = 1;
+    this.maxCombo = 1;
+    this.comboTimer = 0;
+    this.maxDepthRow = 0;
+    this.obstaclesCleared = 0;
+    this.coffinsSmashed = 0;
+    this.checkpointsReached = 0;
+    this.lastCheckpointDepth = 0;
+    this.digCooldown = 0;
+    this.coyoteTimer = 0;
+    this.jumpQueued = false;
+    this.powerQueued = false;
+    this.shakeAmount = 0;
+    this.particles = [];
+    this.floatingTexts = [];
+    this.fallingRubble = [];
+    this.nearEscapeHatch = false;
+    this.pendingRun = null;
+    this.deathSequence = null;
+    this.resetControls();
+  }
+
+  private startLoop(): void {
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.lastTimestamp = performance.now();
+
+    const tick = (now: number) => {
+      const rawDt = (now - this.lastTimestamp) / 1000;
+      this.lastTimestamp = now;
+      const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+      this.update(dt);
+      this.render();
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  private update(dt: number): void {
+    this.time += dt;
+
+    if (this.phase === 'dying') {
+      this.updateDeathSequence(dt);
+      this.updateEffects(dt);
+      return;
+    }
+
+    if (this.phase !== 'playing') {
+      return;
+    }
+
+    this.durationSeconds += dt;
+    if (this.digCooldown > 0) this.digCooldown = Math.max(0, this.digCooldown - dt);
+    if (this.player.digSwingTimer > 0) {
+      this.player.digSwingTimer = Math.max(0, this.player.digSwingTimer - dt);
+    }
+    if (this.player.powerStrikeTimer > 0) {
+      this.player.powerStrikeTimer = Math.max(0, this.player.powerStrikeTimer - dt);
+    }
+    if (this.sharpEdgeTimer > 0) this.sharpEdgeTimer = Math.max(0, this.sharpEdgeTimer - dt);
+    if (this.flareBlindTimer > 0) this.flareBlindTimer = Math.max(0, this.flareBlindTimer - dt);
+    if (this.shakeAmount > 0) this.shakeAmount = Math.max(0, this.shakeAmount - dt * 28);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 1;
+    }
+
+    this.ensureRowsAhead();
+    this.updatePlayerMovement(dt);
+    this.handleDigging(dt);
+    this.updateWorldHazards(dt);
+    this.updatePressure(dt);
+    this.updateEffects(dt);
+
+    // Camera follows Rick smoothly downward
+    const targetCamY = Math.max(0, this.player.y - CANVAS_HEIGHT * 0.42);
+    this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * 8.5);
+
+    this.hudSyncAccumulator += dt;
+    if (this.hudSyncAccumulator >= 0.08) {
+      this.hudSyncAccumulator = 0;
+      this.emitHud();
+    }
+  }
+
+  private ensureRowsAhead(): void {
+    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 25;
+    if (this.rows.length < neededRows) {
+      const nextChunk = this.generator.generateRows(this.rows.length, neededRows + 20);
+      this.rows.push(...nextChunk);
+    }
+  }
+
+  private updatePlayerMovement(dt: number): void {
+    let moveDir = 0;
+    if (this.controls.left) moveDir -= 1;
+    if (this.controls.right) moveDir += 1;
+
+    // Gentle assisted steering when holding mouse left-click horizontally/diagonally
+    if (moveDir === 0 && this.pointer.active && this.pointer.down) {
+      const px = this.player.x + PLAYER_WIDTH / 2;
+      const worldX = this.pointer.canvasX - WALL_WIDTH;
+      const dx = worldX - px;
+      if (Math.abs(dx) > 16) {
+        moveDir = Math.sign(dx) * 0.72;
+      }
+    }
+
+    if (moveDir !== 0) {
+      this.player.facing = moveDir > 0 ? 1 : -1;
+    }
+
+    // Update default keyboard aim angle when pointer isn't steering it
+    if (!this.pointer.active) {
+      if (this.controls.down && moveDir !== 0) {
+        this.player.aimAngle = moveDir > 0 ? Math.PI * 0.25 : Math.PI * 0.75;
+      } else if (this.controls.down) {
+        this.player.aimAngle = Math.PI * 0.5;
+      } else if (moveDir < 0) {
+        this.player.aimAngle = Math.PI;
+      } else if (moveDir > 0) {
+        this.player.aimAngle = 0;
+      } else {
+        this.player.aimAngle = Math.PI * 0.5;
+      }
+    }
+
+    this.player.vx = moveDir * MOVE_SPEED;
+    if (moveDir !== 0 && this.player.grounded) {
+      this.player.walkPhase += dt;
+    }
+
+    // Coyote time & jump
+    if (this.player.grounded) {
+      this.coyoteTimer = 0.09;
+    } else if (this.coyoteTimer > 0) {
+      this.coyoteTimer -= dt;
+    }
+
+    if (this.jumpQueued) {
+      this.jumpQueued = false;
+      if (this.coyoteTimer > 0) {
+        this.player.vy = JUMP_VELOCITY;
+        this.player.grounded = false;
+        this.coyoteTimer = 0;
+        soundFx.playJump();
+      }
+    }
+
+    // Gravity
+    this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy + GRAVITY * dt);
+
+    // Horizontal step + collision
+    this.player.x += this.player.vx * dt;
+    this.player.x = Math.max(0, Math.min(PLAYFIELD_WIDTH - PLAYER_WIDTH, this.player.x));
+    this.resolveHorizontalCollisions();
+
+    // Vertical step + collision
+    this.player.y += this.player.vy * dt;
+    if (this.player.y < 0) {
+      this.player.y = 0;
+      this.player.vy = 0;
+    }
+    this.resolveVerticalCollisions();
+
+    // Depth tracking & checkpoint milestone check
+    const currentRow = Math.max(0, Math.floor((this.player.y + PLAYER_HEIGHT / 2) / TILE_SIZE));
+    if (currentRow > this.maxDepthRow) {
+      const gained = currentRow - this.maxDepthRow;
+      this.maxDepthRow = currentRow;
+      this.score += gained * 5;
+
+      const checkpointIndex = Math.floor(currentRow / CHECKPOINT_INTERVAL_ROWS);
+      if (
+        checkpointIndex > 0 &&
+        checkpointIndex * CHECKPOINT_INTERVAL_ROWS > this.lastCheckpointDepth
+      ) {
+        this.lastCheckpointDepth = checkpointIndex * CHECKPOINT_INTERVAL_ROWS;
+        this.checkpointsReached++;
+        this.score += 250;
+        soundFx.playCheckpoint();
+        this.addFloatingText(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y - 18,
+          `CHECKPOINT ${this.lastCheckpointDepth}m! +250`,
+          '#34d399'
+        );
+      }
+    }
+
+    // Check pickups & escape hatch overlap
+    this.checkTileOverlaps();
+  }
+
+  private resolveHorizontalCollisions(): void {
+    const topRow = Math.floor((this.player.y + 4) / TILE_SIZE);
+    const botRow = Math.floor((this.player.y + PLAYER_HEIGHT - 4) / TILE_SIZE);
+    const leftCol = Math.floor(this.player.x / TILE_SIZE);
+    const rightCol = Math.floor((this.player.x + PLAYER_WIDTH - 0.01) / TILE_SIZE);
+
+    for (let r = topRow; r <= botRow; r++) {
+      const row = this.rows[r];
+      if (!row) continue;
+
+      if (this.player.vx < 0 && leftCol >= 0 && row[leftCol] && isSolidTile(row[leftCol].type)) {
+        this.player.x = (leftCol + 1) * TILE_SIZE;
+      } else if (
+        this.player.vx > 0 &&
+        rightCol < GRID_COLS &&
+        row[rightCol] &&
+        isSolidTile(row[rightCol].type)
+      ) {
+        this.player.x = rightCol * TILE_SIZE - PLAYER_WIDTH;
+      }
+    }
+  }
+
+  private resolveVerticalCollisions(): void {
+    this.player.grounded = false;
+    const leftCol = Math.floor((this.player.x + 3) / TILE_SIZE);
+    const rightCol = Math.floor((this.player.x + PLAYER_WIDTH - 3) / TILE_SIZE);
+    const topRow = Math.floor(this.player.y / TILE_SIZE);
+    const botRow = Math.floor((this.player.y + PLAYER_HEIGHT) / TILE_SIZE);
+
+    if (this.player.vy >= 0) {
+      const row = this.rows[botRow];
+      if (row) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          if (row[c] && isSolidTile(row[c].type)) {
+            this.player.y = botRow * TILE_SIZE - PLAYER_HEIGHT;
+            this.player.vy = 0;
+            this.player.grounded = true;
+            return;
+          }
+        }
+      }
+    } else {
+      const row = this.rows[topRow];
+      if (row) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          if (row[c] && isSolidTile(row[c].type)) {
+            this.player.y = (topRow + 1) * TILE_SIZE;
+            this.player.vy = 0;
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  private computeAimTarget(): AimTarget | null {
+    if (!this.pointer.active) return null;
+
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+    const worldX = this.pointer.canvasX - WALL_WIDTH;
+    const worldY = this.pointer.canvasY + this.cameraY;
+
+    const dx = worldX - px;
+    const dy = worldY - py;
+    const angle = Math.atan2(dy, dx);
+    this.player.aimAngle = angle;
+
+    const centerCol = Math.floor(px / TILE_SIZE);
+    const centerRow = Math.floor(py / TILE_SIZE);
+
+    // Prefer exact hovered adjacent/diagonal cell if cursor is directly over it
+    const hoverCol = Math.floor(worldX / TILE_SIZE);
+    const hoverRow = Math.floor(worldY / TILE_SIZE);
+    if (
+      hoverCol >= 0 &&
+      hoverCol < GRID_COLS &&
+      hoverRow >= 0 &&
+      Math.abs(hoverCol - centerCol) <= 1 &&
+      Math.abs(hoverRow - centerRow) <= 1 &&
+      (hoverCol !== centerCol || hoverRow !== centerRow)
+    ) {
+      const hovered = this.rows[hoverRow]?.[hoverCol];
+      if (hovered && isSolidTile(hovered.type)) {
+        return {
+          row: hoverRow,
+          col: hoverCol,
+          isDigging: this.pointer.down,
+          isDestructible: isDestructibleTile(hovered.type),
+        };
+      }
+    }
+
+    // Otherwise snap to 8-way direction vector
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    let dCol = Math.abs(cos) > 0.36 ? Math.sign(cos) : 0;
+    let dRow = Math.abs(sin) > 0.36 ? Math.sign(sin) : 0;
+    if (dCol === 0 && dRow === 0) dRow = 1;
+
+    const candidates: Array<[number, number]> = [[centerRow + dRow, centerCol + dCol]];
+    if (dRow !== 0 && dCol !== 0) {
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        candidates.push([centerRow + dRow, centerCol], [centerRow, centerCol + dCol]);
+      } else {
+        candidates.push([centerRow, centerCol + dCol], [centerRow + dRow, centerCol]);
+      }
+    }
+
+    for (const [r, c] of candidates) {
+      if (c < 0 || c >= GRID_COLS || r < 0) continue;
+      const tile = this.rows[r]?.[c];
+      if (tile && isSolidTile(tile.type)) {
+        return {
+          row: r,
+          col: c,
+          isDigging: this.pointer.down,
+          isDestructible: isDestructibleTile(tile.type),
+        };
+      }
+    }
+
+    const fallbackCol = Math.max(0, Math.min(GRID_COLS - 1, centerCol + dCol));
+    const fallbackRow = Math.max(0, centerRow + dRow);
+    const fallbackTile = this.rows[fallbackRow]?.[fallbackCol];
+    return {
+      row: fallbackRow,
+      col: fallbackCol,
+      isDigging: this.pointer.down,
+      isDestructible: Boolean(fallbackTile && isDestructibleTile(fallbackTile.type)),
+    };
+  }
+
+  private handleDigging(_dt: number): void {
+    const centerCol = Math.floor((this.player.x + PLAYER_WIDTH / 2) / TILE_SIZE);
+    const feetRow = Math.floor((this.player.y + PLAYER_HEIGHT + 4) / TILE_SIZE);
+    const midRow = Math.floor((this.player.y + PLAYER_HEIGHT * 0.55) / TILE_SIZE);
+
+    const aimTarget = this.computeAimTarget();
+    const isPower = this.powerQueued || this.controls.powerDig || this.pointer.powerQueued;
+    this.powerQueued = false;
+    this.pointer.powerQueued = false;
+
+    if (this.digCooldown > 0) return;
+
+    const damage = this.sharpEdgeTimer > 0 ? 3 : isPower ? 2 : 1;
+    const cooldown = this.sharpEdgeTimer > 0 ? 0.095 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
+
+    // 0. Mouse hold-click / right-click directional digging (8-way & diagonal)
+    if (aimTarget && (this.pointer.down || isPower)) {
+      const aimedTile = this.rows[aimTarget.row]?.[aimTarget.col];
+      if (aimedTile && isSolidTile(aimedTile.type)) {
+        this.player.facing =
+          aimTarget.col * TILE_SIZE + TILE_SIZE / 2 >= this.player.x + PLAYER_WIDTH / 2 ? 1 : -1;
+        this.swingAtTile(aimTarget.row, aimTarget.col, damage, isPower, cooldown);
+        return;
+      }
+    }
+
+    // 1. Dig downward when holding Down or pressing Power Strike while grounded
+    if (this.controls.down || (isPower && this.player.grounded)) {
+      const targetRow = this.rows[feetRow];
+      if (targetRow && targetRow[centerCol] && isSolidTile(targetRow[centerCol].type)) {
+        this.swingAtTile(feetRow, centerCol, damage, isPower, cooldown);
+        return;
+      }
+    }
+
+    // 2. Dig horizontally if pushing into an adjacent solid block
+    if (this.controls.left || this.controls.right) {
+      const dir = this.controls.left ? -1 : 1;
+      const sideX = dir < 0 ? this.player.x - 4 : this.player.x + PLAYER_WIDTH + 4;
+      const targetCol = Math.floor(sideX / TILE_SIZE);
+      if (targetCol >= 0 && targetCol < GRID_COLS) {
+        const targetRow = this.rows[midRow];
+        if (targetRow && targetRow[targetCol] && isSolidTile(targetRow[targetCol].type)) {
+          this.swingAtTile(midRow, targetCol, damage, isPower, cooldown);
+          return;
+        }
+      }
+    }
+
+    // 3. Airborne Power Strike can cleave downward
+    if (isPower) {
+      const targetRow = this.rows[feetRow];
+      if (targetRow && targetRow[centerCol] && isSolidTile(targetRow[centerCol].type)) {
+        this.swingAtTile(feetRow, centerCol, damage, true, cooldown);
+      }
+    }
+  }
+
+  private swingAtTile(
+    row: number,
+    col: number,
+    damage: number,
+    isPower: boolean,
+    cooldown: number
+  ): void {
+    const tile = this.rows[row]?.[col];
+    if (!tile) return;
+
+    this.digCooldown = cooldown;
+    this.player.digSwingTimer = 0.15;
+
+    if (!isDestructibleTile(tile.type)) {
+      soundFx.playDig('clang');
+      this.spawnParticles(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, '#94a3b8', 5);
+      if (isPower) this.shakeAmount = Math.max(this.shakeAmount, 3);
+      return;
+    }
+
+    // Trigger dynamite fuse instead of instant break
+    if (tile.type === 'dynamite') {
+      if (tile.fuseTimer === undefined) {
+        tile.fuseTimer = 1.05;
+        soundFx.playDig('wood');
+        this.addFloatingText(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE, 'FUSE LIT!', '#f97316');
+      }
+      return;
+    }
+
+    tile.hp -= damage;
+    if (isPower) {
+      soundFx.playPowerStrike();
+      this.shakeAmount = Math.max(this.shakeAmount, 4.5);
+    } else {
+      soundFx.playDig(this.materialForTile(tile.type));
+    }
+
+    const cx = col * TILE_SIZE + TILE_SIZE / 2;
+    const cy = row * TILE_SIZE + TILE_SIZE / 2;
+    this.spawnParticles(cx, cy, this.colorForTile(tile.type), isPower ? 10 : 6);
+
+    if (tile.hp <= 0) {
+      this.breakTile(row, col, tile);
+    }
+  }
+
+  private breakTile(row: number, col: number, tile: Tile): void {
+    const cx = col * TILE_SIZE + TILE_SIZE / 2;
+    const cy = row * TILE_SIZE + TILE_SIZE / 2;
+
+    this.rows[row][col] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+    this.obstaclesCleared++;
+    this.combo = Math.min(8, this.combo + 1);
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboTimer = 1.65;
+
+    let points = 10;
+    if (tile.type === 'root') {
+      points = 25;
+      this.addFloatingText(cx, cy, 'ROOT SNAPPED!', '#d97706');
+    } else if (tile.type === 'coffin') {
+      points = 50;
+      this.coffinsSmashed++;
+      const roll = Math.random();
+      if (roll < 0.35) {
+        points += 75;
+        this.addFloatingText(cx, cy, 'GOLD TEETH +125', '#fbbf24');
+      } else if (roll < 0.55) {
+        points += 80;
+        this.addFloatingText(cx, cy, 'SPOOKED SKELETON +130', '#e2e8f0');
+      } else {
+        this.addFloatingText(cx, cy, 'COFFIN SMASHED!', '#ca8a04');
+      }
+    } else if (tile.type === 'rock') {
+      points = 30;
+    }
+
+    this.score += points * this.combo;
+    this.spawnParticles(cx, cy, this.colorForTile(tile.type), 12);
+
+    // Trigger unstable gravel above if unsupported
+    const above = this.rows[row - 1]?.[col];
+    if (above && above.type === 'gravel' && above.fuseTimer === undefined) {
+      above.fuseTimer = 0.45;
+    }
+  }
+
+  private checkTileOverlaps(): void {
+    const leftCol = Math.floor((this.player.x + 4) / TILE_SIZE);
+    const rightCol = Math.floor((this.player.x + PLAYER_WIDTH - 4) / TILE_SIZE);
+    const topRow = Math.floor((this.player.y + 4) / TILE_SIZE);
+    const botRow = Math.floor((this.player.y + PLAYER_HEIGHT - 4) / TILE_SIZE);
+
+    let touchingHatch = false;
+
+    for (let r = topRow; r <= botRow; r++) {
+      const row = this.rows[r];
+      if (!row) continue;
+
+      for (let c = leftCol; c <= rightCol; c++) {
+        const tile = row[c];
+        if (!tile) continue;
+
+        if (tile.type === 'escape_hatch') {
+          touchingHatch = true;
+          continue;
+        }
+
+        if (tile.type === 'loot') {
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          this.score += 100 * this.combo;
+          soundFx.playPickup('loot');
+          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, `+${100 * this.combo}`, '#fbbf24');
+        } else if (tile.type === 'sharp_edge') {
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          this.sharpEdgeTimer = 7.5;
+          soundFx.playPickup('buff');
+          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'RAZOR SHOVEL!', '#38bdf8');
+        } else if (tile.type === 'lantern_flare') {
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          this.flareBlindTimer = 5.5;
+          this.suspicion = 0;
+          this.collapseY = Math.min(this.collapseY, this.cameraY - 170);
+          soundFx.playPickup('flare');
+          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'FLARE BLIND!', '#fb923c');
+        }
+      }
+    }
+
+    this.nearEscapeHatch = touchingHatch;
+  }
+
+  private updateWorldHazards(dt: number): void {
+    const firstRow = Math.max(0, Math.floor(this.cameraY / TILE_SIZE) - 4);
+    const lastRow = Math.min(
+      this.rows.length - 1,
+      Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 4
+    );
+
+    const pxCenter = this.player.x + PLAYER_WIDTH / 2;
+    const pyCenter = this.player.y + PLAYER_HEIGHT / 2;
+
+    for (let r = firstRow; r <= lastRow; r++) {
+      const row = this.rows[r];
+      if (!row) continue;
+
+      for (let c = 0; c < GRID_COLS; c++) {
+        const tile = row[c];
+
+        // Dynamite fuse countdown
+        if (tile.type === 'dynamite' && tile.fuseTimer !== undefined) {
+          tile.fuseTimer -= dt;
+          if (tile.fuseTimer <= 0) {
+            this.detonateDynamite(r, c);
+            if (this.phase !== 'playing') return;
+          }
+        }
+
+        // Unstable gravel collapse countdown
+        if (tile.type === 'gravel' && tile.fuseTimer !== undefined) {
+          tile.fuseTimer -= dt;
+          if (tile.fuseTimer <= 0) {
+            row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+            this.fallingRubble.push({
+              x: c * TILE_SIZE + TILE_SIZE / 2,
+              y: r * TILE_SIZE + TILE_SIZE / 2,
+              vy: 90,
+            });
+          }
+        }
+
+        // Steam pipe jets
+        if (tile.type === 'steam_pipe') {
+          const cycle = (this.time + (tile.steamPhase ?? 0)) % 3.4;
+          const erupting = cycle >= 2.4;
+          if (erupting) {
+            const jetLeft = c * TILE_SIZE + 10;
+            const jetRight = (c + 1) * TILE_SIZE - 10;
+            const jetTop = (r - 0.95) * TILE_SIZE;
+            const jetBottom = r * TILE_SIZE + 12;
+
+            if (
+              pxCenter >= jetLeft &&
+              pxCenter <= jetRight &&
+              pyCenter >= jetTop &&
+              pyCenter <= jetBottom
+            ) {
+              this.finishRun('steam_pipe');
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // Update falling rubble pebbles
+    for (let i = this.fallingRubble.length - 1; i >= 0; i--) {
+      const rubble = this.fallingRubble[i];
+      rubble.vy = Math.min(540, rubble.vy + 760 * dt);
+      rubble.y += rubble.vy * dt;
+
+      const dist = Math.hypot(rubble.x - pxCenter, rubble.y - pyCenter);
+      if (dist < 20) {
+        this.finishRun('falling_rubble');
+        return;
+      }
+
+      const rRow = Math.floor(rubble.y / TILE_SIZE);
+      const rCol = Math.floor(rubble.x / TILE_SIZE);
+      const hitTile = this.rows[rRow]?.[rCol];
+      if (!hitTile || isSolidTile(hitTile.type) || rubble.y > this.cameraY + CANVAS_HEIGHT + 120) {
+        this.spawnParticles(rubble.x, rubble.y, '#8b7b6b', 6);
+        this.fallingRubble.splice(i, 1);
+      }
+    }
+  }
+
+  private detonateDynamite(centerRow: number, centerCol: number): void {
+    soundFx.playExplosion();
+    this.shakeAmount = 11;
+
+    const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
+    const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
+    this.spawnParticles(ex, ey, '#f97316', 28);
+    this.spawnParticles(ex, ey, '#fde047', 16);
+
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const rr = centerRow + dr;
+        const cc = centerCol + dc;
+        const t = this.rows[rr]?.[cc];
+        if (!t) continue;
+        if (t.type === 'escape_hatch' || t.type === 'crypt_brick') continue;
+
+        if (isDestructibleTile(t.type) || t.type === 'boulder') {
+          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+          this.obstaclesCleared++;
+          this.score += 20;
+        }
+      }
+    }
+
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+    if (Math.hypot(px - ex, py - ey) < TILE_SIZE * 1.35) {
+      this.finishRun('dynamite', ex, ey);
+    }
+  }
+
+  private updatePressure(dt: number): void {
+    const depth = this.maxDepthRow * METERS_PER_ROW;
+
+    // 1. Cave-In Ceiling descent (pauses briefly while standing on an escape hatch floor)
+    if (this.durationSeconds > 1.8 && !this.nearEscapeHatch) {
+      const baseSpeed = Math.min(88, 34 + depth * 0.17);
+      this.collapseY += baseSpeed * dt;
+      // Rubberband gently if player is diving ultra-fast
+      const minTrailY = this.cameraY - 200;
+      if (this.collapseY < minTrailY) {
+        this.collapseY += (minTrailY - this.collapseY) * Math.min(1, dt * 1.4);
+      }
+    }
+
+    if (this.collapseY >= this.player.y + 8) {
+      this.finishRun('cave_in');
+      return;
+    }
+
+    // 2. Gangster Spotlight Sweep
+    const sweepSpeed = 1.15 + Math.min(0.85, depth * 0.0025);
+    this.spotlightX =
+      PLAYFIELD_WIDTH / 2 + Math.sin(this.time * sweepSpeed) * (PLAYFIELD_WIDTH * 0.36);
+
+    if (this.flareBlindTimer > 0 || this.nearEscapeHatch) {
+      this.suspicion = Math.max(0, this.suspicion - 35 * dt);
+      return;
+    }
+
+    const playerScreenY = this.player.y - this.cameraY;
+    const playerCenterX = this.player.x + PLAYER_WIDTH / 2;
+    const inSpotlightCone = Math.abs(playerCenterX - this.spotlightX) < 68;
+    const nearTop = playerScreenY < 260;
+
+    if (inSpotlightCone && nearTop) {
+      this.suspicion = Math.min(100, this.suspicion + 40 * dt);
+      if (this.suspicion > 55) {
+        soundFx.playWarning();
+      }
+    } else {
+      this.suspicion = Math.max(0, this.suspicion - 24 * dt);
+    }
+
+    if (this.suspicion >= 100) {
+      this.finishRun('spotlight');
+    }
+  }
+
+  private updateEffects(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 420 * dt;
+      p.life -= dt;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.y -= 36 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+  }
+
+  private spawnParticles(x: number, y: number, color: string, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 60 + Math.random() * 170;
+      const life = 0.25 + Math.random() * 0.35;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 60,
+        life,
+        maxLife: life,
+        color,
+        size: 3 + Math.random() * 4,
+      });
+    }
+  }
+
+  private addFloatingText(x: number, y: number, text: string, color: string): void {
+    this.floatingTexts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 1.15,
+      maxLife: 1.15,
+    });
+  }
+
+  private finishRun(cause: CauseOfEnd, impactX?: number, impactY?: number): void {
+    if (this.phase === 'gameover' || this.phase === 'dying') return;
+    this.phase = 'dying';
+
+    const escaped = cause === 'escaped';
+    if (escaped) {
+      this.score += 500 + this.checkpointsReached * 200;
+    }
+
+    const run: RunStats = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      depthMeters: this.maxDepthRow * METERS_PER_ROW,
+      durationSeconds: Number(this.durationSeconds.toFixed(1)),
+      obstaclesCleared: this.obstaclesCleared,
+      coffinsSmashed: this.coffinsSmashed,
+      score: Math.round(this.score),
+      maxCombo: this.maxCombo,
+      escaped,
+      checkpointsReached: this.checkpointsReached,
+      causeOfEnd: cause,
+      playedAt: new Date().toISOString(),
+    };
+
+    this.pendingRun = run;
+    saveGuestRun(run);
+    soundFx.playGameOver(escaped);
+
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+
+    this.deathSequence = {
+      cause,
+      timer: 0,
+      duration: escaped ? 0.75 : 1.15,
+      originX: this.player.x,
+      originY: this.player.y,
+      hatOffsetY: -17,
+      hatVy: -310,
+      hatVx: -this.player.facing * 95,
+      hatRot: 0,
+      impactX,
+      impactY,
+    };
+
+    if (cause === 'dynamite') {
+      const dir = px >= (impactX ?? px) ? 1 : -1;
+      this.player.vx = dir * 185;
+      this.player.vy = -360;
+      this.shakeAmount = 14;
+      this.spawnParticles(px, py, '#f97316', 24);
+      this.spawnParticles(px, py, '#3f3f46', 18);
+      this.addFloatingText(px, py - 24, 'KABOOM!', '#fde047');
+    } else if (cause === 'cave_in' || cause === 'falling_rubble') {
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.shakeAmount = 12;
+      this.spawnParticles(px, py, '#78716c', 22);
+      this.spawnParticles(px, py, '#57534e', 14);
+      this.addFloatingText(px, py - 24, 'SQUASHED!', '#f87171');
+    } else if (cause === 'steam_pipe') {
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.shakeAmount = 7;
+      this.spawnParticles(px, py, '#f1f5f9', 24);
+      this.addFloatingText(px, py - 24, 'SCALDED!', '#fb7185');
+    } else if (cause === 'spotlight') {
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.shakeAmount = 8;
+      this.addFloatingText(px, py - 28, 'FREEZE!', '#ef4444');
+    } else if (cause === 'escaped') {
+      this.spawnParticles(px, py, '#34d399', 22);
+      this.addFloatingText(px, py - 24, 'SEE YA!', '#34d399');
+    }
+
+    this.emitHud();
+  }
+
+  private updateDeathSequence(dt: number): void {
+    const death = this.deathSequence;
+    if (!death) {
+      this.completeDeathToGameOver();
+      return;
+    }
+
+    death.timer += dt;
+    if (this.shakeAmount > 0) this.shakeAmount = Math.max(0, this.shakeAmount - dt * 22);
+
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+
+    if (death.cause === 'dynamite') {
+      this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy + GRAVITY * 0.85 * dt);
+      this.player.x = Math.max(
+        0,
+        Math.min(PLAYFIELD_WIDTH - PLAYER_WIDTH, this.player.x + this.player.vx * dt)
+      );
+      this.player.y += this.player.vy * dt;
+
+      death.hatVy += 760 * dt;
+      death.hatOffsetY += death.hatVy * dt;
+      death.hatRot += 11 * dt;
+
+      if (Math.random() < 0.55) {
+        this.spawnParticles(px, py, '#52525b', 2);
+      }
+    } else if (death.cause === 'steam_pipe') {
+      if (Math.random() < 0.45) {
+        this.spawnParticles(px, py - 8, '#e2e8f0', 2);
+      }
+    } else if (death.cause === 'spotlight') {
+      this.spotlightX += (px - this.spotlightX) * Math.min(1, dt * 14);
+    }
+
+    if (death.timer >= death.duration) {
+      this.completeDeathToGameOver();
+    }
+  }
+
+  private completeDeathToGameOver(): void {
+    if (this.phase === 'gameover') return;
+    this.phase = 'gameover';
+    if (this.pendingRun) {
+      this.lastRun = this.pendingRun;
+      this.onRunComplete(this.pendingRun);
+    }
+    this.emitHud();
+  }
+
+  private materialForTile(type: Tile['type']): DigMaterial {
+    if (type === 'root') return 'root';
+    if (type === 'coffin') return 'wood';
+    if (type === 'rock') return 'stone';
+    return 'dirt';
+  }
+
+  private colorForTile(type: Tile['type']): string {
+    switch (type) {
+      case 'clay':
+        return '#854930';
+      case 'rock':
+        return '#64748b';
+      case 'root':
+        return '#a16207';
+      case 'coffin':
+        return '#b45309';
+      case 'gravel':
+        return '#a8a29e';
+      default:
+        return '#6b4c35';
+    }
+  }
+
+  private render(): void {
+    if (!this.ctx || !this.canvas) return;
+    const depthMeters = this.maxDepthRow * METERS_PER_ROW;
+
+    renderGame(this.ctx, {
+      phase: this.phase,
+      introBeat: this.introBeat,
+      time: this.time,
+      rows: this.rows,
+      player: this.player,
+      cameraY: this.cameraY,
+      collapseY: this.collapseY,
+      spotlightX: this.spotlightX,
+      suspicion: this.suspicion,
+      flareBlindTimer: this.flareBlindTimer,
+      sharpEdgeTimer: this.sharpEdgeTimer,
+      shakeAmount: this.shakeAmount,
+      particles: this.particles,
+      floatingTexts: this.floatingTexts,
+      fallingRubble: this.fallingRubble,
+      nearEscapeHatch: this.nearEscapeHatch,
+      depthMeters,
+      deathSequence: this.deathSequence,
+      aimTarget: this.computeAimTarget(),
+    });
+  }
+
+  getHudSnapshot(): HudSnapshot {
+    const depthMeters = this.maxDepthRow * METERS_PER_ROW;
+    const stratum = getStratumForDepth(depthMeters);
+    const heatDist = Math.max(0, Math.round((this.player.y - this.collapseY) / TILE_SIZE));
+
+    return {
+      phase: this.phase,
+      depthMeters,
+      score: Math.round(this.score),
+      combo: this.combo,
+      maxCombo: this.maxCombo,
+      durationSeconds: this.durationSeconds,
+      suspicion: Math.round(this.suspicion),
+      heatDistanceMeters: heatDist,
+      stratum,
+      stratumLabel: STRATA_CONFIG[stratum].label,
+      sharpEdgeTimer: this.sharpEdgeTimer,
+      flareBlindTimer: this.flareBlindTimer,
+      nearEscapeHatch: this.nearEscapeHatch,
+      checkpointsReached: this.checkpointsReached,
+      obstaclesCleared: this.obstaclesCleared,
+      coffinsSmashed: this.coffinsSmashed,
+      lastRun: this.lastRun,
+      introBeat: this.introBeat,
+      muted: soundFx.isMuted(),
+    };
+  }
+
+  private emitHud(): void {
+    this.onHudUpdate(this.getHudSnapshot());
+  }
+}

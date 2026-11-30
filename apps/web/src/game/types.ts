@@ -1,0 +1,172 @@
+export type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'dying' | 'gameover';
+
+export type StratumId = 'topsoil' | 'clay_mains' | 'crypts' | 'bedrock';
+
+export type TileType =
+  | 'empty'
+  | 'dirt'
+  | 'clay'
+  | 'rock'
+  | 'root'
+  | 'coffin'
+  | 'pipe'
+  | 'steam_pipe'
+  | 'boulder'
+  | 'gravel'
+  | 'crypt_brick'
+  | 'dynamite'
+  | 'escape_hatch'
+  | 'loot'
+  | 'sharp_edge'
+  | 'lantern_flare';
+
+export interface Tile {
+  type: TileType;
+  hp: number;
+  maxHp: number;
+  /** Visual variant index (0-3) for subtle texture variety */
+  variant: number;
+  /** Countdown in seconds when triggered (e.g. dynamite fuse or unstable gravel) */
+  fuseTimer?: number;
+  /** Phase offset for cyclical steam vents */
+  steamPhase?: number;
+  /** Whether a steam vent is currently erupting */
+  steamActive?: boolean;
+  /** Whether this tile was already triggered/looted */
+  triggered?: boolean;
+}
+
+export type CauseOfEnd =
+  | 'spotlight'
+  | 'cave_in'
+  | 'steam_pipe'
+  | 'dynamite'
+  | 'falling_rubble'
+  | 'escaped';
+
+export interface RunStats {
+  id: string;
+  depthMeters: number;
+  durationSeconds: number;
+  obstaclesCleared: number;
+  coffinsSmashed: number;
+  score: number;
+  maxCombo: number;
+  escaped: boolean;
+  checkpointsReached: number;
+  causeOfEnd: CauseOfEnd;
+  playedAt: string;
+}
+
+export interface GuestProfile {
+  bestDepth: number;
+  bestScore: number;
+  totalRuns: number;
+  totalEscapes: number;
+  recentRuns: RunStats[];
+  latestClaimableRun: RunStats | null;
+}
+
+export interface HudSnapshot {
+  phase: GamePhase;
+  depthMeters: number;
+  score: number;
+  combo: number;
+  maxCombo: number;
+  durationSeconds: number;
+  suspicion: number; // 0..100
+  heatDistanceMeters: number;
+  stratum: StratumId;
+  stratumLabel: string;
+  sharpEdgeTimer: number;
+  flareBlindTimer: number;
+  nearEscapeHatch: boolean;
+  checkpointsReached: number;
+  obstaclesCleared: number;
+  coffinsSmashed: number;
+  lastRun: RunStats | null;
+  introBeat: number;
+  muted: boolean;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface FallingRubble {
+  x: number;
+  y: number;
+  vy: number;
+}
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: -1 | 1;
+  grounded: boolean;
+  digSwingTimer: number;
+  powerStrikeTimer: number;
+  walkPhase: number;
+  aimAngle: number;
+}
+
+export interface AimTarget {
+  row: number;
+  col: number;
+  isDigging: boolean;
+  isDestructible: boolean;
+}
+
+export interface DeathSequence {
+  cause: CauseOfEnd;
+  timer: number;
+  duration: number;
+  originX: number;
+  originY: number;
+  hatOffsetY: number;
+  hatVy: number;
+  hatVx: number;
+  hatRot: number;
+  impactX?: number;
+  impactY?: number;
+}
+
+export interface RenderState {
+  phase: GamePhase;
+  introBeat: number;
+  time: number;
+  rows: Tile[][];
+  player: PlayerState;
+  cameraY: number;
+  collapseY: number;
+  spotlightX: number;
+  suspicion: number;
+  flareBlindTimer: number;
+  sharpEdgeTimer: number;
+  shakeAmount: number;
+  particles: Particle[];
+  floatingTexts: FloatingText[];
+  fallingRubble: FallingRubble[];
+  nearEscapeHatch: boolean;
+  depthMeters: number;
+  deathSequence: DeathSequence | null;
+  aimTarget: AimTarget | null;
+}
