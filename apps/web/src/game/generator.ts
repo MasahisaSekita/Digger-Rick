@@ -1157,7 +1157,7 @@ export class WorldGenerator {
       if (roll < 0.27 && rowIndex > 12) return createTile('boulder', this.rng);
       if (roll < 0.31 && rowIndex > 18) return createTile('gravel', this.rng);
       if (roll < 0.345) return createTile('loot', this.rng);
-      if (depthMeters >= 18 && roll >= 0.995) return createTile('mushroom', this.rng);
+      if (depthMeters >= 18 && roll >= 0.98) return createTile('mushroom', this.rng);
       // Natural clay bleed near 54m-59m boundary
       if (depthMeters >= 54 && this.rng() < 0.35) return createTile('clay', this.rng);
       return createTile('dirt', this.rng);
@@ -1171,7 +1171,7 @@ export class WorldGenerator {
       if (roll < 0.36) return createTile('boulder', this.rng);
       if (roll < 0.392) return createTile('dynamite', this.rng);
       if (roll < 0.427) return createTile('loot', this.rng);
-      if (roll >= 0.993) return createTile('mushroom', this.rng);
+      if (roll >= 0.974) return createTile('mushroom', this.rng);
       if (depthMeters >= 142 && this.rng() < 0.32) return createTile('rock', this.rng);
       if (roll < 0.62) return createTile('dirt', this.rng);
       return createTile('clay', this.rng);
@@ -1187,7 +1187,7 @@ export class WorldGenerator {
       if (roll < 0.37) return createTile('boulder', this.rng);
       if (roll < 0.405) return createTile('dynamite', this.rng);
       if (roll < 0.45) return createTile('loot', this.rng);
-      if (roll >= 0.992) return createTile('mushroom', this.rng);
+      if (roll >= 0.972) return createTile('mushroom', this.rng);
       if (roll < 0.72) return createTile('clay', this.rng);
       return createTile('rock', this.rng);
     }
@@ -1199,7 +1199,7 @@ export class WorldGenerator {
     if (roll < 0.34) return createTile('coffin', this.rng);
     if (roll < 0.382) return createTile('dynamite', this.rng);
     if (roll < 0.427) return createTile('loot', this.rng);
-    if (roll >= 0.993) return createTile('mushroom', this.rng);
+    if (roll >= 0.974) return createTile('mushroom', this.rng);
     if (roll < 0.62) return createTile('clay', this.rng);
     return createTile('rock', this.rng);
   }

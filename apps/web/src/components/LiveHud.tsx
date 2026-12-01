@@ -214,7 +214,7 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
                 Invincible {hud.moonshineTimer.toFixed(1)}s
               </span>
               <span className="title-badge" style={{ marginBottom: 0, color: '#f472b6' }}>
-                Nausea III {hud.nauseaTimer.toFixed(1)}s
+                Nausea III • Fast Dig {hud.nauseaTimer.toFixed(1)}s
               </span>
             </>
           ) : (

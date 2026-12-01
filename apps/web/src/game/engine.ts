@@ -941,8 +941,11 @@ export class DiggerGameEngine {
     this.powerQueued = false;
     this.pointer.powerQueued = false;
 
+    const isSuperTrip = this.moonshineTimer > 0 && this.nauseaTimer > 0;
     const damage = this.sharpEdgeTimer > 0 ? 3 : isPower ? 2 : 1;
-    const cooldown = this.sharpEdgeTimer > 0 ? 0.09 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
+    const baseCooldown =
+      this.sharpEdgeTimer > 0 ? 0.09 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
+    const cooldown = isSuperTrip ? baseCooldown * 0.6 : baseCooldown;
     const radius = this.sharpEdgeTimer > 0 || isPower ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
 
     // 0. Mouse hold-click / right-click directional carving (always clamped to shovel reach around Rick)
@@ -1373,18 +1376,24 @@ export class DiggerGameEngine {
           : quantize4WayDirection(Math.cos(this.player.aimAngle), Math.sin(this.player.aimAngle));
       this.detonateBoreBomb(gridRow, gridCol, isGolden, 0, dirRow, dirCol);
     } else if (type === 'moonshine') {
-      const combinedDuration =
-        this.nauseaTimer > 0
-          ? Math.max(this.moonshineTimer, this.nauseaTimer, 7.5)
-          : Math.max(this.moonshineTimer, 7.5);
+      const hadNausea = this.nauseaTimer > 0;
+      const alreadyCombined = hadNausea && this.moonshineTimer > 0;
+      const combinedDuration = hadNausea
+        ? Math.max(this.moonshineTimer, this.nauseaTimer, 7.5)
+        : Math.max(this.moonshineTimer, 7.5);
       this.moonshineTimer = combinedDuration;
       this.suspicion = 0;
       soundFx.playMoonshine();
       this.spawnParticles(worldX, worldY, '#34d399', 14);
-      if (this.nauseaTimer > 0) {
+      if (hadNausea) {
         this.nauseaTimer = combinedDuration;
         this.spawnParticles(worldX, worldY, '#e879f9', 10);
-        this.addFloatingText(worldX, worldY - 14, 'MOONSHINE + SHROOMS! NAUSEA III!', '#f472b6');
+        this.addFloatingText(
+          worldX,
+          worldY - 14,
+          alreadyCombined ? 'TRIP REFRESHED! NAUSEA III!' : 'MOONSHINE + SHROOMS! NAUSEA III!',
+          '#f472b6'
+        );
       } else {
         this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! INVINCIBLE!', '#34d399');
       }
@@ -1393,12 +1402,18 @@ export class DiggerGameEngine {
       this.spawnParticles(worldX, worldY, '#a3e635', 10);
       this.spawnParticles(worldX, worldY, '#a855f7', 8);
       if (this.moonshineTimer > 0) {
-        // Positive synergy: keep invincibility for whichever duration is greater + Nausea III
-        const tripDuration = Math.max(this.moonshineTimer, 7.0);
+        const alreadyCombined = this.nauseaTimer > 0;
+        // Eternal High+Drunk state: picking up either mushroom or moonshine refreshes both timers
+        const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, 7.0);
         this.moonshineTimer = tripDuration;
-        this.nauseaTimer = Math.max(this.nauseaTimer, tripDuration);
+        this.nauseaTimer = tripDuration;
         this.spawnParticles(worldX, worldY, '#38bdf8', 10);
-        this.addFloatingText(worldX, worldY - 14, 'SHROOMS + BOOZE! NAUSEA III!', '#e879f9');
+        this.addFloatingText(
+          worldX,
+          worldY - 14,
+          alreadyCombined ? 'TRIP REFRESHED! NAUSEA III!' : 'SHROOMS + BOOZE! NAUSEA III!',
+          '#e879f9'
+        );
       } else {
         this.nauseaTimer = Math.max(this.nauseaTimer, 7.0);
         this.addFloatingText(worldX, worldY - 14, 'GROGGY SPORES! NAUSEA!', '#a3e635');
@@ -1921,20 +1936,11 @@ export class DiggerGameEngine {
         t.type === 'loot' ||
         t.type === 'sharp_edge' ||
         t.type === 'lantern_flare' ||
-        t.type === 'moonshine'
+        t.type === 'moonshine' ||
+        t.type === 'mushroom'
       ) {
-        // Blown free in the blast — render unburied even if resting on the floor
+        // Blown free in the blast — render unburied and drop intact to crater bottom
         t.playerDug = true;
-        continue;
-      }
-      if (t.type === 'mushroom') {
-        this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-        this.spawnParticles(
-          cc * TILE_SIZE + TILE_SIZE / 2,
-          rr * TILE_SIZE + TILE_SIZE / 2,
-          '#a855f7',
-          6
-        );
         continue;
       }
       if (
