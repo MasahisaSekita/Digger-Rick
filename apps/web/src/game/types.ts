@@ -72,6 +72,7 @@ export interface RunStats {
   maxCombo: number;
   escaped: boolean;
   checkpointsReached: number;
+  longestEnlightenedSeconds?: number;
   causeOfEnd: CauseOfEnd;
   endQuip?: string;
   playedAt: string;
@@ -87,6 +88,7 @@ export interface DeathLogEntry {
 export interface GuestProfile {
   bestDepth: number;
   bestScore: number;
+  bestEnlightenedSeconds: number;
   totalRuns: number;
   totalEscapes: number;
   causeCounts: Record<CauseOfEnd, number>;
@@ -114,6 +116,8 @@ export interface HudSnapshot {
   goldRushTimer: number; // >0 when active
   moonshineTimer: number; // >0 when invulnerable
   nauseaTimer: number; // >0 when dizzy from mushrooms
+  enlightenedStreakSeconds: number; // active continuous Moonshine + Mushroom streak
+  longestEnlightenedSeconds: number; // longest Enlightened streak in this run
   nearEscapeHatch: boolean;
   checkpointsReached: number;
   obstaclesCleared: number;

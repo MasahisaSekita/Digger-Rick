@@ -69,6 +69,7 @@ function createDefaultProfile(): GuestProfile {
   return {
     bestDepth: 0,
     bestScore: 0,
+    bestEnlightenedSeconds: 0,
     totalRuns: 0,
     totalEscapes: 0,
     causeCounts: createEmptyCauseMap(),
@@ -190,9 +191,23 @@ export function loadGuestProfile(): GuestProfile {
       }
     }
 
+    const backfilledEnlightened = recentRuns.reduce(
+      (max, r) =>
+        typeof r?.longestEnlightenedSeconds === 'number' && r.longestEnlightenedSeconds > max
+          ? r.longestEnlightenedSeconds
+          : max,
+      0
+    );
+
     return {
       bestDepth: typeof parsed.bestDepth === 'number' ? parsed.bestDepth : 0,
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
+      bestEnlightenedSeconds:
+        typeof parsed.bestEnlightenedSeconds === 'number' &&
+        Number.isFinite(parsed.bestEnlightenedSeconds) &&
+        parsed.bestEnlightenedSeconds >= 0
+          ? Math.max(parsed.bestEnlightenedSeconds, backfilledEnlightened)
+          : backfilledEnlightened,
       totalRuns: typeof parsed.totalRuns === 'number' ? parsed.totalRuns : 0,
       totalEscapes: typeof parsed.totalEscapes === 'number' ? parsed.totalEscapes : 0,
       causeCounts,
@@ -234,6 +249,9 @@ export function saveGuestRun(run: RunStats): GuestProfile {
   const updated: GuestProfile = {
     bestDepth: Math.max(profile.bestDepth, run.depthMeters),
     bestScore: Math.max(profile.bestScore, run.score),
+    bestEnlightenedSeconds: Number(
+      Math.max(profile.bestEnlightenedSeconds, run.longestEnlightenedSeconds ?? 0).toFixed(1)
+    ),
     totalRuns: profile.totalRuns + 1,
     totalEscapes: profile.totalEscapes + (run.escaped ? 1 : 0),
     causeCounts,
@@ -271,7 +289,7 @@ export function formatPlaytestSummary(profile: GuestProfile): string {
     DEATH_CAUSE_META.find((m) => m.cause === cause)?.shortLabel ?? cause;
 
   const lines = [
-    `Digger Rick Playtest Stats (${profile.totalRuns} runs | Best: ${profile.bestDepth}m, ${profile.bestScore.toLocaleString()} pts | Escapes: ${profile.totalEscapes})`,
+    `Digger Rick Playtest Stats (${profile.totalRuns} runs | Best: ${profile.bestDepth}m, ${profile.bestScore.toLocaleString()} pts, Enlightened ${profile.bestEnlightenedSeconds.toFixed(1)}s | Escapes: ${profile.totalEscapes})`,
     `Deaths by Cause (${totalDeaths}):`,
   ];
 

@@ -165,6 +165,8 @@ export class DiggerGameEngine {
   private goldRushTimer = 0;
   private moonshineTimer = 0;
   private nauseaTimer = 0;
+  private currentEnlightenedSeconds = 0;
+  private longestEnlightenedSeconds = 0;
 
   private score = 0;
   private combo = 1;
@@ -428,6 +430,8 @@ export class DiggerGameEngine {
     this.goldRushTimer = 0;
     this.moonshineTimer = 0;
     this.nauseaTimer = 0;
+    this.currentEnlightenedSeconds = 0;
+    this.longestEnlightenedSeconds = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -543,6 +547,14 @@ export class DiggerGameEngine {
     }
     if (this.nauseaTimer > 0) {
       this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
+    }
+    if (this.moonshineTimer > 0 && this.nauseaTimer > 0) {
+      this.currentEnlightenedSeconds += dt;
+      if (this.currentEnlightenedSeconds > this.longestEnlightenedSeconds) {
+        this.longestEnlightenedSeconds = this.currentEnlightenedSeconds;
+      }
+    } else {
+      this.currentEnlightenedSeconds = 0;
     }
     if (this.mobShotCooldown > 0) this.mobShotCooldown = Math.max(0, this.mobShotCooldown - dt);
     if (this.goldDeflectCooldown > 0) {
@@ -1391,7 +1403,7 @@ export class DiggerGameEngine {
         this.addFloatingText(
           worldX,
           worldY - 14,
-          alreadyCombined ? 'TRIP REFRESHED! NAUSEA III!' : 'MOONSHINE + SHROOMS! NAUSEA III!',
+          alreadyCombined ? 'ENLIGHTENED REFRESHED!' : 'MOONSHINE + SHROOMS! ENLIGHTENED!',
           '#f472b6'
         );
       } else {
@@ -1403,7 +1415,7 @@ export class DiggerGameEngine {
       this.spawnParticles(worldX, worldY, '#a855f7', 8);
       if (this.moonshineTimer > 0) {
         const alreadyCombined = this.nauseaTimer > 0;
-        // Eternal High+Drunk state: picking up either mushroom or moonshine refreshes both timers
+        // Eternal Enlightened state: picking up either mushroom or moonshine refreshes both timers
         const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, 7.0);
         this.moonshineTimer = tripDuration;
         this.nauseaTimer = tripDuration;
@@ -1411,7 +1423,7 @@ export class DiggerGameEngine {
         this.addFloatingText(
           worldX,
           worldY - 14,
-          alreadyCombined ? 'TRIP REFRESHED! NAUSEA III!' : 'SHROOMS + BOOZE! NAUSEA III!',
+          alreadyCombined ? 'ENLIGHTENED REFRESHED!' : 'SHROOMS + BOOZE! ENLIGHTENED!',
           '#e879f9'
         );
       } else {
@@ -2543,6 +2555,7 @@ export class DiggerGameEngine {
       maxCombo: this.maxCombo,
       escaped,
       checkpointsReached: this.checkpointsReached,
+      longestEnlightenedSeconds: Number(this.longestEnlightenedSeconds.toFixed(1)),
       causeOfEnd: cause,
       endQuip: pickCauseQuip(cause),
       playedAt: new Date().toISOString(),
@@ -2932,6 +2945,8 @@ export class DiggerGameEngine {
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,
       nauseaTimer: this.nauseaTimer,
+      enlightenedStreakSeconds: this.currentEnlightenedSeconds,
+      longestEnlightenedSeconds: this.longestEnlightenedSeconds,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,

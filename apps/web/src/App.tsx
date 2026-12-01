@@ -28,6 +28,8 @@ const INITIAL_HUD: HudSnapshot = {
   flareBlindTimer: 0,
   moonshineTimer: 0,
   nauseaTimer: 0,
+  enlightenedStreakSeconds: 0,
+  longestEnlightenedSeconds: 0,
   goldRushCharge: 0,
   goldRushTimer: 0,
   nearEscapeHatch: false,
@@ -461,6 +463,12 @@ export default function App() {
                       {hud.lastRun.obstaclesCleared} / {hud.lastRun.coffinsSmashed}
                     </div>
                   </div>
+                  <div className="stat-box" style={{ gridColumn: '1 / -1' }}>
+                    <div className="stat-label">Longest Enlightened Streak</div>
+                    <div className="stat-value" style={{ color: '#f472b6' }}>
+                      {(hud.lastRun.longestEnlightenedSeconds ?? 0).toFixed(1)}s
+                    </div>
+                  </div>
                 </div>
 
                 <div className="btn-row">
@@ -566,6 +574,12 @@ export default function App() {
                 <div className="stat-label">Best Score</div>
                 <div className="stat-value" style={{ color: '#34d399' }}>
                   {guest.bestScore.toLocaleString()}
+                </div>
+              </div>
+              <div className="stat-box" style={{ gridColumn: '1 / -1' }}>
+                <div className="stat-label">Best Enlightened Streak</div>
+                <div className="stat-value" style={{ color: '#f472b6' }}>
+                  {guest.bestEnlightenedSeconds.toFixed(1)}s
                 </div>
               </div>
             </div>

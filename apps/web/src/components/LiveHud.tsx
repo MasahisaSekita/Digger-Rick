@@ -194,6 +194,21 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
         <span>Checkpoints: {hud.checkpointsReached}</span>
       </div>
 
+      {hud.longestEnlightenedSeconds > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            marginTop: 6,
+            fontSize: 12,
+            color: '#f0abfc',
+          }}
+        >
+          <span>Longest Enlightened (Run)</span>
+          <strong>{hud.longestEnlightenedSeconds.toFixed(1)}s</strong>
+        </div>
+      )}
+
       {(hud.sharpEdgeTimer > 0 ||
         hud.flareBlindTimer > 0 ||
         hud.moonshineTimer > 0 ||
@@ -214,7 +229,7 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
                 Invincible {hud.moonshineTimer.toFixed(1)}s
               </span>
               <span className="title-badge" style={{ marginBottom: 0, color: '#f472b6' }}>
-                Nausea III • Fast Dig {hud.nauseaTimer.toFixed(1)}s
+                Enlightened {hud.enlightenedStreakSeconds.toFixed(1)}s • Fast Dig
               </span>
             </>
           ) : (

@@ -47,6 +47,7 @@ describe('Guest storage', () => {
       maxCombo: 4,
       escaped: false,
       checkpointsReached: 0,
+      longestEnlightenedSeconds: 14.6,
       causeOfEnd: 'cave_in',
       playedAt: '2026-11-30T12:00:00Z',
     };
@@ -61,6 +62,7 @@ describe('Guest storage', () => {
       maxCombo: 6,
       escaped: true,
       checkpointsReached: 1,
+      longestEnlightenedSeconds: 9.2,
       causeOfEnd: 'escaped',
       playedAt: '2026-11-30T12:05:00Z',
     };
@@ -70,6 +72,7 @@ describe('Guest storage', () => {
 
     expect(profile.bestDepth).toBe(150);
     expect(profile.bestScore).toBe(4100);
+    expect(profile.bestEnlightenedSeconds).toBe(14.6);
     expect(profile.totalRuns).toBe(2);
     expect(profile.totalEscapes).toBe(1);
     expect(profile.causeCounts.cave_in).toBe(1);
