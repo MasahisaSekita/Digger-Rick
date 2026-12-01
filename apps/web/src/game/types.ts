@@ -168,6 +168,23 @@ export interface MobBark {
   tone: MobBarkTone;
 }
 
+export interface FlareProjectile {
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  timer: number;
+  duration: number;
+  arcOffset: number;
+}
+
+export interface FlareBurst {
+  x: number;
+  y: number;
+  timer: number;
+  duration: number;
+}
+
 export interface RenderState {
   phase: GamePhase;
   introBeat: number;
@@ -190,4 +207,6 @@ export interface RenderState {
   aimTarget: AimTarget | null;
   mobAlerted: boolean;
   mobBark: MobBark | null;
+  activeFlares: FlareProjectile[];
+  flareBursts: FlareBurst[];
 }

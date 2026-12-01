@@ -47,6 +47,8 @@ import type {
   CauseOfEnd,
   DeathSequence,
   FallingRubble,
+  FlareBurst,
+  FlareProjectile,
   FloatingText,
   GamePhase,
   HudSnapshot,
@@ -116,6 +118,8 @@ export class DiggerGameEngine {
   private particles: Particle[] = [];
   private floatingTexts: FloatingText[] = [];
   private fallingRubble: FallingRubble[] = [];
+  private activeFlares: FlareProjectile[] = [];
+  private flareBursts: FlareBurst[] = [];
   private nearEscapeHatch = false;
   private lastRun: RunStats | null = null;
   private pendingRun: RunStats | null = null;
@@ -333,6 +337,8 @@ export class DiggerGameEngine {
     this.particles = [];
     this.floatingTexts = [];
     this.fallingRubble = [];
+    this.activeFlares = [];
+    this.flareBursts = [];
     this.nearEscapeHatch = false;
     this.pendingRun = null;
     this.deathSequence = null;
@@ -1016,14 +1022,20 @@ export class DiggerGameEngine {
           this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'RAZOR SHOVEL!', '#38bdf8');
         } else if (tile.type === 'lantern_flare') {
           row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-          this.flareBlindTimer = 5.5;
+          const fx = c * TILE_SIZE + TILE_SIZE / 2;
+          const fy = r * TILE_SIZE + TILE_SIZE / 2;
           this.suspicion = 0;
-          this.collapseY = Math.min(this.collapseY, this.cameraY - 170);
           soundFx.playPickup('flare');
-          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'FLARE BLIND!', '#fb923c');
-          if (this.mobAlerted) {
-            this.triggerMobBark('blinded', 'blinded', 3.4, true);
-          }
+          this.addFloatingText(fx, r * TILE_SIZE, 'FLARE AWAY!', '#fb923c');
+          this.activeFlares.push({
+            startX: fx,
+            startY: fy,
+            x: fx,
+            y: fy,
+            timer: 0,
+            duration: 0.38,
+            arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
+          });
         }
       }
     }
@@ -1212,7 +1224,7 @@ export class DiggerGameEngine {
     );
     this.spotlightX += (span.centerX - this.spotlightX) * Math.min(1, dt * 6.5);
 
-    if (this.flareBlindTimer > 0 || this.nearEscapeHatch) {
+    if (this.flareBlindTimer > 0 || this.activeFlares.length > 0 || this.nearEscapeHatch) {
       this.suspicion = Math.max(0, this.suspicion - 35 * dt);
       return;
     }
@@ -1274,6 +1286,50 @@ export class DiggerGameEngine {
       }
     }
 
+    // Update flying flare projectiles homing toward the light source
+    for (let i = this.activeFlares.length - 1; i >= 0; i--) {
+      const flare = this.activeFlares[i];
+      flare.timer += dt;
+      const p = Math.min(1, flare.timer / flare.duration);
+      const eased = 1 - Math.pow(1 - p, 2);
+
+      const targetX = this.mobAlerted ? this.spotlightX : 136 - WALL_WIDTH;
+      const targetY = this.mobAlerted
+        ? Math.max(SURFACE_GROUND_ROW * TILE_SIZE, Math.max(this.cameraY + 12, this.collapseY + 4))
+        : SURFACE_GROUND_ROW * TILE_SIZE - 34;
+
+      flare.x =
+        flare.startX +
+        (targetX - flare.startX) * eased +
+        Math.sin(p * Math.PI) * flare.arcOffset;
+      flare.y = flare.startY + (targetY - flare.startY) * eased;
+
+      // Hot fiery spark trail
+      this.particles.push({
+        x: flare.x + (Math.random() - 0.5) * 6,
+        y: flare.y + (Math.random() - 0.5) * 6,
+        vx: (Math.random() - 0.5) * 45,
+        vy: 30 + Math.random() * 50,
+        life: 0.25,
+        maxLife: 0.25,
+        color: Math.random() < 0.5 ? '#fde047' : '#f97316',
+        size: 3.5,
+      });
+
+      if (p >= 1) {
+        this.activeFlares.splice(i, 1);
+        this.detonateFlareAtLight(targetX, targetY);
+      }
+    }
+
+    for (let i = this.flareBursts.length - 1; i >= 0; i--) {
+      const burst = this.flareBursts[i];
+      burst.timer += dt;
+      if (burst.timer >= burst.duration) {
+        this.flareBursts.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -1288,6 +1344,22 @@ export class DiggerGameEngine {
       ft.y -= 36 * dt;
       ft.life -= dt;
       if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+  }
+
+  private detonateFlareAtLight(x: number, y: number): void {
+    this.flareBlindTimer = 5.5;
+    this.suspicion = 0;
+    this.collapseY = Math.min(this.collapseY, this.cameraY - 170);
+    this.shakeAmount = Math.max(this.shakeAmount, 5.5);
+    soundFx.playFlareBurst();
+
+    this.flareBursts.push({ x, y, timer: 0, duration: 0.5 });
+    this.spawnParticles(x, y, '#fef08a', 18);
+    this.spawnParticles(x, y, '#fb923c', 16);
+
+    if (this.mobAlerted) {
+      this.triggerMobBark('blinded', 'blinded', 3.4, true);
     }
   }
 
@@ -1500,6 +1572,8 @@ export class DiggerGameEngine {
       aimTarget: this.computeAimTarget(),
       mobAlerted: this.mobAlerted,
       mobBark: this.mobBark,
+      activeFlares: this.activeFlares,
+      flareBursts: this.flareBursts,
     });
   }
 

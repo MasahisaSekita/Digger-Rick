@@ -200,6 +200,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawSpotlightAndGangsters(ctx, state);
   }
 
+  // 10b. Flying flare projectiles & blinding flashbang burst at the light
+  drawFlareEffects(ctx, state);
+
   // 11. Floating combat/score popups & escape prompt
   ctx.textAlign = 'center';
   for (const ft of state.floatingTexts) {
@@ -1783,6 +1786,55 @@ function drawMobSpeechBubble(
   ctx.textAlign = 'center';
   ctx.fillText(bark.text, bubbleX, bubbleY + 17);
   ctx.restore();
+}
+
+function drawFlareEffects(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  // 1. Blazing flare projectiles rocketing upward toward the light
+  for (const flare of state.activeFlares) {
+    const fx = WALL_WIDTH + flare.x;
+    const fy = flare.y - state.cameraY;
+
+    const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 26);
+    glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    glow.addColorStop(0.35, 'rgba(253, 224, 71, 0.75)');
+    glow.addColorStop(0.7, 'rgba(249, 115, 22, 0.35)');
+    glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Blinding flashbang burst right at the searchlight mouth
+  for (const burst of state.flareBursts) {
+    const p = Math.min(1, burst.timer / burst.duration);
+    const bx = WALL_WIDTH + burst.x;
+    const by = burst.y - state.cameraY;
+    const alpha = 1 - p;
+
+    const flashRadius = 26 + p * 125;
+    const flashGrad = ctx.createRadialGradient(bx, by, 4, bx, by, flashRadius);
+    flashGrad.addColorStop(0, `rgba(255, 255, 255, ${(alpha * 0.95).toFixed(3)})`);
+    flashGrad.addColorStop(0.4, `rgba(254, 240, 138, ${(alpha * 0.65).toFixed(3)})`);
+    flashGrad.addColorStop(0.75, `rgba(251, 146, 60, ${(alpha * 0.28).toFixed(3)})`);
+    flashGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+
+    ctx.fillStyle = flashGrad;
+    ctx.beginPath();
+    ctx.arc(bx, by, flashRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(254, 249, 195, ${(alpha * 0.85).toFixed(3)})`;
+    ctx.lineWidth = 3 * (1 - p) + 1;
+    ctx.beginPath();
+    ctx.arc(bx, by, 12 + p * 82, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 }
 
 function drawCollapseCeiling(ctx: CanvasRenderingContext2D, screenCollapseY: number, time: number): void {
