@@ -1,5 +1,6 @@
 import {
   CHECKPOINT_INTERVAL_ROWS,
+  CYCLING_DEEP_STRATA,
   GRID_COLS,
   SUB_FULL_MASK,
   SUB_RES,
@@ -7,9 +8,20 @@ import {
   SURFACE_GROUND_ROW,
   getStratumForDepth,
 } from './constants';
-import type { Tile, TileType } from './types';
+import type { EarthTileType, StratumId, Tile, TileType, ZoneSegment } from './types';
 
 export type RngFn = () => number;
+
+export function isEarthTileType(type: TileType): type is EarthTileType {
+  return (
+    type === 'dirt' ||
+    type === 'clay' ||
+    type === 'rock' ||
+    type === 'ruin_stone' ||
+    type === 'moss_earth' ||
+    type === 'hellstone'
+  );
+}
 
 export function isSolidTile(type: TileType): boolean {
   return (
@@ -26,9 +38,7 @@ export function isSolidTile(type: TileType): boolean {
 
 export function isDestructibleTile(type: TileType): boolean {
   return (
-    type === 'dirt' ||
-    type === 'clay' ||
-    type === 'rock' ||
+    isEarthTileType(type) ||
     type === 'root' ||
     type === 'coffin' ||
     type === 'gravel' ||
@@ -45,7 +55,7 @@ export function isSafeEscapeTile(type: TileType): boolean {
 }
 
 export function isBrushCarvableTile(type: TileType): boolean {
-  return type === 'dirt' || type === 'clay' || type === 'rock';
+  return isEarthTileType(type);
 }
 
 export function isSubCellSolid(rows: Tile[][], subRow: number, subCol: number): boolean {
@@ -411,12 +421,17 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'dynamite':
       return { type, hp: 1, maxHp: 1, variant };
     case 'clay':
+    case 'moss_earth':
       return { type, hp: 2, maxHp: 2, variant, subMask: SUB_FULL_MASK };
     case 'root':
     case 'coffin':
       return { type, hp: 2, maxHp: 2, variant };
     case 'rock':
       return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
+    case 'ruin_stone':
+      return { type, hp: 4, maxHp: 4, variant, subMask: SUB_FULL_MASK };
+    case 'hellstone':
+      return { type, hp: 5, maxHp: 5, variant, subMask: SUB_FULL_MASK };
     case 'steam_pipe': {
       const allDirs: SteamDirection[] = ['up', 'down', 'left', 'right'];
       return {
@@ -473,8 +488,18 @@ export function revertGoldRushBonusTiles(
       } else {
         const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
         const stratum = getStratumForDepth(depthMeters);
-        const fallback: 'dirt' | 'clay' | 'rock' =
-          stratum === 'topsoil' ? 'dirt' : stratum === 'bedrock' ? 'rock' : 'clay';
+        const fallback: EarthTileType =
+          stratum === 'topsoil'
+            ? 'dirt'
+            : stratum === 'bedrock'
+            ? 'rock'
+            : stratum === 'ancient_ruins'
+            ? 'ruin_stone'
+            : stratum === 'hollow_earth'
+            ? 'moss_earth'
+            : stratum === 'infernal_core'
+            ? 'hellstone'
+            : 'clay';
         row[c] = createTile(tile.goldRushOriginalType ?? fallback, rng);
       }
 
@@ -524,6 +549,13 @@ export class WorldGenerator {
   private rowsSinceRushMoon = 1;
   private prevRow: Tile[] | null = null;
   private queuedRows: Tile[][] = [];
+  private zoneSegments: ZoneSegment[] = [
+    { minDepth: 0, maxDepth: 60, id: 'topsoil' },
+    { minDepth: 60, maxDepth: 160, id: 'clay_mains' },
+    { minDepth: 160, maxDepth: 300, id: 'crypts' },
+    { minDepth: 300, maxDepth: 460, id: 'bedrock' },
+  ];
+  private deepCycleBag: StratumId[] = [];
 
   constructor(rng: RngFn = Math.random) {
     this.rng = rng;
@@ -544,6 +576,45 @@ export class WorldGenerator {
         rowsSinceAny: 4,
       };
     });
+  }
+
+  getZoneSegments(): readonly ZoneSegment[] {
+    return this.zoneSegments;
+  }
+
+  getStratumForDepth(depthMeters: number): StratumId {
+    this.ensureZoneSegmentsUpTo(depthMeters);
+    return getStratumForDepth(depthMeters, this.zoneSegments);
+  }
+
+  private ensureZoneSegmentsUpTo(depthMeters: number): void {
+    while (this.zoneSegments[this.zoneSegments.length - 1].maxDepth <= depthMeters) {
+      const last = this.zoneSegments[this.zoneSegments.length - 1];
+      if (this.deepCycleBag.length === 0) {
+        const bag: StratumId[] = [...CYCLING_DEEP_STRATA];
+        for (let i = bag.length - 1; i > 0; i--) {
+          const j = Math.floor(this.rng() * (i + 1));
+          const tmp = bag[i];
+          bag[i] = bag[j];
+          bag[j] = tmp;
+        }
+        // Prevent repeating the exact same deep biome across a cycle boundary
+        if (bag[0] === last.id && bag.length > 1) {
+          const swapIdx = 1 + Math.floor(this.rng() * (bag.length - 1));
+          const tmp = bag[0];
+          bag[0] = bag[swapIdx];
+          bag[swapIdx] = tmp;
+        }
+        this.deepCycleBag = bag;
+      }
+      const nextId = this.deepCycleBag.shift()!;
+      const span = 180 + Math.floor(this.rng() * 4) * 20; // 180m..240m per periodic biome
+      this.zoneSegments.push({
+        minDepth: last.maxDepth,
+        maxDepth: last.maxDepth + span,
+        id: nextId,
+      });
+    }
   }
 
   /**
@@ -576,13 +647,14 @@ export class WorldGenerator {
         continue;
       }
 
-      // Occasional forgotten crypt open tunnel in deep zones (150m+)
+      // Occasional forgotten crypt / temple vault open tunnel in deep zones (175m+)
       if (
-        depthRow > 165 &&
+        depthRow > 175 &&
         depthRow % 29 === 0 &&
         depthRow % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 6
       ) {
-        const crypt = this.buildCryptRoom();
+        const roomStratum = this.getStratumForDepth(depthRow);
+        const crypt = this.buildCryptRoom(roomStratum);
         for (let i = 0; i < crypt.length; i++) {
           if (r < endRow) {
             rows.push(this.finalizeRow(crypt[i], r));
@@ -604,7 +676,7 @@ export class WorldGenerator {
   private finalizeRow(row: Tile[], rowIndex: number): Tile[] {
     if (this.prevRow && rowIndex > SURFACE_GROUND_ROW) {
       const depthMeters = Math.max(0, rowIndex - (SURFACE_GROUND_ROW - 1));
-      const stratum = getStratumForDepth(depthMeters);
+      const stratum = this.getStratumForDepth(depthMeters);
       this.enforceNoPocketTraps(this.prevRow, row, stratum);
     }
     this.prevRow = row;
@@ -707,7 +779,7 @@ export class WorldGenerator {
     }
 
     const depthMeters = Math.max(0, rowIndex - (SURFACE_GROUND_ROW - 1));
-    const stratum = getStratumForDepth(depthMeters);
+    const stratum = this.getStratumForDepth(depthMeters);
     const row: Tile[] = [];
 
     // Shift guaranteed diggable path column slightly left or right
@@ -741,8 +813,13 @@ export class WorldGenerator {
       row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
     }
 
-    // 1. Border-connected horizontal utility pipes in clay_mains / bedrock (bolted to left or right wall)
-    const isWallPipeRow = (stratum === 'clay_mains' || stratum === 'bedrock') && rowIndex % 11 === 0;
+    // 1. Border-connected horizontal utility/magma pipes in clay_mains / bedrock / ancient_ruins / infernal_core
+    const isWallPipeRow =
+      (stratum === 'clay_mains' ||
+        stratum === 'bedrock' ||
+        stratum === 'ancient_ruins' ||
+        stratum === 'infernal_core') &&
+      rowIndex % 11 === 0;
     let placedPipeOnRow = false;
     if (isWallPipeRow) {
       const firstFromLeft = this.rng() < 0.5;
@@ -796,9 +873,9 @@ export class WorldGenerator {
     // 2. Mid-cavern thin non-venting utility pipes running slightly across the ground
     const isMidPipeRow =
       !placedPipeOnRow &&
-      ((stratum === 'clay_mains' && rowIndex % 13 === 5) ||
-        (stratum === 'bedrock' && rowIndex % 13 === 5) ||
-        (stratum === 'crypts' && rowIndex % 17 === 7));
+      (((stratum === 'clay_mains' || stratum === 'bedrock' || stratum === 'infernal_core') &&
+        rowIndex % 13 === 5) ||
+        ((stratum === 'crypts' || stratum === 'ancient_ruins') && rowIndex % 17 === 7));
     if (isMidPipeRow) {
       const pipeLen = 2 + Math.floor(this.rng() * 3); // 2..4 tiles across the middle ground
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -848,8 +925,8 @@ export class WorldGenerator {
       const flareMax = 32;
       const boreMin = 23;
       const boreMax = 34;
-      const moonMin = 30;
-      const moonMax = 44;
+      const moonMin = stratum === 'hollow_earth' ? 18 : 30;
+      const moonMax = stratum === 'hollow_earth' ? 28 : 44;
       const minGapBetweenLanePickups = 4;
 
       const normalPickupCols: number[] = [];
@@ -985,10 +1062,10 @@ export class WorldGenerator {
         this.rowsSinceRushBore++;
         this.rowsSinceRushMoon++;
 
-        const toEarthType = (t: TileType): 'dirt' | 'clay' | 'rock' => {
-          if (t === 'dirt' || t === 'clay' || t === 'rock') return t;
+        const toEarthType = (t: TileType): EarthTileType => {
+          if (isEarthTileType(t)) return t;
           const fill = this.baseFillForStratum(stratum);
-          return fill === 'clay' || fill === 'rock' ? fill : 'dirt';
+          return isEarthTileType(fill) ? fill : 'dirt';
         };
 
         const usedRushCols = [...normalPickupCols];
@@ -1129,7 +1206,7 @@ export class WorldGenerator {
     return row;
   }
 
-  private baseFillForStratum(stratum: ReturnType<typeof getStratumForDepth>): TileType {
+  private baseFillForStratum(stratum: StratumId): TileType {
     switch (stratum) {
       case 'topsoil':
         return 'dirt';
@@ -1139,11 +1216,17 @@ export class WorldGenerator {
         return this.rng() < 0.5 ? 'clay' : 'rock';
       case 'bedrock':
         return 'rock';
+      case 'ancient_ruins':
+        return 'ruin_stone';
+      case 'hollow_earth':
+        return 'moss_earth';
+      case 'infernal_core':
+        return 'hellstone';
     }
   }
 
   private pickTileForStratum(
-    stratum: ReturnType<typeof getStratumForDepth>,
+    stratum: StratumId,
     rowIndex: number,
     col: number
   ): Tile {
@@ -1172,7 +1255,7 @@ export class WorldGenerator {
       if (roll < 0.392) return createTile('dynamite', this.rng);
       if (roll < 0.427) return createTile('loot', this.rng);
       if (roll >= 0.974) return createTile('mushroom', this.rng);
-      if (depthMeters >= 142 && this.rng() < 0.32) return createTile('rock', this.rng);
+      if (depthMeters >= 152 && this.rng() < 0.32) return createTile('rock', this.rng);
       if (roll < 0.62) return createTile('dirt', this.rng);
       return createTile('clay', this.rng);
     }
@@ -1192,7 +1275,49 @@ export class WorldGenerator {
       return createTile('rock', this.rng);
     }
 
-    // bedrock (endless mode 260m+)
+    if (stratum === 'ancient_ruins') {
+      if (col === 0 || col === GRID_COLS - 1) {
+        return this.rng() < 0.42 ? createTile('crypt_brick', this.rng) : createTile('ruin_stone', this.rng);
+      }
+      if (roll < 0.12) return createTile('empty', this.rng);
+      if (roll < 0.22) return createTile('coffin', this.rng);
+      if (roll < 0.29) return createTile('gravel', this.rng);
+      if (roll < 0.37) return createTile('boulder', this.rng);
+      if (roll < 0.41) return createTile('dynamite', this.rng);
+      if (roll < 0.48) return createTile('loot', this.rng);
+      if (roll >= 0.978) return createTile('mushroom', this.rng);
+      if (roll < 0.66) return createTile('clay', this.rng);
+      return createTile('ruin_stone', this.rng);
+    }
+
+    if (stratum === 'hollow_earth') {
+      if (roll < 0.18) return createTile('empty', this.rng);
+      if (roll < 0.30) return createTile('root', this.rng);
+      if (roll < 0.36) return createTile('gravel', this.rng);
+      if (roll < 0.42) return createTile('boulder', this.rng);
+      if (roll < 0.45) return createTile('dynamite', this.rng);
+      if (roll < 0.505) return createTile('loot', this.rng);
+      if (roll >= 0.945) return createTile('mushroom', this.rng);
+      if (roll < 0.65) return createTile('dirt', this.rng);
+      return createTile('moss_earth', this.rng);
+    }
+
+    if (stratum === 'infernal_core') {
+      if (col === 0 || col === GRID_COLS - 1) {
+        return this.rng() < 0.42 ? createTile('boulder', this.rng) : createTile('hellstone', this.rng);
+      }
+      if (roll < 0.10) return createTile('empty', this.rng);
+      if (roll < 0.18) return createTile('gravel', this.rng);
+      if (roll < 0.28) return createTile('boulder', this.rng);
+      if (roll < 0.33) return createTile('coffin', this.rng);
+      if (roll < 0.41) return createTile('dynamite', this.rng);
+      if (roll < 0.465) return createTile('loot', this.rng);
+      if (roll >= 0.985) return createTile('mushroom', this.rng);
+      if (roll < 0.63) return createTile('rock', this.rng);
+      return createTile('hellstone', this.rng);
+    }
+
+    // bedrock (300m..459m before deep biome cycling begins)
     if (roll < 0.11) return createTile('empty', this.rng);
     if (roll < 0.19) return createTile('gravel', this.rng);
     if (roll < 0.27) return createTile('boulder', this.rng);
@@ -1237,7 +1362,7 @@ export class WorldGenerator {
     return [r0, r1, r2];
   }
 
-  private buildCryptRoom(): Tile[][] {
+  private buildCryptRoom(stratum: StratumId): Tile[][] {
     const mid = Math.floor(GRID_COLS / 2);
     const r0 = Array.from({ length: GRID_COLS }, (_, col) =>
       col === 0 || col === GRID_COLS - 1 ? createTile('crypt_brick', this.rng) : createTile('empty', this.rng)
@@ -1250,6 +1375,7 @@ export class WorldGenerator {
       if (col === mid || col === 6 || col === GRID_COLS - 7) return createTile('loot', this.rng);
       return createTile('empty', this.rng);
     });
+    const floorEarth = this.baseFillForStratum(stratum);
     const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
       if (col === 1 || col === GRID_COLS - 2) return createTile('pipe', this.rng);
@@ -1260,7 +1386,7 @@ export class WorldGenerator {
         return steam;
       }
       if (Math.abs(col - mid) <= 2) return createTile('gravel', this.rng);
-      return createTile('clay', this.rng);
+      return createTile(floorEarth, this.rng);
     });
     this.pathCol = mid;
     return [r0, r1, r2];

@@ -49,9 +49,9 @@ describe('WorldGenerator', () => {
     });
   });
 
-  it('places escape hatch checkpoints at every 150m interval', () => {
+  it('places escape hatch checkpoints at every 200m interval', () => {
     const gen = new WorldGenerator(createSeededRng(1337));
-    const rows = gen.generateRows(0, 320);
+    const rows = gen.generateRows(0, 420);
 
     const offset = SURFACE_GROUND_ROW - 1;
     const firstCheckpointWindow = rows.slice(
@@ -400,25 +400,54 @@ describe('WorldGenerator', () => {
 
   it('preserves full checkpoint chambers and crypt rooms across mid-chamber chunk boundaries', () => {
     const gen = new WorldGenerator(createSeededRng(42));
-    // First chunk ends right after row 152 (the ceiling row r0 of the 150m checkpoint chamber)
+    // First chunk ends right after row 202 (the ceiling row r0 of the 200m checkpoint chamber)
     const rows = [
-      ...gen.generateRows(0, 153),
-      ...gen.generateRows(153, 177), // ends right after row 176 (r0 of depthRow=174 crypt room)
-      ...gen.generateRows(177, 190),
+      ...gen.generateRows(0, 203),
+      ...gen.generateRows(203, 206), // ends right after row 205 (r0 of depthRow=203 crypt room)
+      ...gen.generateRows(206, 220),
     ];
 
-    expect(rows).toHaveLength(190);
-    // Row 153 (r1 of checkpoint chamber) must still contain escape hatches and flares
-    expect(rows[153].some((t) => t.type === 'escape_hatch')).toBe(true);
-    expect(rows[153].some((t) => t.type === 'lantern_flare')).toBe(true);
-    // Row 154 (r2 floor) must still contain crypt_brick anchors
-    expect(rows[154].some((t) => t.type === 'crypt_brick')).toBe(true);
+    expect(rows).toHaveLength(220);
+    // Row 203 (r1 of checkpoint chamber) must still contain escape hatches and flares
+    expect(rows[203].some((t) => t.type === 'escape_hatch')).toBe(true);
+    expect(rows[203].some((t) => t.type === 'lantern_flare')).toBe(true);
+    // Row 204 (r2 floor) must still contain crypt_brick anchors
+    expect(rows[204].some((t) => t.type === 'crypt_brick')).toBe(true);
 
-    // Row 177 (r1 of depthRow=174 crypt room) must still contain coffins & loot
-    expect(rows[177].some((t) => t.type === 'coffin')).toBe(true);
-    expect(rows[177].some((t) => t.type === 'loot')).toBe(true);
-    // Row 178 (r2 floor) must still contain steam pipes
-    expect(rows[178].some((t) => t.type === 'steam_pipe')).toBe(true);
+    // Row 206 (r1 of depthRow=203 crypt room) must still contain coffins & loot
+    expect(rows[206].some((t) => t.type === 'coffin')).toBe(true);
+    expect(rows[206].some((t) => t.type === 'loot')).toBe(true);
+    // Row 207 (r2 floor) must still contain steam pipes
+    expect(rows[207].some((t) => t.type === 'steam_pipe')).toBe(true);
+  });
+
+  it('cycles Buried Civilization, Hollow Earth, and Infernal Core periodically past 2400m', () => {
+    const gen = new WorldGenerator(createSeededRng(99));
+    const rows = gen.generateRows(0, 2400);
+    const segments = gen.getZoneSegments();
+    const deepSegs = segments.filter((s) => s.minDepth >= 460);
+
+    expect(deepSegs.length).toBeGreaterThanOrEqual(8);
+    expect(deepSegs.some((s) => s.id === 'ancient_ruins')).toBe(true);
+    expect(deepSegs.some((s) => s.id === 'hollow_earth')).toBe(true);
+    expect(deepSegs.some((s) => s.id === 'infernal_core')).toBe(true);
+    for (let i = 1; i < deepSegs.length; i++) {
+      expect(deepSegs[i].id).not.toBe(deepSegs[i - 1].id);
+    }
+
+    let ruinCount = 0;
+    let mossCount = 0;
+    let hellCount = 0;
+    for (let r = 460; r < rows.length; r++) {
+      for (const tile of rows[r]) {
+        if (tile.type === 'ruin_stone') ruinCount++;
+        if (tile.type === 'moss_earth') mossCount++;
+        if (tile.type === 'hellstone') hellCount++;
+      }
+    }
+    expect(ruinCount).toBeGreaterThan(0);
+    expect(mossCount).toBeGreaterThan(0);
+    expect(hellCount).toBeGreaterThan(0);
   });
 
   it('spawns rare moonshine pickups and toxic cave mushrooms in deeper strata', () => {

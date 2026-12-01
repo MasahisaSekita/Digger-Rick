@@ -16,7 +16,15 @@ const ALL_CAUSES: readonly CauseOfEnd[] = [
   'escaped',
 ];
 
-const ALL_ZONES: readonly StratumId[] = ['topsoil', 'clay_mains', 'crypts', 'bedrock'];
+const ALL_ZONES: readonly StratumId[] = [
+  'topsoil',
+  'clay_mains',
+  'crypts',
+  'bedrock',
+  'ancient_ruins',
+  'hollow_earth',
+  'infernal_core',
+];
 
 export const DEATH_CAUSE_META: ReadonlyArray<{
   cause: Exclude<CauseOfEnd, 'escaped'>;
@@ -39,9 +47,12 @@ export const ZONE_META: ReadonlyArray<{
   color: string;
 }> = [
   { zone: 'topsoil', label: 'Graveyard Loam', rangeLabel: '0–59m', color: '#b46936' },
-  { zone: 'clay_mains', label: 'Clay & Mains', rangeLabel: '60–149m', color: '#ea7c4e' },
-  { zone: 'crypts', label: 'Forgotten Crypts', rangeLabel: '150–259m', color: '#94a3b8' },
-  { zone: 'bedrock', label: 'Deep Bedrock', rangeLabel: '260m+', color: '#a855f7' },
+  { zone: 'clay_mains', label: 'Clay & Mains', rangeLabel: '60–159m', color: '#ea7c4e' },
+  { zone: 'crypts', label: 'Forgotten Crypts', rangeLabel: '160–299m', color: '#94a3b8' },
+  { zone: 'bedrock', label: 'Deep Bedrock', rangeLabel: '300–459m', color: '#a855f7' },
+  { zone: 'ancient_ruins', label: 'Buried Civilization', rangeLabel: 'Cycle 460m+', color: '#eab308' },
+  { zone: 'hollow_earth', label: 'Hollow Earth', rangeLabel: 'Cycle 460m+', color: '#2dd4bf' },
+  { zone: 'infernal_core', label: 'Infernal Core', rangeLabel: 'Cycle 460m+', color: '#f87171' },
 ];
 
 export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
@@ -62,6 +73,9 @@ export function createEmptyZoneMap(): Record<StratumId, number> {
     clay_mains: 0,
     crypts: 0,
     bedrock: 0,
+    ancient_ruins: 0,
+    hollow_earth: 0,
+    infernal_core: 0,
   };
 }
 
@@ -179,7 +193,10 @@ export function loadGuestProfile(): GuestProfile {
       deathLog = [];
       for (const run of recentRuns) {
         if (!run?.escaped && isDeathCause(run?.causeOfEnd) && typeof run.depthMeters === 'number') {
-          const stratum = getStratumForDepth(run.depthMeters);
+          const stratum =
+            run.endStratum && ALL_ZONES.includes(run.endStratum)
+              ? run.endStratum
+              : getStratumForDepth(run.depthMeters);
           deathsByZone[stratum] += 1;
           deathLog.push({
             depthMeters: run.depthMeters,
@@ -233,7 +250,10 @@ export function saveGuestRun(run: RunStats): GuestProfile {
   depthByCause[run.causeOfEnd] = (depthByCause[run.causeOfEnd] ?? 0) + run.depthMeters;
 
   if (!run.escaped && isDeathCause(run.causeOfEnd)) {
-    const stratum = getStratumForDepth(run.depthMeters);
+    const stratum =
+      run.endStratum && ALL_ZONES.includes(run.endStratum)
+        ? run.endStratum
+        : getStratumForDepth(run.depthMeters);
     deathsByZone[stratum] = (deathsByZone[stratum] ?? 0) + 1;
     deathLog = [
       {

@@ -1,4 +1,4 @@
-import type { CauseOfEnd, StratumId } from './types';
+import type { CauseOfEnd, StratumId, ZoneSegment } from './types';
 
 export const GRID_COLS = 21;
 export const TILE_SIZE = 52;
@@ -19,7 +19,7 @@ export const CANVAS_HEIGHT = 720;
 export const METERS_PER_ROW = 1;
 export const SURFACE_GROUND_ROW = 3;
 export const MOB_ALERT_DEPTH_METERS = 7;
-export const CHECKPOINT_INTERVAL_ROWS = 150; // 150m, 300m, 450m...
+export const CHECKPOINT_INTERVAL_ROWS = 200; // 200m, 400m, 600m...
 
 export const PLAYER_WIDTH = 28;
 export const PLAYER_HEIGHT = 36;
@@ -70,25 +70,74 @@ export const STRATA_CONFIG: Record<
   },
   crypts: {
     label: 'Forgotten Crypts',
-    minDepth: 150,
+    minDepth: 160,
     bgTop: '#12151c',
     bgBottom: '#181e29',
     wallColor: '#0d1016',
-    ambientDarkness: 0.45,
+    ambientDarkness: 0.44,
   },
   bedrock: {
     label: 'Deep Smuggler Bedrock',
-    minDepth: 260,
+    minDepth: 300,
     bgTop: '#0d0e14',
     bgBottom: '#14121d',
     wallColor: '#09090e',
-    ambientDarkness: 0.55,
+    ambientDarkness: 0.5,
+  },
+  ancient_ruins: {
+    label: 'Buried Civilization',
+    minDepth: 460,
+    bgTop: '#19130b',
+    bgBottom: '#261b0e',
+    wallColor: '#120d07',
+    ambientDarkness: 0.4,
+  },
+  hollow_earth: {
+    label: 'Hollow-Earth Ecosystem',
+    minDepth: 460,
+    bgTop: '#071a1c',
+    bgBottom: '#0b2729',
+    wallColor: '#051214',
+    ambientDarkness: 0.22,
+  },
+  infernal_core: {
+    label: 'Infernal Core',
+    minDepth: 460,
+    bgTop: '#1a0808',
+    bgBottom: '#2b0b09',
+    wallColor: '#120505',
+    ambientDarkness: 0.48,
   },
 };
 
-export function getStratumForDepth(depthMeters: number): StratumId {
-  if (depthMeters >= 260) return 'bedrock';
-  if (depthMeters >= 150) return 'crypts';
+export const CYCLING_DEEP_STRATA: readonly StratumId[] = [
+  'ancient_ruins',
+  'hollow_earth',
+  'infernal_core',
+];
+
+export const DEEP_CYCLE_START_DEPTH = 460;
+
+export function getStratumForDepth(
+  depthMeters: number,
+  zoneSegments?: readonly ZoneSegment[]
+): StratumId {
+  if (zoneSegments && zoneSegments.length > 0) {
+    for (let i = 0; i < zoneSegments.length; i++) {
+      const seg = zoneSegments[i];
+      if (depthMeters >= seg.minDepth && depthMeters < seg.maxDepth) {
+        return seg.id;
+      }
+    }
+    if (depthMeters >= zoneSegments[zoneSegments.length - 1].maxDepth) {
+      return zoneSegments[zoneSegments.length - 1].id;
+    }
+  }
+  if (depthMeters >= 880) return 'infernal_core';
+  if (depthMeters >= 660) return 'hollow_earth';
+  if (depthMeters >= 460) return 'ancient_ruins';
+  if (depthMeters >= 300) return 'bedrock';
+  if (depthMeters >= 160) return 'crypts';
   if (depthMeters >= 60) return 'clay_mains';
   return 'topsoil';
 }

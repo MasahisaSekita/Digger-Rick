@@ -106,9 +106,9 @@ describe('Guest storage', () => {
     expect(profile.causeCounts.dynamite).toBe(8);
     expect(profile.causeCounts.spotlight).toBe(2);
     expect(profile.causeCounts.cave_in).toBe(0);
-    // Depths 100..140 are clay_mains (5 runs), depths 150..190 are crypts (5 runs)
-    expect(profile.deathsByZone.clay_mains).toBe(5);
-    expect(profile.deathsByZone.crypts).toBe(5);
+    // Depths 100..150 are clay_mains (6 runs), depths 160..190 are crypts (4 runs)
+    expect(profile.deathsByZone.clay_mains).toBe(6);
+    expect(profile.deathsByZone.crypts).toBe(4);
     expect(profile.deathLog).toHaveLength(10);
     expect(profile.deathLog[0]).toMatchObject({
       depthMeters: 190,
@@ -120,9 +120,25 @@ describe('Guest storage', () => {
     expect(summary).toContain('10 runs');
     expect(summary).toContain('TNT Blast: 8 (80%, avg 135m)');
     expect(summary).toContain('Spotlight: 2 (20%, avg 185m)');
-    expect(summary).toContain('Clay & Mains (60–149m): 5 (50%)');
-    expect(summary).toContain('Forgotten Crypts (150–259m): 5 (50%)');
+    expect(summary).toContain('Clay & Mains (60–159m): 6 (60%)');
+    expect(summary).toContain('Forgotten Crypts (160–299m): 4 (40%)');
     expect(summary).toContain('190m Spotlight');
+
+    const deepRun = saveGuestRun({
+      id: 'deep-1',
+      depthMeters: 920,
+      durationSeconds: 180,
+      obstaclesCleared: 600,
+      coffinsSmashed: 18,
+      score: 42000,
+      maxCombo: 8,
+      escaped: false,
+      checkpointsReached: 4,
+      endStratum: 'hollow_earth',
+      causeOfEnd: 'dynamite',
+      playedAt: '2026-12-01T12:00:00Z',
+    });
+    expect(deepRun.deathsByZone.hollow_earth).toBe(1);
   });
 
   it('backfills causeCounts, deathsByZone, and deathLog from recentRuns for legacy guest saves', () => {

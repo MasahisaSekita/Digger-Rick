@@ -2,13 +2,32 @@ export type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'dying' | 'ga
 
 export type ControlMode = 'mouse_keyboard' | 'keyboard';
 
-export type StratumId = 'topsoil' | 'clay_mains' | 'crypts' | 'bedrock';
+export type StratumId =
+  | 'topsoil'
+  | 'clay_mains'
+  | 'crypts'
+  | 'bedrock'
+  | 'ancient_ruins'
+  | 'hollow_earth'
+  | 'infernal_core';
 
-export type TileType =
-  | 'empty'
+export interface ZoneSegment {
+  minDepth: number;
+  maxDepth: number;
+  id: StratumId;
+}
+
+export type EarthTileType =
   | 'dirt'
   | 'clay'
   | 'rock'
+  | 'ruin_stone'
+  | 'moss_earth'
+  | 'hellstone';
+
+export type TileType =
+  | 'empty'
+  | EarthTileType
   | 'root'
   | 'coffin'
   | 'pipe'
@@ -48,7 +67,7 @@ export interface Tile {
   /** True when this pickup was spawned exclusively as a Gold Rush bonus */
   goldRushBonus?: boolean;
   /** Original earth tile replaced by a Gold Rush bonus pickup so it reverts cleanly */
-  goldRushOriginalType?: 'dirt' | 'clay' | 'rock';
+  goldRushOriginalType?: EarthTileType;
   /** Chain detonation hop depth when lit by another blast */
   chainDepth?: number;
 }
@@ -73,6 +92,7 @@ export interface RunStats {
   escaped: boolean;
   checkpointsReached: number;
   longestEnlightenedSeconds?: number;
+  endStratum?: StratumId;
   causeOfEnd: CauseOfEnd;
   endQuip?: string;
   playedAt: string;
@@ -168,7 +188,7 @@ export interface FallingPickup {
   variant: number;
   settled?: boolean;
   goldRushBonus?: boolean;
-  goldRushOriginalType?: 'dirt' | 'clay' | 'rock';
+  goldRushOriginalType?: EarthTileType;
 }
 
 export interface FallingRubble {
@@ -304,6 +324,7 @@ export interface RenderState {
   fallingPickups: FallingPickup[];
   nearEscapeHatch: boolean;
   depthMeters: number;
+  zoneSegments: readonly ZoneSegment[];
   deathSequence: DeathSequence | null;
   aimTarget: AimTarget | null;
   mobAlerted: boolean;

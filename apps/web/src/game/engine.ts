@@ -36,7 +36,6 @@ import {
   SURFACE_LOITER_LIMIT_SECONDS,
   SWEEP_RADIUS,
   TILE_SIZE,
-  getStratumForDepth,
   pickCauseQuip,
 } from './constants';
 import {
@@ -49,6 +48,7 @@ import {
   getSteamPipeActiveDirections,
   isBrushCarvableTile,
   isDestructibleTile,
+  isEarthTileType,
   isPointInShovelSweep,
   isSolidTile,
   isSubCellSolid,
@@ -63,6 +63,7 @@ import type {
   ControlMode,
   DeathSequence,
   DiscardedTool,
+  EarthTileType,
   FallingPickup,
   FallingRubble,
   FlareBurst,
@@ -1325,6 +1326,12 @@ export class DiggerGameEngine {
       }
     } else if (tile.type === 'rock') {
       points = 30;
+    } else if (tile.type === 'moss_earth') {
+      points = 25;
+    } else if (tile.type === 'ruin_stone') {
+      points = 35;
+    } else if (tile.type === 'hellstone') {
+      points = 45;
     } else if (tile.type === 'boulder') {
       points = 60;
       this.addFloatingText(cx, cy, 'BEDROCK CRUSHED!', '#fde047');
@@ -2256,9 +2263,12 @@ export class DiggerGameEngine {
       }
     }
 
-    // 1. Cave-In Ceiling descent (balanced middle-ground baseline + gentler stall acceleration)
+    // 1. Cave-In Ceiling descent (smooth scaling through deep cycled zones + extra heat in Infernal Core)
     if (!this.nearEscapeHatch) {
-      const baseSpeed = Math.min(98, 39 + depth * 0.19);
+      const zone = this.generator.getStratumForDepth(depth);
+      const baseSpeed =
+        Math.min(165, 39 + Math.min(300, depth) * 0.14 + Math.max(0, depth - 300) * 0.068) +
+        (zone === 'infernal_core' ? 14 : 0);
       const stallBonus = stallRamp > 0 ? 20 + stallRamp * 46 : 0;
       this.collapseY += (baseSpeed + stallBonus) * dt;
       // Balanced rubberband so mobsters keep steady pressure without feeling unfair
@@ -2548,9 +2558,10 @@ export class DiggerGameEngine {
       this.score += 500 + this.checkpointsReached * 200;
     }
 
+    const depthMeters = this.getDepthMeters();
     const run: RunStats = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      depthMeters: this.getDepthMeters(),
+      depthMeters,
       durationSeconds: Number(this.durationSeconds.toFixed(1)),
       obstaclesCleared: this.obstaclesCleared,
       coffinsSmashed: this.coffinsSmashed,
@@ -2559,6 +2570,7 @@ export class DiggerGameEngine {
       escaped,
       checkpointsReached: this.checkpointsReached,
       longestEnlightenedSeconds: Number(this.longestEnlightenedSeconds.toFixed(1)),
+      endStratum: this.generator.getStratumForDepth(depthMeters),
       causeOfEnd: cause,
       endQuip: pickCauseQuip(cause),
       playedAt: new Date().toISOString(),
@@ -2737,7 +2749,7 @@ export class DiggerGameEngine {
       const outerEarthCols: number[] = [];
       for (let c = 1; c < GRID_COLS - 1; c++) {
         const type = row[c].type;
-        if (type === 'dirt' || type === 'clay' || type === 'rock') {
+        if (isEarthTileType(type)) {
           if (c >= minBoostCol && c <= maxBoostCol) {
             earthCols.push(c);
           } else {
@@ -2761,7 +2773,7 @@ export class DiggerGameEngine {
 
       const injectBonus = (col: number | null, type: PickupTileType): void => {
         if (col === null) return;
-        const orig = row[col].type as 'dirt' | 'clay' | 'rock';
+        const orig = row[col].type as EarthTileType;
         row[col] = {
           type,
           hp: 0,
@@ -2856,7 +2868,7 @@ export class DiggerGameEngine {
   private materialForTile(type: Tile['type']): DigMaterial {
     if (type === 'root') return 'root';
     if (type === 'coffin') return 'wood';
-    if (type === 'rock') return 'stone';
+    if (type === 'rock' || type === 'ruin_stone' || type === 'hellstone') return 'stone';
     return 'dirt';
   }
 
@@ -2866,6 +2878,12 @@ export class DiggerGameEngine {
         return '#854930';
       case 'rock':
         return '#64748b';
+      case 'ruin_stone':
+        return '#ca8a04';
+      case 'moss_earth':
+        return '#14b8a6';
+      case 'hellstone':
+        return '#dc2626';
       case 'root':
         return '#a16207';
       case 'coffin':
@@ -2911,6 +2929,7 @@ export class DiggerGameEngine {
       fallingPickups: this.fallingPickups,
       nearEscapeHatch: this.nearEscapeHatch,
       depthMeters,
+      zoneSegments: this.generator.getZoneSegments(),
       deathSequence: this.deathSequence,
       aimTarget: this.computeAimTarget(),
       mobAlerted: this.mobAlerted,
@@ -2926,7 +2945,7 @@ export class DiggerGameEngine {
 
   getHudSnapshot(): HudSnapshot {
     const depthMeters = this.getDepthMeters();
-    const stratum = getStratumForDepth(depthMeters);
+    const stratum = this.generator.getStratumForDepth(depthMeters);
     const heatDist = this.mobAlerted
       ? Math.max(0, Math.round((this.player.y - this.collapseY) / TILE_SIZE))
       : Math.max(0, MOB_ALERT_DEPTH_METERS - depthMeters);

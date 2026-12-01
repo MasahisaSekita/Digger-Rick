@@ -20,9 +20,20 @@ import {
   findTopDugOpeningSpan,
   getSteamJetReachPx,
   getSteamPipeActiveDirections,
+  isEarthTileType,
   isSubCellSolid,
 } from './generator';
-import type { AimTarget, DeathSequence, MobBark, PlayerState, RenderState, Tile } from './types';
+import type {
+  AimTarget,
+  DeathSequence,
+  EarthTileType,
+  MobBark,
+  PlayerState,
+  RenderState,
+  StratumId,
+  Tile,
+  ZoneSegment,
+} from './types';
 
 interface NeighborMask {
   top: boolean;
@@ -37,9 +48,7 @@ interface NeighborMask {
 
 function isMergeableEarth(type: Tile['type']): boolean {
   return (
-    type === 'dirt' ||
-    type === 'clay' ||
-    type === 'rock' ||
+    isEarthTileType(type) ||
     type === 'boulder' ||
     type === 'root' ||
     type === 'coffin' ||
@@ -151,7 +160,7 @@ function getNauseaWorldBuffer(): {
 }
 
 export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): void {
-  const stratumId = getStratumForDepth(state.depthMeters);
+  const stratumId = getStratumForDepth(state.depthMeters, state.zoneSegments);
   const stratum = STRATA_CONFIG[stratumId];
 
   const goldRushActive = state.goldRushTimer > 0 && state.phase === 'playing';
@@ -705,7 +714,7 @@ function drawWorldBoundaryWalls(
 }
 
 const DEPTH_GAUGE_THEMES: Record<
-  'surface' | 'topsoil' | 'clay_mains' | 'crypts' | 'bedrock',
+  'surface' | StratumId,
   {
     bgLeft: string;
     bgRight: string;
@@ -779,12 +788,48 @@ const DEPTH_GAUGE_THEMES: Record<
     minorTick: 'rgba(167, 139, 250, 0.42)',
     seamColor: '#a855f7',
   },
+  ancient_ruins: {
+    bgLeft: 'rgba(28, 20, 8, 0.96)',
+    bgRight: 'rgba(54, 38, 14, 0.9)',
+    accent: '#ca8a04',
+    accentSoft: 'rgba(234, 179, 8, 0.36)',
+    headerBg: 'rgba(34, 24, 9, 0.97)',
+    headerText: '#fde047',
+    majorTick: '#eab308',
+    majorText: '#fde68a',
+    minorTick: 'rgba(250, 204, 21, 0.42)',
+    seamColor: '#facc15',
+  },
+  hollow_earth: {
+    bgLeft: 'rgba(6, 26, 28, 0.95)',
+    bgRight: 'rgba(12, 48, 50, 0.89)',
+    accent: '#14b8a6',
+    accentSoft: 'rgba(45, 212, 191, 0.36)',
+    headerBg: 'rgba(7, 32, 34, 0.97)',
+    headerText: '#5eead4',
+    majorTick: '#2dd4bf',
+    majorText: '#99f6e4',
+    minorTick: 'rgba(94, 234, 212, 0.42)',
+    seamColor: '#2dd4bf',
+  },
+  infernal_core: {
+    bgLeft: 'rgba(28, 7, 7, 0.96)',
+    bgRight: 'rgba(56, 13, 12, 0.9)',
+    accent: '#dc2626',
+    accentSoft: 'rgba(248, 113, 113, 0.38)',
+    headerBg: 'rgba(36, 9, 9, 0.97)',
+    headerText: '#fca5a5',
+    majorTick: '#ef4444',
+    majorText: '#fecaca',
+    minorTick: 'rgba(248, 113, 113, 0.42)',
+    seamColor: '#f97316',
+  },
 };
 
 function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState): void {
   const w = DEPTH_BAR_WIDTH;
   const zeroOffset = SURFACE_GROUND_ROW - 1;
-  const currentStratum = getStratumForDepth(state.depthMeters);
+  const currentStratum = getStratumForDepth(state.depthMeters, state.zoneSegments);
   const activeTheme = DEPTH_GAUGE_THEMES[currentStratum];
 
   ctx.save();
@@ -799,19 +844,32 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   ctx.rect(0, 25, w, CANVAS_HEIGHT - 25);
   ctx.clip();
 
-  // Draw themed stratum bands aligned to exact world depths (0m, 60m, 150m, 260m+)
+  // Draw themed stratum bands aligned to dynamic seeded zoneSegments (including deep cycles)
   const depthToY = (m: number) => (m + zeroOffset) * TILE_SIZE - state.cameraY;
+  const fallbackSegments: ZoneSegment[] = [
+    { id: 'topsoil', minDepth: 0, maxDepth: 60 },
+    { id: 'clay_mains', minDepth: 60, maxDepth: 160 },
+    { id: 'crypts', minDepth: 160, maxDepth: 300 },
+    { id: 'bedrock', minDepth: 300, maxDepth: 460 },
+    { id: 'ancient_ruins', minDepth: 460, maxDepth: 660 },
+    { id: 'hollow_earth', minDepth: 660, maxDepth: 880 },
+    { id: 'infernal_core', minDepth: 880, maxDepth: 100000 },
+  ];
+  const worldSegments =
+    state.zoneSegments && state.zoneSegments.length > 0 ? state.zoneSegments : fallbackSegments;
   const bands: Array<{
     id: keyof typeof DEPTH_GAUGE_THEMES;
     minM: number;
     maxM: number;
-  }> = [
-    { id: 'surface', minM: -20, maxM: 0 },
-    { id: 'topsoil', minM: 0, maxM: 60 },
-    { id: 'clay_mains', minM: 60, maxM: 150 },
-    { id: 'crypts', minM: 150, maxM: 260 },
-    { id: 'bedrock', minM: 260, maxM: 100000 },
-  ];
+  }> = [{ id: 'surface', minM: -20, maxM: 0 }];
+  for (let i = 0; i < worldSegments.length; i++) {
+    const seg = worldSegments[i];
+    bands.push({
+      id: seg.id,
+      minM: seg.minDepth,
+      maxM: i === worldSegments.length - 1 ? Math.max(seg.maxDepth, 100000) : seg.maxDepth,
+    });
+  }
 
   for (const band of bands) {
     const rawTop = depthToY(band.minM);
@@ -827,7 +885,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     ctx.fillStyle = bandGrad;
     ctx.fillRect(0, topY, w - 1, botY - topY);
 
-    // Themed left edge accent stripe (soil / copper pipe / crypt brick / obsidian ridge)
+    // Themed left edge accent stripe
     ctx.fillStyle = theme.accent;
     ctx.fillRect(0, topY, 3, botY - topY);
 
@@ -842,7 +900,6 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
         ctx.fillRect(5 + ((m * 7) % 10), py, 3, 2);
       }
     } else if (band.id === 'clay_mains') {
-      // Tiny copper pipe rivets along the left accent bar
       ctx.fillStyle = '#fbbf24';
       for (let m = patternStartM; m <= patternEndM; m += 4) {
         const py = depthToY(m) + 6;
@@ -850,7 +907,6 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
         ctx.fillRect(0.5, py, 2, 2);
       }
     } else if (band.id === 'crypts') {
-      // Carved stone-brick mortar joints along the left accent bar
       ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
       for (let m = patternStartM; m <= patternEndM; m += 2) {
         const py = depthToY(m);
@@ -858,7 +914,6 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
         ctx.fillRect(0, py, 4, 1.2);
       }
     } else if (band.id === 'bedrock') {
-      // Jagged dark-obsidian chevrons / fissures along the accent bar
       ctx.fillStyle = 'rgba(196, 181, 253, 0.35)';
       for (let m = patternStartM; m <= patternEndM; m += 3) {
         const py = depthToY(m) + 8;
@@ -866,9 +921,34 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
         ctx.fillRect(0, py, 3, 1.5);
         ctx.fillRect(3, py + 2, 3, 1);
       }
+    } else if (band.id === 'ancient_ruins') {
+      // Gold rune notches along the left temple accent bar
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.68)';
+      for (let m = patternStartM; m <= patternEndM; m += 3) {
+        const py = depthToY(m) + 6;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(0.5, py, 3, 2);
+        ctx.fillRect(4, py + 3, 2, 2);
+      }
+    } else if (band.id === 'hollow_earth') {
+      // Glowing bioluminescent cyan spore dots along the gauge edge
+      ctx.fillStyle = 'rgba(94, 234, 212, 0.75)';
+      for (let m = patternStartM; m <= patternEndM; m += 3) {
+        const py = depthToY(m) + 10;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(4 + ((m * 5) % 9), py, 2, 2);
+      }
+    } else if (band.id === 'infernal_core') {
+      // Glowing ember dashes along the scorched rail edge
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.78)';
+      for (let m = patternStartM; m <= patternEndM; m += 2) {
+        const py = depthToY(m) + 7;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(0.5, py, 3.5, 1.6);
+      }
     }
 
-    // Crisp stratum transition divider line at 0m, 60m, 150m, 260m
+    // Crisp stratum transition divider line
     if (band.minM >= 0 && rawTop >= 25 && rawTop <= CANVAS_HEIGHT) {
       ctx.fillStyle = theme.seamColor;
       ctx.fillRect(0, rawTop - 1, w - 1, 2);
@@ -889,9 +969,9 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     const y = depthToY(m);
     if (y < 24 || y > CANVAS_HEIGHT + 10) continue;
 
-    const tickTheme = DEPTH_GAUGE_THEMES[getStratumForDepth(m)];
+    const tickTheme = DEPTH_GAUGE_THEMES[getStratumForDepth(m, state.zoneSegments)];
     const isCheckpoint = m > 0 && m % CHECKPOINT_INTERVAL_ROWS === 0;
-    const isStratum = m === 60 || m === 150 || m === 260;
+    const isStratum = m > 0 && worldSegments.some((seg) => seg.minDepth === m);
     const isMajor = m % 10 === 0;
 
     if (isCheckpoint) {
@@ -952,45 +1032,95 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   ctx.restore();
 }
 
-const DIRT_TONES = ['#573722', '#4e311d', '#5d3b24', '#4a2e1b'] as const;
-const CLAY_TONES = ['#9c4426', '#8f3c20', '#a34a2b', '#86371d'] as const;
-const ROCK_TONES = ['#4b5565', '#434d5c', '#505b6d', '#3e4856'] as const;
+const EARTH_STYLE: Record<
+  EarthTileType,
+  {
+    tones: readonly [string, string, string, string];
+    rim: string;
+    ring: string;
+    speck: string;
+    priority: number;
+  }
+> = {
+  dirt: {
+    tones: ['#573722', '#4e311d', '#5d3b24', '#4a2e1b'],
+    rim: '#26160c',
+    ring: '#4e311d',
+    speck: '#754c30',
+    priority: 6,
+  },
+  moss_earth: {
+    tones: ['#134e4a', '#115e59', '#0f4c42', '#165b52'],
+    rim: '#042f2e',
+    ring: '#115e59',
+    speck: '#2dd4bf',
+    priority: 5,
+  },
+  clay: {
+    tones: ['#9c4426', '#8f3c20', '#a34a2b', '#86371d'],
+    rim: '#471a0b',
+    ring: '#8f3c20',
+    speck: '#b85b38',
+    priority: 4,
+  },
+  ruin_stone: {
+    tones: ['#785e32', '#6b532b', '#856939', '#5c4623'],
+    rim: '#2e220f',
+    ring: '#6b532b',
+    speck: '#eab308',
+    priority: 3,
+  },
+  rock: {
+    tones: ['#4b5565', '#434d5c', '#505b6d', '#3e4856'],
+    rim: '#1e2430',
+    ring: '#434d5c',
+    speck: '#6b788c',
+    priority: 2,
+  },
+  hellstone: {
+    tones: ['#4f1414', '#431010', '#5c1815', '#360c0c'],
+    rim: '#1c0505',
+    ring: '#431010',
+    speck: '#f97316',
+    priority: 1,
+  },
+};
 
-function earthToneFor(
-  kind: 'dirt' | 'clay' | 'rock',
-  r: number,
-  c: number,
-  variant: number
-): string {
+function earthToneFor(kind: EarthTileType, r: number, c: number, variant: number): string {
   const hash = tileVisualHash(r, c, variant);
-  if (kind === 'clay') return CLAY_TONES[hash % CLAY_TONES.length];
-  if (kind === 'rock') return ROCK_TONES[hash % ROCK_TONES.length];
-  return DIRT_TONES[hash % DIRT_TONES.length];
+  const tones = EARTH_STYLE[kind].tones;
+  return tones[hash % tones.length];
 }
 
-function stratumEarthKind(r: number, rows: Tile[][], c: number): 'dirt' | 'clay' | 'rock' {
+function stratumEarthKind(r: number, rows: Tile[][], c: number): EarthTileType {
   const neighbors = [
     rows[r - 1]?.[c]?.type,
     rows[r + 1]?.[c]?.type,
     rows[r]?.[c - 1]?.type,
     rows[r]?.[c + 1]?.type,
   ];
-  if (neighbors.includes('dirt')) return 'dirt';
-  if (neighbors.includes('clay')) return 'clay';
-  if (neighbors.includes('rock')) return 'rock';
-  if (r < 60) return 'dirt';
-  if (r < 150) return 'clay';
+  for (let i = 0; i < neighbors.length; i++) {
+    const nt = neighbors[i];
+    if (nt && isEarthTileType(nt)) return nt;
+  }
+  const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
+  const stratum = getStratumForDepth(depthMeters);
+  if (stratum === 'topsoil') return 'dirt';
+  if (stratum === 'clay_mains') return 'clay';
+  if (stratum === 'ancient_ruins') return 'ruin_stone';
+  if (stratum === 'hollow_earth') return 'moss_earth';
+  if (stratum === 'infernal_core') return 'hellstone';
   return 'rock';
 }
 
-function effectiveEarthKind(rows: Tile[][], r: number, c: number): 'dirt' | 'clay' | 'rock' | null {
+function effectiveEarthKind(rows: Tile[][], r: number, c: number): EarthTileType | null {
   const tile = rows[r]?.[c];
   if (!tile) return null;
-  if (tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock') {
+  if (isEarthTileType(tile.type)) {
     return tile.type;
   }
   if (tile.type === 'root') {
-    return r >= 60 && r < 150 ? 'clay' : 'dirt';
+    return stratumEarthKind(r, rows, c);
   }
   if (
     tile.type === 'boulder' ||
@@ -1216,8 +1346,8 @@ function drawEmbeddedStratumBg(
   y: number,
   s: number,
   n: NeighborMask,
-  forceKind?: 'dirt' | 'clay' | 'rock'
-): 'dirt' | 'clay' | 'rock' {
+  forceKind?: EarthTileType
+): EarthTileType {
   const kind = forceKind ?? stratumEarthKind(r, rows, c);
   const hash = tileVisualHash(r, c, variant);
   const baseColor = earthToneFor(kind, r, c, variant);
@@ -1238,7 +1368,7 @@ function drawEmbeddedStratumBg(
 
   if (tlCorner || trCorner || brCorner || blCorner) drawCavernBackdrop(ctx, x, y, s);
 
-  const rimColor = kind === 'clay' ? '#471a0b' : kind === 'rock' ? '#1e2430' : '#26160c';
+  const rimColor = EARTH_STYLE[kind].rim;
 
   ctx.save();
   const { tl, tr, br, bl } = traceOrganicEarthBlock(ctx, x, y, s, n, hash);
@@ -1310,17 +1440,15 @@ function earthColorForTile(
   if (kind) {
     return earthToneFor(kind, row, col, tile?.variant ?? 0);
   }
-  if (row >= 150) return '#434d5c';
+  if (row >= 160) return '#434d5c';
   if (row >= 60) return '#8f3c20';
   return '#4e311d';
 }
 
 function rimColorForTile(rows: Tile[][], row: number, col: number): string {
   const kind = effectiveEarthKind(rows, row, col);
-  if (kind === 'clay') return '#471a0b';
-  if (kind === 'rock') return '#1e2430';
-  if (kind === 'dirt') return '#26160c';
-  if (row >= 150) return '#1e2430';
+  if (kind) return EARTH_STYLE[kind].rim;
+  if (row >= 160) return '#1e2430';
   if (row >= 60) return '#471a0b';
   return '#26160c';
 }
@@ -1514,7 +1642,7 @@ function tileVisualHash(r: number, c: number, variant: number): number {
 
 function drawTerrainInclusion(
   ctx: CanvasRenderingContext2D,
-  type: 'dirt' | 'clay' | 'rock',
+  type: EarthTileType,
   r: number,
   hash: number,
   x: number,
@@ -1522,7 +1650,12 @@ function drawTerrainInclusion(
   s: number
 ): void {
   const roll = (hash >>> 5) % 100;
-  const threshold = type === 'rock' ? 24 : type === 'clay' ? 20 : 21;
+  const threshold =
+    type === 'rock' || type === 'ruin_stone' || type === 'moss_earth' || type === 'hellstone'
+      ? 24
+      : type === 'clay'
+      ? 20
+      : 21;
   if (roll >= threshold) return;
 
   const ox = x + 15 + ((hash >>> 12) % 21);
@@ -1663,6 +1796,109 @@ function drawTerrainInclusion(
       ctx.quadraticCurveTo(0, -5, 7, 2);
       ctx.stroke();
     }
+  } else if (type === 'ruin_stone') {
+    const kind = (hash >>> 8) % 3;
+    if (kind === 0) {
+      // Etched golden sun/eye glyph inlay
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(7, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#2dd4bf';
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 1) {
+      // Cracked gilded terracotta temple jar shard
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.moveTo(-6, -3);
+      ctx.lineTo(4, -5);
+      ctx.lineTo(6, 4);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    } else {
+      // Step-carved turquoise/gold idol silhouette
+      ctx.fillStyle = '#0f766e';
+      ctx.fillRect(-4, -6, 8, 12);
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-2, -4, 4, 2);
+      ctx.fillRect(-1, 1, 2, 3);
+    }
+  } else if (type === 'moss_earth') {
+    const kind = (hash >>> 8) % 3;
+    if (kind === 0) {
+      // Bioluminescent cyan-emerald crystal cluster
+      ctx.fillStyle = '#2dd4bf';
+      ctx.strokeStyle = '#042f2e';
+      ctx.lineWidth = 1;
+      for (const [dx, h, w] of [[-3.5, 8, 3.5], [0, 11, 4.2], [3.5, 7, 3.2]]) {
+        ctx.beginPath();
+        ctx.moveTo(dx - w / 2, 4);
+        ctx.lineTo(dx, 4 - h);
+        ctx.lineTo(dx + w / 2, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (kind === 1) {
+      // Coiled prehistoric glowing fern fossil
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0, Math.PI * 1.75);
+      ctx.stroke();
+      ctx.fillStyle = '#a3e635';
+      ctx.beginPath();
+      ctx.arc(2.5, -2.5, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Bioluminescent moss nodule
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.5, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (type === 'hellstone') {
+    const kind = (hash >>> 8) % 3;
+    if (kind === 0) {
+      // Glowing molten ember fissure pocket
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-6, -4);
+      ctx.lineTo(0, 1);
+      ctx.lineTo(6, -3);
+      ctx.moveTo(0, 1);
+      ctx.lineTo(2, 6);
+      ctx.stroke();
+    } else if (kind === 1) {
+      // Charred infernal obsidian shard
+      ctx.fillStyle = '#1f0808';
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -6.5);
+      ctx.lineTo(5, 3);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Scorched brimstone sulfur nodule
+      ctx.fillStyle = '#eab308';
+      ctx.beginPath();
+      ctx.arc(-2, 0, 2.4, 0, Math.PI * 2);
+      ctx.arc(3, 1.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // Rock & deeper ancient strata relics / fossils
     const deepZone = r >= 150;
@@ -1767,7 +2003,7 @@ function drawTerrainInclusion(
 
 function drawEarthSurfacePattern(
   ctx: CanvasRenderingContext2D,
-  type: 'dirt' | 'clay' | 'rock',
+  type: EarthTileType,
   variant: number,
   r: number,
   c: number,
@@ -1879,6 +2115,69 @@ function drawEarthSurfacePattern(
 
     if (includeRelics) {
       drawTerrainInclusion(ctx, 'clay', r, hash, x, y, s);
+    }
+    return;
+  }
+
+  if (type === 'ruin_stone') {
+    // Temple ashlar joints, sandstone strata & faint gilt inlay lines
+    ctx.strokeStyle = '#3b2b11';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 4, y + 18 + (style % 2) * 4);
+    ctx.lineTo(x + s - 4, y + 18 + (style % 2) * 4);
+    ctx.moveTo(x + 26 + ((hash >>> 3) % 10) - 5, y + 4);
+    ctx.lineTo(x + 26 + ((hash >>> 3) % 10) - 5, y + 18 + (style % 2) * 4);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(234, 179, 8, 0.24)';
+    if (style % 2 === 0) {
+      ctx.fillRect(x + 10, y + 29, 14, 3);
+      ctx.fillRect(x + 30, y + 10, 10, 2.5);
+    } else {
+      ctx.fillRect(x + 14, y + 34, 20, 2.5);
+    }
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'ruin_stone', r, hash, x, y, s);
+    }
+    return;
+  }
+
+  if (type === 'moss_earth') {
+    // Lush subterranean moss clumps & bioluminescent cyan flecks
+    ctx.fillStyle = 'rgba(13, 148, 136, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(x + 18, y + 16, 8, 3.5, 0.2 * style, 0, Math.PI * 2);
+    ctx.ellipse(x + 35, y + 36, 7.5, 3, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(94, 234, 212, 0.45)';
+    for (let i = 0; i < 4; i++) {
+      const fx = x + 10 + (((hash >>> (i * 4)) + i * 11) % (s - 20));
+      const fy = y + 10 + (((hash >>> (i * 4 + 3)) + i * 13) % (s - 20));
+      ctx.fillRect(fx, fy, 2.5, 2.5);
+    }
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'moss_earth', r, hash, x, y, s);
+    }
+    return;
+  }
+
+  if (type === 'hellstone') {
+    // Charred crimson netherrack cracks & faint magma veins
+    ctx.fillStyle = '#290707';
+    ctx.fillRect(x + 6, y + 13 + style * 3, s - 14, 5);
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.42)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 9, y + 32);
+    ctx.lineTo(x + 24, y + 27);
+    ctx.lineTo(x + 41, y + 36);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
+    ctx.fillRect(x + 14 + (hash % 16), y + 18, 3, 2);
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'hellstone', r, hash, x, y, s);
     }
     return;
   }
@@ -2018,11 +2317,9 @@ function drawSubCellEarth(
   if (mask < SUB_FULL_MASK) {
     drawCavernBackdrop(ctx, x, y, TILE_SIZE);
   }
-  const earthType: 'dirt' | 'clay' | 'rock' =
-    tile.type === 'clay' ? 'clay' : tile.type === 'rock' ? 'rock' : 'dirt';
+  const earthType: EarthTileType = isEarthTileType(tile.type) ? tile.type : 'dirt';
   const baseColor = earthToneFor(earthType, r, c, tile.variant);
-  const rimColor =
-    earthType === 'clay' ? '#471a0b' : earthType === 'rock' ? '#1e2430' : '#26160c';
+  const rimColor = EARTH_STYLE[earthType].rim;
   const subHash = tileVisualHash(r, c, tile.variant);
 
   const sz = SUB_SIZE + 0.7;
@@ -2261,23 +2558,17 @@ function drawSubCellEarth(
   drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, TILE_SIZE);
 }
 
-function earthBlendPriority(type: 'dirt' | 'clay' | 'rock' | null): number {
-  if (type === 'dirt') return 3;
-  if (type === 'clay') return 2;
-  if (type === 'rock') return 1;
-  return 0;
+function earthBlendPriority(type: EarthTileType | null): number {
+  return type ? EARTH_STYLE[type].priority : 0;
 }
 
 function earthBlendPalette(
-  type: 'dirt' | 'clay' | 'rock',
+  type: EarthTileType,
   r: number,
   c: number,
   variant: number
 ): { main: string; speck: string } {
-  const main = earthToneFor(type, r, c, variant);
-  if (type === 'clay') return { main, speck: '#b85b38' };
-  if (type === 'rock') return { main, speck: '#6b788c' };
-  return { main, speck: '#754c30' };
+  return { main: earthToneFor(type, r, c, variant), speck: EARTH_STYLE[type].speck };
 }
 
 /**
@@ -2303,10 +2594,7 @@ function drawMaterialBlendSeam(
   y: number,
   s: number
 ): void {
-  const myKind =
-    tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock'
-      ? tile.type
-      : effectiveEarthKind(rows, r, c);
+  const myKind = isEarthTileType(tile.type) ? tile.type : effectiveEarthKind(rows, r, c);
   const myPriority = earthBlendPriority(myKind);
   if (myPriority === 0) return;
 
@@ -2776,7 +3064,7 @@ function drawTile(
 
   // Approach 2: Brush-carved earth tiles (plus intact neighbors touching them)
   if (
-    (tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock') &&
+    isEarthTileType(tile.type) &&
     ((tile.subMask !== undefined && tile.subMask < SUB_FULL_MASK) || hasPartialNeighbor(rows, r, c))
   ) {
     drawSubCellEarth(ctx, rows, r, c, tile, x, y);
@@ -2794,7 +3082,10 @@ function drawTile(
 
     case 'dirt':
     case 'clay':
-    case 'rock': {
+    case 'rock':
+    case 'ruin_stone':
+    case 'moss_earth':
+    case 'hellstone': {
       const kind = tile.type;
       const hash = tileVisualHash(r, c, tile.variant);
       const baseColor = earthToneFor(kind, r, c, tile.variant);
@@ -2809,7 +3100,7 @@ function drawTile(
       }
 
       if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
-      const rimColor = kind === 'clay' ? '#471a0b' : kind === 'rock' ? '#1e2430' : '#26160c';
+      const rimColor = EARTH_STYLE[kind].rim;
 
       ctx.save();
       traceOrganicEarthBlock(ctx, x, y, s, n, hash);
@@ -2861,14 +3152,18 @@ function drawTile(
     }
 
     case 'root': {
-      // Varied underground roots (4 organic patterns woven through the dirt/clay)
-      const rootSoilKind = r >= 60 && r < 150 ? 'clay' : 'dirt';
-      drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n, rootSoilKind);
+      // Varied underground roots (bioluminescent teal-bark in Hollow Earth, rich wood bark elsewhere)
+      const rootSoilKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      const isHollowRoot = rootSoilKind === 'moss_earth';
 
       const rootHash = tileVisualHash(r, c, tile.variant);
       const rootStyle = rootHash % 4;
-      const rootWoodTones = ['#995923', '#84481b', '#a8652c', '#763e15'];
-      const rootMidTones = ['#8d5120', '#774018', '#995b27', '#6a3712'];
+      const rootWoodTones = isHollowRoot
+        ? ['#0f766e', '#115e59', '#14847a', '#0d544f']
+        : ['#995923', '#84481b', '#a8652c', '#763e15'];
+      const rootMidTones = isHollowRoot
+        ? ['#2dd4bf', '#14b8a6', '#5eead4', '#0f766e']
+        : ['#8d5120', '#774018', '#995b27', '#6a3712'];
       const rootWood = rootWoodTones[(rootHash >>> 2) % rootWoodTones.length];
       const rootBranchWood = rootMidTones[(rootHash >>> 2) % rootMidTones.length];
 
@@ -3070,7 +3365,7 @@ function drawTile(
     case 'coffin': {
       // Varied wood & stone coffins (basic & ornate) buried vertically, horizontally, or at an angle
       const buried = isBuriedInStratum(rows, r, c);
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       } else {
@@ -3253,7 +3548,7 @@ function drawTile(
       ctx.restore();
 
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(cx - 7, y + s - 7, 6.5, 2.8, 0.2, 0, Math.PI * 2);
         ctx.ellipse(cx + 8, y + s - 6, 6, 2.6, -0.25, 0, Math.PI * 2);
@@ -3614,7 +3909,7 @@ function drawTile(
       ctx.fillText('TNT', x + s / 2, y + 32);
 
       // Soil clods partially burying the bottom of the TNT bundle
-      ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+      ctx.fillStyle = EARTH_STYLE[bgKind].ring;
       ctx.beginPath();
       ctx.ellipse(x + 17, y + s - 6, 8, 3.8, 0.1, 0, Math.PI * 2);
       ctx.ellipse(x + 34, y + s - 6, 8, 3.8, -0.1, 0, Math.PI * 2);
@@ -3661,7 +3956,7 @@ function drawTile(
 
     case 'loot': {
       const buried = isBuriedInStratum(rows, r, c);
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
@@ -3715,7 +4010,7 @@ function drawTile(
       ctx.restore();
 
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(x + s / 2, y + s / 2 + 12, 14, 4, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -3727,7 +4022,7 @@ function drawTile(
       const buried = isBuriedInStratum(rows, r, c);
       const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
       const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(10, 7, 6, 0.58)';
@@ -3764,7 +4059,7 @@ function drawTile(
       }
       ctx.restore();
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(x + s / 2, y + s / 2 + 12, 13, 5, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -3776,7 +4071,7 @@ function drawTile(
       const buried = isBuriedInStratum(rows, r, c);
       const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
       const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(10, 7, 6, 0.58)';
@@ -3828,7 +4123,7 @@ function drawTile(
       }
       ctx.restore();
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(x + s / 2, y + s / 2 + 10, 11, 4, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -3840,7 +4135,7 @@ function drawTile(
       const buried = isBuriedInStratum(rows, r, c);
       const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
       const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(14, 11, 8, 0.58)';
@@ -3870,7 +4165,7 @@ function drawTile(
       }
       ctx.restore();
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(cx, y + s / 2 + 13, 12, 3.5, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -3882,7 +4177,7 @@ function drawTile(
       const buried = isBuriedInStratum(rows, r, c);
       const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
       const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(8, 28, 21, 0.56)';
@@ -3909,7 +4204,7 @@ function drawTile(
       }
       ctx.restore();
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(cx, y + s / 2 + 13, 12, 3.5, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -3919,7 +4214,7 @@ function drawTile(
 
     case 'mushroom': {
       const buried = isBuriedInStratum(rows, r, c);
-      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = 'rgba(28, 12, 34, 0.52)';
@@ -3931,7 +4226,7 @@ function drawTile(
       const cy = y + s / 2;
       drawMushroomSprite(ctx, cx, cy, tile.variant, time, x + y);
       if (buried) {
-        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.fillStyle = EARTH_STYLE[bgKind].ring;
         ctx.beginPath();
         ctx.ellipse(cx, y + s / 2 + 13, 12, 3.5, 0, 0, Math.PI * 2);
         ctx.fill();
