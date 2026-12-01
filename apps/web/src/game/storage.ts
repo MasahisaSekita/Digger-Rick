@@ -1,43 +1,241 @@
-import type { ControlMode, GuestProfile, RunStats } from './types';
+import { getStratumForDepth } from './constants';
+import type { CauseOfEnd, ControlMode, DeathLogEntry, GuestProfile, RunStats, StratumId } from './types';
 
 const STORAGE_KEY = 'digger_rick_guest_v1';
 const CONTROL_MODE_KEY = 'digger_rick_control_mode_v1';
 const MAX_RECENT_RUNS = 8;
+const MAX_DEATH_LOG = 200;
 
-const DEFAULT_PROFILE: GuestProfile = {
-  bestDepth: 0,
-  bestScore: 0,
-  totalRuns: 0,
-  totalEscapes: 0,
-  recentRuns: [],
-  latestClaimableRun: null,
-};
+const ALL_CAUSES: readonly CauseOfEnd[] = [
+  'dynamite',
+  'spotlight',
+  'cave_in',
+  'steam_pipe',
+  'falling_rubble',
+  'escaped',
+];
+
+const ALL_ZONES: readonly StratumId[] = ['topsoil', 'clay_mains', 'crypts', 'bedrock'];
+
+export const DEATH_CAUSE_META: ReadonlyArray<{
+  cause: Exclude<CauseOfEnd, 'escaped'>;
+  label: string;
+  shortLabel: string;
+  color: string;
+}> = [
+  { cause: 'dynamite', label: 'TNT Blast', shortLabel: 'TNT', color: '#ef4444' },
+  { cause: 'spotlight', label: 'Spotlight', shortLabel: 'Spotlight', color: '#facc15' },
+  { cause: 'cave_in', label: 'Cave-In', shortLabel: 'Cave-In', color: '#f97316' },
+  { cause: 'steam_pipe', label: 'Steam Pipe', shortLabel: 'Steam', color: '#38bdf8' },
+  { cause: 'falling_rubble', label: 'Falling Gravel', shortLabel: 'Gravel', color: '#94a3b8' },
+];
+
+export const ZONE_META: ReadonlyArray<{
+  zone: StratumId;
+  label: string;
+  rangeLabel: string;
+  color: string;
+}> = [
+  { zone: 'topsoil', label: 'Graveyard Loam', rangeLabel: '0–59m', color: '#b46936' },
+  { zone: 'clay_mains', label: 'Clay & Mains', rangeLabel: '60–149m', color: '#ea7c4e' },
+  { zone: 'crypts', label: 'Forgotten Crypts', rangeLabel: '150–259m', color: '#94a3b8' },
+  { zone: 'bedrock', label: 'Deep Bedrock', rangeLabel: '260m+', color: '#a855f7' },
+];
+
+export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
+  return {
+    dynamite: 0,
+    spotlight: 0,
+    cave_in: 0,
+    steam_pipe: 0,
+    falling_rubble: 0,
+    escaped: 0,
+  };
+}
+
+export function createEmptyZoneMap(): Record<StratumId, number> {
+  return {
+    topsoil: 0,
+    clay_mains: 0,
+    crypts: 0,
+    bedrock: 0,
+  };
+}
+
+function createDefaultProfile(): GuestProfile {
+  return {
+    bestDepth: 0,
+    bestScore: 0,
+    totalRuns: 0,
+    totalEscapes: 0,
+    causeCounts: createEmptyCauseMap(),
+    depthByCause: createEmptyCauseMap(),
+    deathsByZone: createEmptyZoneMap(),
+    deathLog: [],
+    recentRuns: [],
+    latestClaimableRun: null,
+  };
+}
+
+function normalizeCauseMap(
+  raw: Partial<Record<CauseOfEnd, number>> | undefined
+): Record<CauseOfEnd, number> {
+  const map = createEmptyCauseMap();
+  if (!raw) return map;
+  for (const cause of ALL_CAUSES) {
+    const val = raw[cause];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      map[cause] = val;
+    }
+  }
+  return map;
+}
+
+function normalizeZoneMap(
+  raw: Partial<Record<StratumId, number>> | undefined
+): Record<StratumId, number> {
+  const map = createEmptyZoneMap();
+  if (!raw) return map;
+  for (const zone of ALL_ZONES) {
+    const val = raw[zone];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      map[zone] = val;
+    }
+  }
+  return map;
+}
+
+function isDeathCause(cause: unknown): cause is Exclude<CauseOfEnd, 'escaped'> {
+  return (
+    cause === 'dynamite' ||
+    cause === 'spotlight' ||
+    cause === 'cave_in' ||
+    cause === 'steam_pipe' ||
+    cause === 'falling_rubble'
+  );
+}
+
+function normalizeDeathLog(raw: unknown): DeathLogEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: DeathLogEntry[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Partial<DeathLogEntry>;
+    if (typeof e.depthMeters !== 'number' || !isDeathCause(e.cause)) continue;
+    const stratum =
+      e.stratum && ALL_ZONES.includes(e.stratum)
+        ? e.stratum
+        : getStratumForDepth(e.depthMeters);
+    valid.push({
+      depthMeters: e.depthMeters,
+      cause: e.cause,
+      stratum,
+      playedAt: typeof e.playedAt === 'string' ? e.playedAt : '',
+    });
+    if (valid.length >= MAX_DEATH_LOG) break;
+  }
+  return valid;
+}
 
 export function loadGuestProfile(): GuestProfile {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PROFILE };
+    if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<GuestProfile>;
+    const recentRuns = Array.isArray(parsed.recentRuns)
+      ? parsed.recentRuns.slice(0, MAX_RECENT_RUNS)
+      : [];
+
+    let causeCounts: Record<CauseOfEnd, number>;
+    let depthByCause: Record<CauseOfEnd, number>;
+    if (parsed.causeCounts) {
+      causeCounts = normalizeCauseMap(parsed.causeCounts);
+      depthByCause = normalizeCauseMap(parsed.depthByCause);
+    } else {
+      // Backfill existing guest saves created before lifetime cause tracking was added
+      causeCounts = createEmptyCauseMap();
+      depthByCause = createEmptyCauseMap();
+      for (const run of recentRuns) {
+        if (run?.causeOfEnd && ALL_CAUSES.includes(run.causeOfEnd)) {
+          causeCounts[run.causeOfEnd] += 1;
+          depthByCause[run.causeOfEnd] += typeof run.depthMeters === 'number' ? run.depthMeters : 0;
+        }
+      }
+    }
+
+    let deathsByZone: Record<StratumId, number>;
+    let deathLog: DeathLogEntry[];
+    if (parsed.deathsByZone || Array.isArray(parsed.deathLog)) {
+      deathsByZone = normalizeZoneMap(parsed.deathsByZone);
+      deathLog = normalizeDeathLog(parsed.deathLog);
+    } else {
+      // Backfill zone counts and exact death heights from recentRuns for older saves
+      deathsByZone = createEmptyZoneMap();
+      deathLog = [];
+      for (const run of recentRuns) {
+        if (!run?.escaped && isDeathCause(run?.causeOfEnd) && typeof run.depthMeters === 'number') {
+          const stratum = getStratumForDepth(run.depthMeters);
+          deathsByZone[stratum] += 1;
+          deathLog.push({
+            depthMeters: run.depthMeters,
+            cause: run.causeOfEnd,
+            stratum,
+            playedAt: typeof run.playedAt === 'string' ? run.playedAt : '',
+          });
+        }
+      }
+    }
+
     return {
       bestDepth: typeof parsed.bestDepth === 'number' ? parsed.bestDepth : 0,
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
       totalRuns: typeof parsed.totalRuns === 'number' ? parsed.totalRuns : 0,
       totalEscapes: typeof parsed.totalEscapes === 'number' ? parsed.totalEscapes : 0,
-      recentRuns: Array.isArray(parsed.recentRuns) ? parsed.recentRuns.slice(0, MAX_RECENT_RUNS) : [],
+      causeCounts,
+      depthByCause,
+      deathsByZone,
+      deathLog,
+      recentRuns,
       latestClaimableRun: parsed.latestClaimableRun ?? null,
     };
   } catch {
-    return { ...DEFAULT_PROFILE };
+    return createDefaultProfile();
   }
 }
 
 export function saveGuestRun(run: RunStats): GuestProfile {
   const profile = loadGuestProfile();
+  const causeCounts = { ...profile.causeCounts };
+  const depthByCause = { ...profile.depthByCause };
+  const deathsByZone = { ...profile.deathsByZone };
+  let deathLog = profile.deathLog;
+
+  causeCounts[run.causeOfEnd] = (causeCounts[run.causeOfEnd] ?? 0) + 1;
+  depthByCause[run.causeOfEnd] = (depthByCause[run.causeOfEnd] ?? 0) + run.depthMeters;
+
+  if (!run.escaped && isDeathCause(run.causeOfEnd)) {
+    const stratum = getStratumForDepth(run.depthMeters);
+    deathsByZone[stratum] = (deathsByZone[stratum] ?? 0) + 1;
+    deathLog = [
+      {
+        depthMeters: run.depthMeters,
+        cause: run.causeOfEnd,
+        stratum,
+        playedAt: run.playedAt,
+      },
+      ...profile.deathLog,
+    ].slice(0, MAX_DEATH_LOG);
+  }
+
   const updated: GuestProfile = {
     bestDepth: Math.max(profile.bestDepth, run.depthMeters),
     bestScore: Math.max(profile.bestScore, run.score),
     totalRuns: profile.totalRuns + 1,
     totalEscapes: profile.totalEscapes + (run.escaped ? 1 : 0),
+    causeCounts,
+    depthByCause,
+    deathsByZone,
+    deathLog,
     recentRuns: [run, ...profile.recentRuns].slice(0, MAX_RECENT_RUNS),
     latestClaimableRun: run,
   };
@@ -57,7 +255,54 @@ export function clearGuestProfile(): GuestProfile {
   } catch {
     // Ignore
   }
-  return { ...DEFAULT_PROFILE };
+  return createDefaultProfile();
+}
+
+export function formatPlaytestSummary(profile: GuestProfile): string {
+  const totalDeaths = DEATH_CAUSE_META.reduce(
+    (sum, item) => sum + (profile.causeCounts[item.cause] ?? 0),
+    0
+  );
+  const shortCause = (cause: Exclude<CauseOfEnd, 'escaped'>) =>
+    DEATH_CAUSE_META.find((m) => m.cause === cause)?.shortLabel ?? cause;
+
+  const lines = [
+    `Digger Rick Playtest Stats (${profile.totalRuns} runs | Best: ${profile.bestDepth}m, ${profile.bestScore.toLocaleString()} pts | Escapes: ${profile.totalEscapes})`,
+    `Deaths by Cause (${totalDeaths}):`,
+  ];
+
+  const sorted = [...DEATH_CAUSE_META].sort(
+    (a, b) => (profile.causeCounts[b.cause] ?? 0) - (profile.causeCounts[a.cause] ?? 0)
+  );
+
+  for (const item of sorted) {
+    const count = profile.causeCounts[item.cause] ?? 0;
+    const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
+    const avgDepth =
+      count > 0 ? Math.round((profile.depthByCause[item.cause] ?? 0) / count) : null;
+    lines.push(
+      avgDepth !== null
+        ? `- ${item.label}: ${count} (${pct}%, avg ${avgDepth}m)`
+        : `- ${item.label}: 0 (0%)`
+    );
+  }
+
+  lines.push(`Deaths by Zone (${totalDeaths}):`);
+  for (const z of ZONE_META) {
+    const count = profile.deathsByZone[z.zone] ?? 0;
+    const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
+    const zoneEntries = profile.deathLog.filter((e) => e.stratum === z.zone);
+    const heightsText =
+      zoneEntries.length > 0
+        ? ` — ${zoneEntries
+            .slice(0, 12)
+            .map((e) => `${e.depthMeters}m ${shortCause(e.cause)}`)
+            .join(', ')}${zoneEntries.length > 12 ? `, +${zoneEntries.length - 12} more` : ''}`
+        : '';
+    lines.push(`- ${z.label} (${z.rangeLabel}): ${count} (${pct}%)${heightsText}`);
+  }
+
+  return lines.join('\n');
 }
 
 export function loadControlMode(): ControlMode {

@@ -33,6 +33,8 @@ export interface Tile {
   fuseTimer?: number;
   /** Phase offset for cyclical steam vents */
   steamPhase?: number;
+  /** Direction this steam_pipe vents steam when that side is open */
+  steamDir?: 'up' | 'down' | 'left' | 'right';
   /** Whether a steam vent is currently erupting */
   steamActive?: boolean;
   /** Whether this tile was already triggered/looted */
@@ -72,11 +74,22 @@ export interface RunStats {
   playedAt: string;
 }
 
+export interface DeathLogEntry {
+  depthMeters: number;
+  cause: Exclude<CauseOfEnd, 'escaped'>;
+  stratum: StratumId;
+  playedAt: string;
+}
+
 export interface GuestProfile {
   bestDepth: number;
   bestScore: number;
   totalRuns: number;
   totalEscapes: number;
+  causeCounts: Record<CauseOfEnd, number>;
+  depthByCause: Record<CauseOfEnd, number>;
+  deathsByZone: Record<StratumId, number>;
+  deathLog: DeathLogEntry[];
   recentRuns: RunStats[];
   latestClaimableRun: RunStats | null;
 }

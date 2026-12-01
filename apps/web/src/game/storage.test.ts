@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearGuestProfile,
+  formatPlaytestSummary,
   loadControlMode,
   loadGuestProfile,
   saveControlMode,
@@ -71,9 +72,104 @@ describe('Guest storage', () => {
     expect(profile.bestScore).toBe(4100);
     expect(profile.totalRuns).toBe(2);
     expect(profile.totalEscapes).toBe(1);
+    expect(profile.causeCounts.cave_in).toBe(1);
+    expect(profile.causeCounts.escaped).toBe(1);
+    expect(profile.depthByCause.cave_in).toBe(85);
     expect(profile.recentRuns[0].id).toBe('run-2');
     expect(profile.latestClaimableRun?.id).toBe('run-2');
     expect(loadGuestProfile().totalRuns).toBe(2);
+  });
+
+  it('tallies lifetime death causes beyond the 8-run history limit and formats playtest stats', () => {
+    for (let i = 0; i < 10; i++) {
+      saveGuestRun({
+        id: `tnt-${i}`,
+        depthMeters: 100 + i * 10,
+        durationSeconds: 30,
+        obstaclesCleared: 40,
+        coffinsSmashed: 2,
+        score: 1000,
+        maxCombo: 3,
+        escaped: false,
+        checkpointsReached: 0,
+        causeOfEnd: i < 8 ? 'dynamite' : 'spotlight',
+        playedAt: '2026-12-01T10:00:00Z',
+      });
+    }
+
+    const profile = loadGuestProfile();
+    expect(profile.totalRuns).toBe(10);
+    expect(profile.recentRuns).toHaveLength(8);
+    expect(profile.causeCounts.dynamite).toBe(8);
+    expect(profile.causeCounts.spotlight).toBe(2);
+    expect(profile.causeCounts.cave_in).toBe(0);
+    // Depths 100..140 are clay_mains (5 runs), depths 150..190 are crypts (5 runs)
+    expect(profile.deathsByZone.clay_mains).toBe(5);
+    expect(profile.deathsByZone.crypts).toBe(5);
+    expect(profile.deathLog).toHaveLength(10);
+    expect(profile.deathLog[0]).toMatchObject({
+      depthMeters: 190,
+      cause: 'spotlight',
+      stratum: 'crypts',
+    });
+
+    const summary = formatPlaytestSummary(profile);
+    expect(summary).toContain('10 runs');
+    expect(summary).toContain('TNT Blast: 8 (80%, avg 135m)');
+    expect(summary).toContain('Spotlight: 2 (20%, avg 185m)');
+    expect(summary).toContain('Clay & Mains (60–149m): 5 (50%)');
+    expect(summary).toContain('Forgotten Crypts (150–259m): 5 (50%)');
+    expect(summary).toContain('190m Spotlight');
+  });
+
+  it('backfills causeCounts, deathsByZone, and deathLog from recentRuns for legacy guest saves', () => {
+    window.localStorage.setItem(
+      'digger_rick_guest_v1',
+      JSON.stringify({
+        bestDepth: 120,
+        bestScore: 2200,
+        totalRuns: 2,
+        totalEscapes: 0,
+        recentRuns: [
+          {
+            id: 'old-1',
+            depthMeters: 120,
+            durationSeconds: 40,
+            obstaclesCleared: 50,
+            coffinsSmashed: 4,
+            score: 2200,
+            maxCombo: 4,
+            escaped: false,
+            checkpointsReached: 0,
+            causeOfEnd: 'dynamite',
+            playedAt: '2026-11-30T10:00:00Z',
+          },
+          {
+            id: 'old-2',
+            depthMeters: 70,
+            durationSeconds: 20,
+            obstaclesCleared: 25,
+            coffinsSmashed: 1,
+            score: 800,
+            maxCombo: 2,
+            escaped: false,
+            checkpointsReached: 0,
+            causeOfEnd: 'steam_pipe',
+            playedAt: '2026-11-30T09:00:00Z',
+          },
+        ],
+        latestClaimableRun: null,
+      })
+    );
+
+    const migrated = loadGuestProfile();
+    expect(migrated.causeCounts.dynamite).toBe(1);
+    expect(migrated.causeCounts.steam_pipe).toBe(1);
+    expect(migrated.depthByCause.dynamite).toBe(120);
+    expect(migrated.depthByCause.steam_pipe).toBe(70);
+    expect(migrated.deathsByZone.clay_mains).toBe(2);
+    expect(migrated.deathLog).toHaveLength(2);
+    expect(migrated.deathLog[0].depthMeters).toBe(120);
   });
 
   it('defaults control mode to mouse_keyboard and persists keyboard-only selection', () => {

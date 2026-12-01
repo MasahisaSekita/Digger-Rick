@@ -315,6 +315,20 @@ export function getSteamPipeOpenDirections(
   return dirs;
 }
 
+export function getSteamPipeActiveDirections(
+  rows: Tile[][],
+  r: number,
+  c: number
+): SteamDirection[] {
+  const tile = rows[r]?.[c];
+  if (!tile || tile.type !== 'steam_pipe') return [];
+  const openDirs = getSteamPipeOpenDirections(rows, r, c);
+  if (tile.steamDir) {
+    return openDirs.includes(tile.steamDir) ? [tile.steamDir] : [];
+  }
+  return openDirs.length > 0 ? [openDirs[0]] : [];
+}
+
 /**
  * Measures how far a steam jet from (r, c) can travel in `dir` before hitting solid earth,
  * up to 4 sub-cells (~1 full tile = 52px).
@@ -399,15 +413,18 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
       return { type, hp: 2, maxHp: 2, variant };
     case 'rock':
       return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
-    case 'steam_pipe':
+    case 'steam_pipe': {
+      const allDirs: SteamDirection[] = ['up', 'down', 'left', 'right'];
       return {
         type,
         hp: Number.POSITIVE_INFINITY,
         maxHp: Number.POSITIVE_INFINITY,
         variant,
         steamPhase: rng() * 3.4,
+        steamDir: allDirs[Math.floor(rng() * allDirs.length)],
         steamActive: false,
       };
+    }
     case 'pipe':
     case 'boulder':
     case 'crypt_brick':
@@ -575,31 +592,35 @@ export class WorldGenerator {
     const prev = this.prevRow;
     if (!prev) return false;
 
-    let col = 0;
-    while (col < GRID_COLS) {
-      if (!isPassableOrBreakable(prev[col].type)) {
-        col++;
-        continue;
-      }
-      const start = col;
-      while (col < GRID_COLS && isPassableOrBreakable(prev[col].type)) {
-        col++;
-      }
-      const end = col - 1;
+    const sealsForPredicate = (predicate: (t: TileType) => boolean): boolean => {
+      let col = 0;
+      while (col < GRID_COLS) {
+        if (!predicate(prev[col].type)) {
+          col++;
+          continue;
+        }
+        const start = col;
+        while (col < GRID_COLS && predicate(prev[col].type)) {
+          col++;
+        }
+        const end = col - 1;
 
-      let hasExit = false;
-      for (let c = start; c <= end; c++) {
-        if (isSafeEscapeTile(candidateRow[c].type)) {
-          hasExit = true;
-          break;
+        let hasExit = false;
+        for (let c = start; c <= end; c++) {
+          if (isSafeEscapeTile(candidateRow[c].type)) {
+            hasExit = true;
+            break;
+          }
+        }
+        if (!hasExit) {
+          return true;
         }
       }
-      if (!hasExit) {
-        return true;
-      }
-    }
+      return false;
+    };
 
-    return false;
+    // Reject if it seals any TNT-free safe pocket OR any breakable pocket (e.g. after a TNT blast)
+    return sealsForPredicate(isSafeEscapeTile) || sealsForPredicate(isPassableOrBreakable);
   }
 
   private enforceNoPocketTraps(
@@ -607,43 +628,48 @@ export class WorldGenerator {
     row: Tile[],
     stratum: ReturnType<typeof getStratumForDepth>
   ): void {
-    let col = 0;
-    while (col < GRID_COLS) {
-      if (!isPassableOrBreakable(prevRow[col].type)) {
-        col++;
-        continue;
-      }
-      const start = col;
-      while (col < GRID_COLS && isPassableOrBreakable(prevRow[col].type)) {
-        col++;
-      }
-      const end = col - 1;
-
-      let hasSafeExit = false;
-      for (let c = start; c <= end; c++) {
-        if (isSafeEscapeTile(row[c].type)) {
-          hasSafeExit = true;
-          break;
+    const openTrappedSegments = (predicate: (t: TileType) => boolean) => {
+      let col = 0;
+      while (col < GRID_COLS) {
+        if (!predicate(prevRow[col].type)) {
+          col++;
+          continue;
         }
-      }
+        const start = col;
+        while (col < GRID_COLS && predicate(prevRow[col].type)) {
+          col++;
+        }
+        const end = col - 1;
 
-      if (!hasSafeExit) {
-        // Open a safe downward exit inside [start..end], preferring dynamite/boulders near pathCol
-        let bestCol = start;
-        let bestScore = Number.POSITIVE_INFINITY;
+        let hasSafeExit = false;
         for (let c = start; c <= end; c++) {
-          const t = row[c].type;
-          const typePenalty = t === 'dynamite' ? 0 : t === 'boulder' ? 10 : 20;
-          const distPenalty = Math.abs(c - this.pathCol);
-          const score = typePenalty + distPenalty;
-          if (score < bestScore) {
-            bestScore = score;
-            bestCol = c;
+          if (isSafeEscapeTile(row[c].type)) {
+            hasSafeExit = true;
+            break;
           }
         }
-        row[bestCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+
+        if (!hasSafeExit) {
+          // Open a safe downward exit inside [start..end], preferring dynamite/boulders near pathCol
+          let bestCol = start;
+          let bestScore = Number.POSITIVE_INFINITY;
+          for (let c = start; c <= end; c++) {
+            const t = row[c].type;
+            const typePenalty = t === 'dynamite' ? 0 : t === 'boulder' ? 10 : 20;
+            const distPenalty = Math.abs(c - this.pathCol);
+            const score = typePenalty + distPenalty;
+            if (score < bestScore) {
+              bestScore = score;
+              bestCol = c;
+            }
+          }
+          row[bestCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+        }
       }
-    }
+    };
+
+    openTrappedSegments(isSafeEscapeTile);
+    openTrappedSegments(isPassableOrBreakable);
   }
 
   private generateSingleRow(rowIndex: number, goldRushActive = false): Tile[] {
@@ -682,36 +708,111 @@ export class WorldGenerator {
       }
     }
 
-    // Inject occasional horizontal utility pipe in clay_mains / bedrock (only on a side that won't trap prevRow)
-    const isPipeRow = (stratum === 'clay_mains' || stratum === 'bedrock') && rowIndex % 11 === 0;
-    if (isPipeRow) {
+    // Guarantee a 2-column navigable corridor BEFORE placing pipe runs so pipes are never split in half
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    const isCorridorCol = (c: number) => c === this.pathCol || c === neighborCol;
+    if (!isPassableOrBreakable(row[this.pathCol].type)) {
+      row[this.pathCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+    }
+    if (!isPassableOrBreakable(row[neighborCol].type)) {
+      row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+    }
+
+    // 1. Border-connected horizontal utility pipes in clay_mains / bedrock (bolted to left or right wall)
+    const isWallPipeRow = (stratum === 'clay_mains' || stratum === 'bedrock') && rowIndex % 11 === 0;
+    let placedPipeOnRow = false;
+    if (isWallPipeRow) {
       const firstFromLeft = this.rng() < 0.5;
-      const pipeLen = 2 + Math.floor(this.rng() * 2);
+      const pipeLen = 3 + Math.floor(this.rng() * 3); // 3..5 tiles running across from the wall
       const trySides = [firstFromLeft, !firstFromLeft];
 
       for (const fromLeft of trySides) {
+        let blocked = false;
         const candidate = row.slice();
         for (let i = 0; i < pipeLen; i++) {
           const c = fromLeft ? i : GRID_COLS - 1 - i;
+          // Never cross the guaranteed corridor or stack under an indestructible tile on prevRow
+          if (
+            isCorridorCol(c) ||
+            (this.prevRow && !isPassableOrBreakable(this.prevRow[c].type))
+          ) {
+            blocked = true;
+            break;
+          }
           const isTip = i === pipeLen - 1;
-          candidate[c] = createTile(isTip && this.rng() < 0.72 ? 'steam_pipe' : 'pipe', this.rng);
+          if (isTip && this.rng() < 0.72) {
+            const steamTile = createTile('steam_pipe', this.rng);
+            const tipDirs: SteamDirection[] = fromLeft
+              ? ['up', 'down', 'right']
+              : ['up', 'down', 'left'];
+            steamTile.steamDir = tipDirs[Math.floor(this.rng() * tipDirs.length)];
+            candidate[c] = steamTile;
+          } else {
+            candidate[c] = createTile('pipe', this.rng);
+          }
         }
-        if (!this.wouldSealPrevRow(candidate)) {
+
+        // Guarantee a clean, safe diggable tile immediately past the pipe's inner tip
+        const tipClearCol = fromLeft ? pipeLen : GRID_COLS - 1 - pipeLen;
+        if (!blocked && tipClearCol >= 0 && tipClearCol < GRID_COLS) {
+          if (!isSafeEscapeTile(candidate[tipClearCol].type)) {
+            candidate[tipClearCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+          }
+        }
+
+        if (!blocked && !this.wouldSealPrevRow(candidate)) {
+          for (let c = 0; c < GRID_COLS; c++) {
+            row[c] = candidate[c];
+          }
+          placedPipeOnRow = true;
+          break;
+        }
+      }
+    }
+
+    // 2. Mid-cavern thin non-venting utility pipes running slightly across the ground
+    const isMidPipeRow =
+      !placedPipeOnRow &&
+      ((stratum === 'clay_mains' && rowIndex % 13 === 5) ||
+        (stratum === 'bedrock' && rowIndex % 13 === 5) ||
+        (stratum === 'crypts' && rowIndex % 17 === 7));
+    if (isMidPipeRow) {
+      const pipeLen = 2 + Math.floor(this.rng() * 3); // 2..4 tiles across the middle ground
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const startCol = 4 + Math.floor(this.rng() * Math.max(1, GRID_COLS - 8 - pipeLen));
+        let blocked = false;
+        const candidate = row.slice();
+        for (let i = 0; i < pipeLen; i++) {
+          const c = startCol + i;
+          if (
+            isCorridorCol(c) ||
+            (this.prevRow && !isPassableOrBreakable(this.prevRow[c].type))
+          ) {
+            blocked = true;
+            break;
+          }
+          candidate[c] = createTile('pipe', this.rng);
+        }
+
+        // Guarantee safe diggable clearance on BOTH left and right ends of every mid-cavern pipe
+        if (!blocked) {
+          const leftClear = startCol - 1;
+          const rightClear = startCol + pipeLen;
+          if (leftClear >= 1 && !isSafeEscapeTile(candidate[leftClear].type)) {
+            candidate[leftClear] = createTile(this.baseFillForStratum(stratum), this.rng);
+          }
+          if (rightClear <= GRID_COLS - 2 && !isSafeEscapeTile(candidate[rightClear].type)) {
+            candidate[rightClear] = createTile(this.baseFillForStratum(stratum), this.rng);
+          }
+        }
+
+        if (!blocked && !this.wouldSealPrevRow(candidate)) {
           for (let c = 0; c < GRID_COLS; c++) {
             row[c] = candidate[c];
           }
           break;
         }
       }
-    }
-
-    // Guarantee a 2-column navigable corridor so no row can soft-lock the player
-    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
-    if (!isPassableOrBreakable(row[this.pathCol].type)) {
-      row[this.pathCol] = createTile(this.baseFillForStratum(stratum), this.rng);
-    }
-    if (!isPassableOrBreakable(row[neighborCol].type)) {
-      row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
     }
 
     // Width-aware, per-lane pacing for permanent Jackhammer, Lantern Flare & Bore Charge pickups.
@@ -1079,7 +1180,13 @@ export class WorldGenerator {
     });
     const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col === 2 || col === GRID_COLS - 3) return createTile('steam_pipe', this.rng);
+      if (col === 1 || col === GRID_COLS - 2) return createTile('pipe', this.rng);
+      if (col === 2 || col === GRID_COLS - 3) {
+        const steam = createTile('steam_pipe', this.rng);
+        const inwardDir: SteamDirection = col === 2 ? 'right' : 'left';
+        steam.steamDir = this.rng() < 0.65 ? 'up' : inwardDir;
+        return steam;
+      }
       if (Math.abs(col - mid) <= 2) return createTile('gravel', this.rng);
       return createTile('clay', this.rng);
     });

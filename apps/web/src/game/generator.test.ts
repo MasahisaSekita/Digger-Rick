@@ -16,6 +16,7 @@ import {
   createTile,
   findTopDugOpeningX,
   getSteamJetReachPx,
+  getSteamPipeActiveDirections,
   getSteamPipeOpenDirections,
   isPassableOrBreakable,
   isSafeEscapeTile,
@@ -284,19 +285,116 @@ describe('WorldGenerator', () => {
     }
   });
 
-  it('detects open cardinal steam pipe vent directions and stops jets on solid earth', () => {
+  it('detects open cardinal steam pipe vent directions and vents only in its assigned direction', () => {
     const makeRow = () => Array.from({ length: GRID_COLS }, () => createTile('clay'));
     const rows = [makeRow(), makeRow(), makeRow(), makeRow(), makeRow()];
-    // Place steam pipe at (2, 5), fully buried initially
-    rows[2][5] = createTile('steam_pipe');
+    // Place steam pipe at (2, 5), fully buried initially, pointed downward
+    const pipe = createTile('steam_pipe');
+    pipe.steamDir = 'down';
+    rows[2][5] = pipe;
     expect(getSteamPipeOpenDirections(rows, 2, 5)).toEqual([]);
+    expect(getSteamPipeActiveDirections(rows, 2, 5)).toEqual([]);
 
-    // Open space below and to the right
+    // Open space below and to the right: active vent only shoots down (its randomized direction)
     rows[3][5] = createTile('empty');
     rows[2][6] = createTile('empty');
     expect(getSteamPipeOpenDirections(rows, 2, 5)).toEqual(['down', 'right']);
+    expect(getSteamPipeActiveDirections(rows, 2, 5)).toEqual(['down']);
     expect(getSteamJetReachPx(rows, 2, 5, 'down')).toBe(TILE_SIZE);
-    expect(getSteamJetReachPx(rows, 2, 5, 'right')).toBe(TILE_SIZE);
     expect(getSteamJetReachPx(rows, 2, 5, 'up')).toBe(0);
+  });
+
+  it('never traps the player with wall or mid-cavern pipes across 10 seeds x 600 rows', () => {
+    const seeds = [1, 7, 42, 99, 256, 777, 1337, 4096, 9001, 20261201];
+    const isPipeTile = (t: string) => t === 'pipe' || t === 'steam_pipe';
+
+    for (const seed of seeds) {
+      const gen = new WorldGenerator(createSeededRng(seed));
+      const rows = [];
+      for (let start = 0; start < 600; start += 24) {
+        rows.push(...gen.generateRows(start, start + 24));
+      }
+
+      // 1. No pipe stacks directly beneath an indestructible tile (prevents unjumpable 2-high barriers)
+      //    and every pipe run has safe diggable clearance at its free end(s)
+      for (let r = SURFACE_GROUND_ROW + 1; r < rows.length; r++) {
+        const prev = rows[r - 1];
+        const curr = rows[r];
+
+        let c = 0;
+        while (c < GRID_COLS) {
+          if (!isPipeTile(curr[c].type)) {
+            c++;
+            continue;
+          }
+          const runStart = c;
+          while (c < GRID_COLS && isPipeTile(curr[c].type)) {
+            expect(
+              isPassableOrBreakable(prev[c].type),
+              `Seed ${seed} row ${r} col ${c}: pipe stacked under ${prev[c].type}`
+            ).toBe(true);
+            c++;
+          }
+          const runEnd = c - 1;
+
+          const anchoredLeft = runStart === 0 || curr[runStart - 1].type === 'crypt_brick';
+          const anchoredRight =
+            runEnd === GRID_COLS - 1 || curr[runEnd + 1].type === 'crypt_brick';
+
+          // Non-border end(s) must have safe diggable clearance so players can always route around
+          if (!anchoredLeft) {
+            expect(
+              isSafeEscapeTile(curr[runStart - 1].type),
+              `Seed ${seed} row ${r} pipe [${runStart}..${runEnd}] blocked on left by ${curr[runStart - 1].type}`
+            ).toBe(true);
+          }
+          if (!anchoredRight) {
+            expect(
+              isSafeEscapeTile(curr[runEnd + 1].type),
+              `Seed ${seed} row ${r} pipe [${runStart}..${runEnd}] blocked on right by ${curr[runEnd + 1].type}`
+            ).toBe(true);
+          }
+        }
+      }
+
+      // 2. Bottom-up reachability: EVERY safe/passable tile anywhere in the 600-row cavern
+      //    must have a TNT-free downward path all the way to the bottom row (no multi-row traps)
+      let canReachBottom = rows[rows.length - 1].map((t) => isSafeEscapeTile(t.type));
+      for (let r = rows.length - 2; r >= SURFACE_GROUND_ROW; r--) {
+        const curr = rows[r];
+        const nextReachable = new Array<boolean>(GRID_COLS).fill(false);
+
+        let c = 0;
+        while (c < GRID_COLS) {
+          if (!isSafeEscapeTile(curr[c].type)) {
+            c++;
+            continue;
+          }
+          const start = c;
+          while (c < GRID_COLS && isSafeEscapeTile(curr[c].type)) {
+            c++;
+          }
+          const end = c - 1;
+
+          let segmentEscapes = false;
+          for (let col = start; col <= end; col++) {
+            if (canReachBottom[col]) {
+              segmentEscapes = true;
+              break;
+            }
+          }
+          expect(
+            segmentEscapes,
+            `Seed ${seed} row ${r} cols [${start}..${end}] cannot reach bottom without hitting TNT/traps`
+          ).toBe(true);
+
+          for (let col = start; col <= end; col++) {
+            nextReachable[col] = segmentEscapes;
+          }
+        }
+
+        canReachBottom = nextReachable;
+      }
+    }
   });
 });

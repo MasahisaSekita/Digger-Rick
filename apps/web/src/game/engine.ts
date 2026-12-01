@@ -44,7 +44,7 @@ import {
   castSpotlightRayY,
   findTopDugOpeningSpan,
   getSteamJetReachPx,
-  getSteamPipeOpenDirections,
+  getSteamPipeActiveDirections,
   isBrushCarvableTile,
   isDestructibleTile,
   isPointInShovelSweep,
@@ -1468,12 +1468,12 @@ export class DiggerGameEngine {
           }
         }
 
-        // Steam pipe jets (venting in whichever cardinal directions are open/free)
+        // Steam pipe jets (venting in this pipe's randomized direction whenever that side is free)
         if (tile.type === 'steam_pipe') {
           const cycle = (this.time + (tile.steamPhase ?? 0)) % 3.4;
           const erupting = cycle >= 2.4;
           if (erupting) {
-            const openDirs = getSteamPipeOpenDirections(this.rows, r, c);
+            const openDirs = getSteamPipeActiveDirections(this.rows, r, c);
             const tileCx = c * TILE_SIZE + TILE_SIZE / 2;
             const tileCy = r * TILE_SIZE + TILE_SIZE / 2;
             const halfW = 14;

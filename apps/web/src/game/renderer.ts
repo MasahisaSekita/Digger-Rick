@@ -19,7 +19,7 @@ import {
   castSpotlightRayY,
   findTopDugOpeningSpan,
   getSteamJetReachPx,
-  getSteamPipeOpenDirections,
+  getSteamPipeActiveDirections,
   isSubCellSolid,
 } from './generator';
 import type { AimTarget, DeathSequence, MobBark, PlayerState, RenderState, Tile } from './types';
@@ -1881,16 +1881,19 @@ function drawTile(
       }
 
       const isPipeLike = (t: Tile['type'] | undefined) => t === 'pipe' || t === 'steam_pipe';
-      const connectsLeft = c === 0 || isPipeLike(rows[r]?.[c - 1]?.type);
-      const connectsRight = c === GRID_COLS - 1 || isPipeLike(rows[r]?.[c + 1]?.type);
-      const openDirs =
-        tile.type === 'steam_pipe' ? getSteamPipeOpenDirections(rows, r, c) : [];
+      const leftType = c > 0 ? rows[r]?.[c - 1]?.type : undefined;
+      const rightType = c < GRID_COLS - 1 ? rows[r]?.[c + 1]?.type : undefined;
+      const wallLeft = c === 0 || leftType === 'crypt_brick';
+      const wallRight = c === GRID_COLS - 1 || rightType === 'crypt_brick';
+      const connectsLeft = wallLeft || isPipeLike(leftType);
+      const connectsRight = wallRight || isPipeLike(rightType);
 
       const midY = y + s / 2;
       const midX = x + s / 2;
       const pipeHalfH = 7; // Sleek 14px cylindrical pipe embedded cleanly in the soil
-      const pipeLeft = connectsLeft ? x : x + 7;
-      const pipeRight = connectsRight ? x + s : x + s - 7;
+      // Anchor flush into outer borders & crypt walls so wall pipes never look disconnected
+      const pipeLeft = wallLeft ? x - 4 : connectsLeft ? x : x + 4;
+      const pipeRight = wallRight ? x + s + 4 : connectsRight ? x + s : x + s - 4;
 
       // Grounded shadow strip tucked beneath the cylindrical pipe
       ctx.fillStyle = 'rgba(6, 8, 12, 0.5)';
@@ -1915,39 +1918,40 @@ function drawTile(
       ctx.lineTo(pipeRight, midY + pipeHalfH);
       ctx.stroke();
 
-      // Compact bolted flange collars at pipe joints or capped ends
-      const drawVerticalFlange = (fx: number, color = '#64748b') => {
+      // Compact bolted flange collars at pipe joints, wall mounts, or capped ends
+      const drawVerticalFlange = (fx: number, color = '#64748b', width = 4, extraH = 2.5) => {
         ctx.fillStyle = color;
-        ctx.fillRect(fx, midY - pipeHalfH - 2.5, 4, pipeHalfH * 2 + 5);
+        ctx.fillRect(fx, midY - pipeHalfH - extraH, width, pipeHalfH * 2 + extraH * 2);
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1;
-        ctx.strokeRect(fx, midY - pipeHalfH - 2.5, 4, pipeHalfH * 2 + 5);
+        ctx.strokeRect(fx, midY - pipeHalfH - extraH, width, pipeHalfH * 2 + extraH * 2);
       };
 
-      if (connectsLeft) {
+      if (wallLeft) {
+        drawVerticalFlange(x - 1, '#475569', 5, 4);
+      } else if (connectsLeft) {
         drawVerticalFlange(x + 0.5);
       } else if (tile.type === 'pipe') {
-        drawVerticalFlange(pipeLeft - 2, '#475569');
+        drawVerticalFlange(pipeLeft - 1.5, '#475569');
       }
 
-      if (connectsRight) {
+      if (wallRight) {
+        drawVerticalFlange(x + s - 4, '#475569', 5, 4);
+      } else if (connectsRight) {
         drawVerticalFlange(x + s - 4.5);
       } else if (tile.type === 'pipe') {
-        drawVerticalFlange(pipeRight - 2, '#475569');
+        drawVerticalFlange(pipeRight - 2.5, '#475569');
       }
 
       if (tile.type === 'steam_pipe') {
         const cycle = (time + (tile.steamPhase ?? 0)) % 3.4;
         const warning = cycle >= 1.8 && cycle < 2.4;
         const erupting = cycle >= 2.4;
+        const ventDir = tile.steamDir ?? 'up';
 
         const nozzleColor = erupting ? '#ef4444' : warning ? '#f59e0b' : '#b45309';
         const nozzleHi = erupting ? '#fca5a5' : warning ? '#fde68a' : '#f59e0b';
         const branchHalfW = 5.5; // 11px T-branch stem
-
-        // T-pipe vertical stem(s): always show a clear T-junction (pointing to open up/down sides, defaulting upward)
-        const hasUpBranch = openDirs.includes('up') || !openDirs.includes('down');
-        const hasDownBranch = openDirs.includes('down');
 
         const drawVerticalBranch = (toTop: boolean) => {
           const by = toTop ? y + 4 : midY;
@@ -1974,15 +1978,31 @@ function drawTile(
           ctx.strokeRect(midX - branchHalfW - 2.5, mouthY, branchHalfW * 2 + 5, 4);
         };
 
-        if (hasUpBranch) drawVerticalBranch(true);
-        if (hasDownBranch) drawVerticalBranch(false);
+        // Draw T-branch ONLY in this steam_pipe's randomized vent direction
+        if (ventDir === 'up') {
+          drawVerticalBranch(true);
+        } else if (ventDir === 'down') {
+          drawVerticalBranch(false);
+        }
 
-        // If a horizontal tip is unconnected, give it a flared vent nozzle (or closed iron cap if buried)
+        // Unconnected horizontal ends: heated flared vent mouth if venting horizontally, else closed end-cap
         if (!connectsLeft) {
-          drawVerticalFlange(pipeLeft - 2, openDirs.includes('left') ? nozzleColor : '#475569');
+          if (ventDir === 'left') {
+            drawVerticalFlange(pipeLeft - 2, nozzleColor, 4.5, 3);
+            ctx.fillStyle = nozzleHi;
+            ctx.fillRect(pipeLeft - 1, midY - pipeHalfH - 1.5, 2.5, 3.5);
+          } else {
+            drawVerticalFlange(pipeLeft - 1.5, '#475569');
+          }
         }
         if (!connectsRight) {
-          drawVerticalFlange(pipeRight - 2, openDirs.includes('right') ? nozzleColor : '#475569');
+          if (ventDir === 'right') {
+            drawVerticalFlange(pipeRight - 2.5, nozzleColor, 4.5, 3);
+            ctx.fillStyle = nozzleHi;
+            ctx.fillRect(pipeRight - 1.5, midY - pipeHalfH - 1.5, 2.5, 3.5);
+          } else {
+            drawVerticalFlange(pipeRight - 2.5, '#475569');
+          }
         }
 
         // Central T-junction collar & color-changing pressure valve wheel (grey -> amber warning -> red erupting)
@@ -2894,7 +2914,7 @@ function drawSteamPipeJets(
       const erupting = cycle >= 2.4;
       if (!warning && !erupting) continue;
 
-      const openDirs = getSteamPipeOpenDirections(state.rows, r, c);
+      const openDirs = getSteamPipeActiveDirections(state.rows, r, c);
       if (openDirs.length === 0) continue;
 
       const x = c * s - state.cameraX;

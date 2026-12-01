@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { DeathIllustration } from './components/DeathIllustration';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS, GOLD_RUSH_DURATION } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
-import { loadControlMode, loadGuestProfile } from './game/storage';
-import type { ControlMode, GuestProfile, HudSnapshot } from './game/types';
+import {
+  DEATH_CAUSE_META,
+  ZONE_META,
+  clearGuestProfile,
+  formatPlaytestSummary,
+  loadControlMode,
+  loadGuestProfile,
+} from './game/storage';
+import type { CauseOfEnd, ControlMode, GuestProfile, HudSnapshot } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -40,6 +47,52 @@ export default function App() {
     controlMode: loadControlMode(),
   }));
   const [guest, setGuest] = useState<GuestProfile>(() => loadGuestProfile());
+  const [copiedStats, setCopiedStats] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [statsTab, setStatsTab] = useState<'cause' | 'zone'>('cause');
+  const [expandedStatKey, setExpandedStatKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmReset) return;
+    const t = window.setTimeout(() => setConfirmReset(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [confirmReset]);
+
+  const handleCopyStats = async () => {
+    const summary = formatPlaytestSummary(guest);
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedStats(true);
+      window.setTimeout(() => setCopiedStats(false), 1800);
+    } catch {
+      window.prompt('Copy your playtest stats:', summary);
+    }
+  };
+
+  const handleResetStats = () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      return;
+    }
+    setGuest(clearGuestProfile());
+    setConfirmReset(false);
+  };
+
+  const shortCauseTag = (cause: CauseOfEnd): { label: string; color: string } => {
+    if (cause === 'escaped') return { label: 'Escaped', color: '#34d399' };
+    const found = DEATH_CAUSE_META.find((m) => m.cause === cause);
+    return found
+      ? { label: found.shortLabel, color: found.color }
+      : { label: cause, color: '#94a3b8' };
+  };
+
+  const totalDeaths = DEATH_CAUSE_META.reduce(
+    (sum, item) => sum + (guest.causeCounts[item.cause] ?? 0),
+    0
+  );
+  const sortedDeathStats = [...DEATH_CAUSE_META].sort(
+    (a, b) => (guest.causeCounts[b.cause] ?? 0) - (guest.causeCounts[a.cause] ?? 0)
+  );
 
   useEffect(() => {
     const engine = new DiggerGameEngine(
@@ -631,7 +684,9 @@ export default function App() {
           <div className="panel">
             <h3 className="panel-heading">
               <span>Guest Record</span>
-              <span style={{ color: '#64748b', fontSize: 11 }}>{guest.totalRuns} runs</span>
+              <span style={{ color: '#64748b', fontSize: 11 }}>
+                {guest.totalRuns} runs • {guest.totalEscapes} escapes
+              </span>
             </h3>
 
             <div className="stat-grid" style={{ marginBottom: 12 }}>
@@ -649,19 +704,188 @@ export default function App() {
               </div>
             </div>
 
+            {guest.totalRuns > 0 && (
+              <div className="death-breakdown">
+                <div className="death-breakdown-header">
+                  <span>Deaths ({totalDeaths})</span>
+                  <div className="stats-action-row">
+                    <button
+                      type="button"
+                      className="stats-mini-btn"
+                      onClick={handleCopyStats}
+                    >
+                      {copiedStats ? 'Copied!' : 'Copy Stats'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`stats-mini-btn ${confirmReset ? 'danger' : ''}`}
+                      onClick={handleResetStats}
+                    >
+                      {confirmReset ? 'Confirm?' : 'Reset'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="stats-tab-row" role="tablist" aria-label="Death breakdown view">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={statsTab === 'cause'}
+                    className={`stats-tab-btn ${statsTab === 'cause' ? 'active' : ''}`}
+                    onClick={() => setStatsTab('cause')}
+                  >
+                    By Cause
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={statsTab === 'zone'}
+                    className={`stats-tab-btn ${statsTab === 'zone' ? 'active' : ''}`}
+                    onClick={() => setStatsTab('zone')}
+                  >
+                    By Zone
+                  </button>
+                </div>
+
+                {statsTab === 'cause'
+                  ? sortedDeathStats.map((item) => {
+                      const count = guest.causeCounts[item.cause] ?? 0;
+                      const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
+                      const avgDepth =
+                        count > 0
+                          ? Math.round((guest.depthByCause[item.cause] ?? 0) / count)
+                          : null;
+                      const entries = guest.deathLog.filter((e) => e.cause === item.cause);
+                      const isExpanded = expandedStatKey === `cause:${item.cause}`;
+                      const visibleEntries = isExpanded ? entries : entries.slice(0, 6);
+
+                      return (
+                        <div key={item.cause} className="death-stat-row">
+                          <div className="death-stat-top">
+                            <span style={{ color: count > 0 ? '#e2e8f0' : '#64748b' }}>
+                              {item.label}
+                            </span>
+                            <span className="death-stat-nums">
+                              <strong style={{ color: count > 0 ? item.color : '#64748b' }}>
+                                {count}
+                              </strong>{' '}
+                              ({pct}%)
+                              {avgDepth !== null && (
+                                <span className="death-stat-avg"> • avg {avgDepth}m</span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="death-stat-track">
+                            <div
+                              className="death-stat-bar"
+                              style={{ width: `${pct}%`, background: item.color }}
+                            />
+                          </div>
+                          {entries.length > 0 && (
+                            <div className="death-height-chips">
+                              {visibleEntries.map((entry, idx) => (
+                                <span
+                                  key={`${entry.playedAt}-${idx}`}
+                                  className="death-height-chip"
+                                  style={{ borderColor: `${item.color}55`, color: '#cbd5e1' }}
+                                >
+                                  {entry.depthMeters}m
+                                </span>
+                              ))}
+                              {entries.length > 6 && (
+                                <button
+                                  type="button"
+                                  className="death-height-more"
+                                  onClick={() =>
+                                    setExpandedStatKey(isExpanded ? null : `cause:${item.cause}`)
+                                  }
+                                >
+                                  {isExpanded ? 'Less' : `+${entries.length - 6} more`}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  : ZONE_META.map((z) => {
+                      const count = guest.deathsByZone[z.zone] ?? 0;
+                      const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
+                      const entries = guest.deathLog.filter((e) => e.stratum === z.zone);
+                      const isExpanded = expandedStatKey === `zone:${z.zone}`;
+                      const visibleEntries = isExpanded ? entries : entries.slice(0, 8);
+
+                      return (
+                        <div key={z.zone} className="death-stat-row">
+                          <div className="death-stat-top">
+                            <span style={{ color: count > 0 ? '#e2e8f0' : '#64748b' }}>
+                              {z.label}{' '}
+                              <span className="death-stat-avg">({z.rangeLabel})</span>
+                            </span>
+                            <span className="death-stat-nums">
+                              <strong style={{ color: count > 0 ? z.color : '#64748b' }}>
+                                {count}
+                              </strong>{' '}
+                              ({pct}%)
+                            </span>
+                          </div>
+                          <div className="death-stat-track">
+                            <div
+                              className="death-stat-bar"
+                              style={{ width: `${pct}%`, background: z.color }}
+                            />
+                          </div>
+                          {entries.length > 0 && (
+                            <div className="death-height-chips">
+                              {visibleEntries.map((entry, idx) => {
+                                const tag = shortCauseTag(entry.cause);
+                                return (
+                                  <span
+                                    key={`${entry.playedAt}-${idx}`}
+                                    className="death-height-chip"
+                                    style={{ borderColor: `${tag.color}66` }}
+                                    title={`${entry.depthMeters}m — ${tag.label}`}
+                                  >
+                                    <strong>{entry.depthMeters}m</strong>{' '}
+                                    <span style={{ color: tag.color }}>{tag.label}</span>
+                                  </span>
+                                );
+                              })}
+                              {entries.length > 8 && (
+                                <button
+                                  type="button"
+                                  className="death-height-more"
+                                  onClick={() =>
+                                    setExpandedStatKey(isExpanded ? null : `zone:${z.zone}`)
+                                  }
+                                >
+                                  {isExpanded ? 'Less' : `+${entries.length - 8} more`}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+              </div>
+            )}
+
             {guest.recentRuns.length > 0 ? (
               <div className="run-history">
-                {guest.recentRuns.slice(0, 4).map((run) => (
-                  <div key={run.id} className="run-row">
-                    <span>
-                      <strong>{run.depthMeters}m</strong>{' '}
-                      <span style={{ color: run.escaped ? '#34d399' : '#94a3b8' }}>
-                        {run.escaped ? '• Escaped' : ''}
+                {guest.recentRuns.slice(0, 4).map((run) => {
+                  const tag = shortCauseTag(run.causeOfEnd);
+                  return (
+                    <div key={run.id} className="run-row">
+                      <span>
+                        <strong>{run.depthMeters}m</strong>{' '}
+                        <span style={{ color: tag.color, fontSize: 11 }}>
+                          • {tag.label}
+                        </span>
                       </span>
-                    </span>
-                    <span style={{ color: '#cbd5e1' }}>{run.score.toLocaleString()} pts</span>
-                  </div>
-                ))}
+                      <span style={{ color: '#cbd5e1' }}>{run.score.toLocaleString()} pts</span>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <p className="guest-note" style={{ marginTop: 0 }}>
