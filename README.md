@@ -25,3 +25,7 @@ cd apps/web
 npm install
 npm run dev
 ```
+
+## Design & Balance Notes
+
+See [DESIGN_NOTES.md](./DESIGN_NOTES.md) for the two-phase pacing and balance philosophy ("Hot Streak" vs. strategic flare survival).

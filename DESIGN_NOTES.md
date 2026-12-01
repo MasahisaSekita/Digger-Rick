@@ -1,0 +1,24 @@
+# Digger Rick — Balance & Design Notes
+
+## Core Loop & Two-Phase Pacing Philosophy
+
+Game balance is built around alternating between two distinct, high-contrast gameplay phases:
+
+### 1. The "Hot Streak" Phase (Euphoric Momentum)
+- **Feel:** Fast, chaotic, invincible flow state where chaining pickups snowballs into sustained speed and destruction.
+- **Core Drivers:** Chaining **Enlightened** (Moonshine + Shrooms) and **Gold Rush** activations back-to-back.
+- **Role in the Loop:**
+  - Lets Rick carve straight through hazards, turn dynamite into instant blasts, ignore or deflect the Hit Squad's shots, and blast rapidly through deeper layers.
+  - Serves as the primary reward window and score/depth accelerator—while building or topping up your 2-slot flare belt for when the streak eventually cools down.
+
+### 2. The "Normal / Survival" Phase (High-Pressure Recovery)
+- **Feel:** Tense, deliberate survival between streaks, especially at deep depths where the Hit Squad's pursuit speed ramps up aggressively.
+- **Core Drivers:** Stored **Flares** (belt capacity of `2`; `Space` to throw, auto-throw on 3rd pickup), careful hazard navigation (TNT, steam pipes, falling gravel, crypt pillars), and staying out of the spotlight cone.
+- **Role in the Loop:**
+  - When a Hot Streak ends while the rappelling Hit Squad is descending rapidly, flares become a **deliberate survival resource** rather than passive pickup fodder.
+  - Players time flare throws (`Space`) to blind the squad, knock back their pursuit line, and clear breathing room long enough to locate Moonshine, Mushrooms, or Loot to ignite the next Hot Streak.
+
+## Tuning Guidelines
+- Keep **Enlightened** and **Gold Rush** impactful and chainable once rolling, without making them so effortless to maintain forever that stored flares lose value.
+- Scale deep-zone Hit Squad pressure so that surviving "down" phases at high depth genuinely rewards carrying `1–2` flares out of each Hot Streak.
+- Keep normal shovel digging streamlined (full power swing on directional movement/aim) so players focus cognitive load during Normal phases on routing, hazard dodging, and flare timing.
