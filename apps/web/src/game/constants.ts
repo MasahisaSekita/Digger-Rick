@@ -1,7 +1,8 @@
 import type { CauseOfEnd, StratumId } from './types';
 
-export const GRID_COLS = 9;
+export const GRID_COLS = 21;
 export const TILE_SIZE = 52;
+export const PLAYFIELD_WIDTH = GRID_COLS * TILE_SIZE; // 1092px (~2.1x screen width)
 export const SUB_RES = 4;
 export const SUB_SIZE = TILE_SIZE / SUB_RES; // 13px
 export const SUB_FULL_MASK = 0xffff;
@@ -11,8 +12,8 @@ export const SWEEP_RADIUS = 38;
 export const POWER_SWEEP_RADIUS = 45;
 export const SHOVEL_REACH = 36;
 export const MAX_POINTER_RANGE = 112;
-export const WALL_WIDTH = 46;
-export const CANVAS_WIDTH = GRID_COLS * TILE_SIZE + WALL_WIDTH * 2; // 560
+export const DEPTH_BAR_WIDTH = 42;
+export const CANVAS_WIDTH = 560;
 export const CANVAS_HEIGHT = 720;
 
 export const METERS_PER_ROW = 1;
@@ -29,10 +30,14 @@ export const JUMP_VELOCITY = -470;
 export const DIG_COOLDOWN = 0.145;
 export const POWER_DIG_COOLDOWN = 0.24;
 
-export const GOLD_RUSH_DURATION = 20;
-export const GOLD_RUSH_LOOT_CHARGE = 3;
-export const GOLD_RUSH_GOLD_TEETH_CHARGE = 2;
+export const GOLD_RUSH_DURATION = 10;
+export const GOLD_RUSH_LOOT_CHARGE = 6;
+export const GOLD_RUSH_GOLD_TEETH_CHARGE = 4;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;
+
+export const STALL_GRACE_SECONDS = 2.0;
+export const STALL_CREEP_BASE_SPEED = 52;
+export const STALL_CREEP_MAX_SPEED = 118;
 
 export const STRATA_CONFIG: Record<
   StratumId,
@@ -173,6 +178,11 @@ export const MOB_BARKS = {
     'IS THE OLD MAN SOLID GOLD?!',
     "HE'S BULLETPROOF?!",
     "NOTHING'S EVEN SCRATCHING HIM!",
+  ],
+  stalling: [
+    "HE'S STALLING! CLOSE IN, BOYS!",
+    "NO MORE HIDIN'! PUSH DOWN!",
+    'WE GOT HIM CORNERED UP HERE!',
   ],
   ambient: [
     "WHERE'D THE OLD MAN GO?!",

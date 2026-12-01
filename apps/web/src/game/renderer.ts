@@ -1,16 +1,18 @@
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  CHECKPOINT_INTERVAL_ROWS,
+  DEPTH_BAR_WIDTH,
   GRID_COLS,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
+  PLAYFIELD_WIDTH,
   STRATA_CONFIG,
   SUB_FULL_MASK,
   SUB_RES,
   SUB_SIZE,
   SURFACE_GROUND_ROW,
   TILE_SIZE,
-  WALL_WIDTH,
   getStratumForDepth,
 } from './constants';
 import { castSpotlightRayY, findTopDugOpeningSpan, isSubCellSolid } from './generator';
@@ -47,6 +49,7 @@ function isOpenCavernTile(type: Tile['type'] | undefined): boolean {
 }
 
 function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
+  if (rows[r]?.[c]?.playerDug) return false;
   let openNeighbors = 0;
   if (isOpenCavernTile(rows[r - 1]?.[c]?.type)) openNeighbors++;
   if (isOpenCavernTile(rows[r + 1]?.[c]?.type)) openNeighbors++;
@@ -146,14 +149,19 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawGraveyardSurface(ctx, state);
   }
 
-  // 3. Side earth walls & depth ruler ticks
-  drawSideWalls(ctx, state.cameraY, stratum.wallColor);
+  // 3. Outer bedrock boundary walls at the far left & right edges of the wider cavern
+  drawWorldBoundaryWalls(ctx, state, stratum.wallColor);
 
-  // 4. Visible tile grid (with top-neighbor awareness for organic silhouettes)
+  // 4. Visible tile grid (culled both vertically and horizontally)
   const firstRow = Math.max(0, Math.floor(state.cameraY / TILE_SIZE) - 1);
   const lastRow = Math.min(
     state.rows.length - 1,
     Math.ceil((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 1
+  );
+  const firstCol = Math.max(0, Math.floor(state.cameraX / TILE_SIZE) - 1);
+  const lastCol = Math.min(
+    GRID_COLS - 1,
+    Math.ceil((state.cameraX + CANVAS_WIDTH) / TILE_SIZE) + 1
   );
 
   const goldRushActive = state.goldRushTimer > 0 && state.phase === 'playing';
@@ -174,9 +182,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     if (!row) continue;
     const screenY = r * TILE_SIZE - state.cameraY;
 
-    for (let c = 0; c < GRID_COLS; c++) {
+    for (let c = firstCol; c <= lastCol; c++) {
       const tile = row[c];
-      const screenX = WALL_WIDTH + c * TILE_SIZE;
+      const screenX = c * TILE_SIZE - state.cameraX;
       const neighbors = getNeighborMask(state.rows, r, c);
       drawTile(
         ctx,
@@ -195,12 +203,19 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 
   // 4b. Aim target reticle when pointing/holding to dig
   if (state.phase === 'playing' && state.aimTarget) {
-    drawAimTarget(ctx, state.aimTarget, state.cameraY, state.sharpEdgeTimer > 0, state.time);
+    drawAimTarget(
+      ctx,
+      state.aimTarget,
+      state.cameraX,
+      state.cameraY,
+      state.sharpEdgeTimer > 0,
+      state.time
+    );
   }
 
   // 5. Falling gravel rubble hazards (jagged stone chunks)
   for (const rubble of state.fallingRubble) {
-    const rx = WALL_WIDTH + rubble.x;
+    const rx = rubble.x - state.cameraX;
     const ry = rubble.y - state.cameraY;
     ctx.save();
     ctx.translate(rx, ry);
@@ -227,6 +242,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   drawPlayer(
     ctx,
     state.player,
+    state.cameraX,
     state.cameraY,
     state.sharpEdgeTimer > 0,
     goldRushIntensity,
@@ -240,13 +256,13 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     const alpha = Math.max(0, p.life / p.maxLife);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = p.color;
-    ctx.fillRect(WALL_WIDTH + p.x - p.size / 2, p.y - state.cameraY - p.size / 2, p.size, p.size);
+    ctx.fillRect(p.x - state.cameraX - p.size / 2, p.y - state.cameraY - p.size / 2, p.size, p.size);
   }
   ctx.globalAlpha = 1;
 
   // 8. Death shockwaves / muzzle flashes / crush debris overlays
   if (state.phase === 'dying' && state.deathSequence) {
-    drawDeathOverlayEffects(ctx, state.deathSequence, state.player, state.cameraY);
+    drawDeathOverlayEffects(ctx, state.deathSequence, state.player, state.cameraX, state.cameraY);
   }
 
   // 9. Darkness vignette + Rick's warm lantern glow (darkens & squeezes as danger closes in)
@@ -263,6 +279,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   drawLanternAndDarkness(
     ctx,
     state.player,
+    state.cameraX,
     state.cameraY,
     surfaceAmbient,
     state.flareBlindTimer > 0,
@@ -278,6 +295,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       state.fallingPickups,
       firstRow,
       lastRow,
+      firstCol,
+      lastCol,
+      state.cameraX,
       state.cameraY,
       state.time,
       goldRushIntensity
@@ -289,7 +309,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     state.mobAlerted &&
     (state.phase === 'playing' || state.phase === 'paused' || state.phase === 'dying')
   ) {
-    drawCollapseCeiling(ctx, state.collapseY - state.cameraY, state.time);
+    drawCollapseCeiling(ctx, state.collapseY - state.cameraY, state.cameraX, state.time);
     drawSpotlightAndGangsters(ctx, state);
   }
 
@@ -306,9 +326,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.globalAlpha = alpha;
     ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = '#000000';
-    ctx.fillText(ft.text, WALL_WIDTH + ft.x + 1, ft.y - state.cameraY + 1);
+    ctx.fillText(ft.text, ft.x - state.cameraX + 1, ft.y - state.cameraY + 1);
     ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, WALL_WIDTH + ft.x, ft.y - state.cameraY);
+    ctx.fillText(ft.text, ft.x - state.cameraX, ft.y - state.cameraY);
   }
   ctx.globalAlpha = 1;
 
@@ -317,7 +337,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.save();
     ctx.globalAlpha = pulse;
     ctx.fillStyle = 'rgba(16, 185, 129, 0.92)';
-    const px = WALL_WIDTH + state.player.x + PLAYER_WIDTH / 2;
+    const px = state.player.x + PLAYER_WIDTH / 2 - state.cameraX;
     const py = state.player.y - state.cameraY - 22;
     ctx.beginPath();
     ctx.roundRect(px - 86, py - 18, 172, 26, 6);
@@ -328,6 +348,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.fillText('PRESS [E] TO ESCAPE!', px, py - 1);
     ctx.restore();
   }
+
+  // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain)
+  drawDepthGaugeFixture(ctx, state);
 
   // 12. Gold Rush shimmer border & Suspicion edge danger pulse
   if (goldRushIntensity > 0) {
@@ -349,7 +372,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 }
 
 function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState): void {
-  const { cameraY, time } = state;
+  const { cameraX, cameraY, time } = state;
   const surfaceY = SURFACE_GROUND_ROW * TILE_SIZE - cameraY;
   if (surfaceY <= 0) return;
 
@@ -359,17 +382,20 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState)
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, surfaceY);
 
-  // Full moon
+  // Full moon (gentle parallax)
+  const moonX = CANVAS_WIDTH - 95 - (cameraX - 240) * 0.08;
   const moonY = 52 - cameraY * 0.4;
   ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
   ctx.beginPath();
-  ctx.arc(CANVAS_WIDTH - 95, moonY, 24, 0, Math.PI * 2);
+  ctx.arc(moonX, moonY, 24, 0, Math.PI * 2);
   ctx.fill();
 
-  // Tombstone silhouettes on the surface
+  // Tombstone silhouettes spread across the wide graveyard lawn
   ctx.fillStyle = '#0f172a';
-  const stones = [36, 98, 434, 496];
-  for (const sx of stones) {
+  const stones = [70, 165, 280, 390, 690, 805, 920, 1010];
+  for (const worldSx of stones) {
+    const sx = worldSx - cameraX;
+    if (sx < -36 || sx > CANVAS_WIDTH + 36) continue;
     ctx.beginPath();
     ctx.roundRect(sx, surfaceY - 38, 28, 38, [12, 12, 0, 0]);
     ctx.fill();
@@ -379,36 +405,43 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState)
   ctx.fillStyle = '#1d3522';
   ctx.fillRect(0, surfaceY - 4, CANVAS_WIDTH, 5);
 
+  const centerWorldX = PLAYFIELD_WIDTH / 2;
+  const leftMobX = centerWorldX - 140 - cameraX;
+  const rightMobX = centerWorldX + 136 - cameraX;
+  const graveScreenX = centerWorldX - cameraX;
+
   // Casual flashlight beam from left mobster onto Rick's grave spot before alert
   if (!state.mobAlerted) {
-    const beamGrad = ctx.createLinearGradient(154, surfaceY - 34, CANVAS_WIDTH / 2, surfaceY + 8);
+    const beamStartX = leftMobX + 18;
+    const beamGrad = ctx.createLinearGradient(beamStartX, surfaceY - 34, graveScreenX, surfaceY + 8);
     beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
     beamGrad.addColorStop(1, 'rgba(250, 204, 21, 0.04)');
     ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.moveTo(154, surfaceY - 34);
-    ctx.lineTo(CANVAS_WIDTH / 2 + 44, surfaceY + 2);
-    ctx.lineTo(CANVAS_WIDTH / 2 - 36, surfaceY + 4);
+    ctx.moveTo(beamStartX, surfaceY - 34);
+    ctx.lineTo(graveScreenX + 44, surfaceY + 2);
+    ctx.lineTo(graveScreenX - 36, surfaceY + 4);
     ctx.closePath();
     ctx.fill();
   }
 
   // Two Mobsters standing on the graveyard surface watching Rick
-  drawSurfaceMobster(ctx, 136, surfaceY, 1, 'flashlight', time, state.mobAlerted);
-  drawSurfaceMobster(ctx, 412, surfaceY, -1, 'tommy', time, state.mobAlerted);
+  drawSurfaceMobster(ctx, leftMobX, surfaceY, 1, 'flashlight', time, state.mobAlerted);
+  drawSurfaceMobster(ctx, rightMobX, surfaceY, -1, 'tommy', time, state.mobAlerted);
 
   // Subtle noir bark while watching on surface before alert
   if (state.phase === 'playing' && !state.mobAlerted) {
     const bark =
       state.depthMeters < 3 ? '"Keep diggin\', old-timer..."' : '"Hey... he\'s goin\' too deep!"';
+    const bx = Math.max(DEPTH_BAR_WIDTH + 90, Math.min(CANVAS_WIDTH - 92, leftMobX + 7));
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
-    ctx.roundRect(58, surfaceY - 82, 170, 22, 6);
+    ctx.roundRect(bx - 85, surfaceY - 82, 170, 22, 6);
     ctx.fill();
     ctx.fillStyle = state.depthMeters < 3 ? '#fbbf24' : '#f87171';
     ctx.font = 'bold 10.5px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(bark, 143, surfaceY - 67);
+    ctx.fillText(bark, bx, surfaceY - 67);
   }
 
   // Light noir rain streaks
@@ -482,30 +515,119 @@ function drawSurfaceMobster(
   ctx.restore();
 }
 
-function drawSideWalls(ctx: CanvasRenderingContext2D, cameraY: number, wallColor: string): void {
-  const wallTopY = Math.max(0, SURFACE_GROUND_ROW * TILE_SIZE - cameraY);
-  if (wallTopY < CANVAS_HEIGHT) {
+function drawWorldBoundaryWalls(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  wallColor: string
+): void {
+  const wallTopY = Math.max(0, SURFACE_GROUND_ROW * TILE_SIZE - state.cameraY);
+  if (wallTopY >= CANVAS_HEIGHT) return;
+
+  const leftEdgeScreenX = -state.cameraX;
+  if (leftEdgeScreenX > 0) {
     ctx.fillStyle = wallColor;
-    ctx.fillRect(0, wallTopY, WALL_WIDTH, CANVAS_HEIGHT - wallTopY);
-    ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, wallTopY, WALL_WIDTH, CANVAS_HEIGHT - wallTopY);
+    ctx.fillRect(0, wallTopY, leftEdgeScreenX, CANVAS_HEIGHT - wallTopY);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(leftEdgeScreenX - 3, wallTopY, 3, CANVAS_HEIGHT - wallTopY);
   }
 
-  const zeroOffset = SURFACE_GROUND_ROW - 1;
-  const firstMeter = Math.max(10, Math.floor((cameraY / TILE_SIZE - zeroOffset) / 10) * 10);
-  const lastMeter = Math.ceil(((cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 10) * 10;
+  const rightEdgeScreenX = PLAYFIELD_WIDTH - state.cameraX;
+  if (rightEdgeScreenX < CANVAS_WIDTH) {
+    ctx.fillStyle = wallColor;
+    ctx.fillRect(rightEdgeScreenX, wallTopY, CANVAS_WIDTH - rightEdgeScreenX, CANVAS_HEIGHT - wallTopY);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(rightEdgeScreenX, wallTopY, 3, CANVAS_HEIGHT - wallTopY);
+  }
+}
 
-  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
+function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const w = DEPTH_BAR_WIDTH;
+  const zeroOffset = SURFACE_GROUND_ROW - 1;
+
+  ctx.save();
+
+  // Frosted dark obsidian UI instrument rail docked on the left edge
+  const railGrad = ctx.createLinearGradient(0, 0, w, 0);
+  railGrad.addColorStop(0, 'rgba(7, 10, 17, 0.94)');
+  railGrad.addColorStop(1, 'rgba(13, 18, 29, 0.84)');
+  ctx.fillStyle = railGrad;
+  ctx.fillRect(0, 0, w, CANVAS_HEIGHT);
+
+  // Subtle right hairline border + inner ruler spine
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.52)';
+  ctx.fillRect(w - 1, 0, 1, CANVAS_HEIGHT);
+  ctx.fillStyle = 'rgba(51, 65, 85, 0.35)';
+  ctx.fillRect(w - 6, 0, 1, CANVAS_HEIGHT);
+
+  // Top gauge header cap ("DEPTH")
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
+  ctx.fillRect(0, 0, w - 1, 24);
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
+  ctx.fillRect(0, 24, w - 1, 1);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '800 8px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('DEPTH', (w - 1) / 2, 15);
+
+  // Clip scrolling ruler ticks strictly below the header
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 25, w, CANVAS_HEIGHT - 25);
+  ctx.clip();
+
+  const firstTick = Math.max(0, Math.floor((state.cameraY / TILE_SIZE - zeroOffset) / 5) * 5);
+  const lastTick = Math.ceil(((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 5) * 5;
+
+  ctx.font = 'bold 9.5px ui-monospace, SFMono-Regular, monospace';
   ctx.textAlign = 'right';
 
-  for (let m = firstMeter; m <= lastMeter; m += 10) {
-    const y = (m + zeroOffset) * TILE_SIZE - cameraY;
-    if (y < wallTopY) continue;
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(WALL_WIDTH - 10, y, 10, 2);
-    ctx.fillRect(CANVAS_WIDTH - WALL_WIDTH, y, 10, 2);
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`${m}m`, WALL_WIDTH - 13, y + 4);
+  for (let m = firstTick; m <= lastTick; m += 5) {
+    const y = (m + zeroOffset) * TILE_SIZE - state.cameraY;
+    if (y < 24 || y > CANVAS_HEIGHT + 10) continue;
+
+    const isCheckpoint = m > 0 && m % CHECKPOINT_INTERVAL_ROWS === 0;
+    const isStratum = m === 60 || m === 150 || m === 260;
+    const isMajor = m % 10 === 0;
+
+    if (isCheckpoint) {
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(w - 11, y - 1, 10, 2.5);
+      ctx.fillText(`${m}m`, w - 13, y + 3.5);
+    } else if (isMajor) {
+      ctx.fillStyle = isStratum ? '#fbbf24' : '#475569';
+      ctx.fillRect(w - 9, y - 0.5, 8, 1.5);
+      ctx.fillStyle = isStratum ? '#fbbf24' : '#94a3b8';
+      ctx.fillText(`${m}m`, w - 11, y + 3.5);
+    } else {
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.5)';
+      ctx.fillRect(w - 6, y, 5, 1);
+    }
   }
+
+  // Cave-in threat marker on the depth gauge once mob is alerted
+  if (state.mobAlerted) {
+    const cy = Math.max(29, Math.min(CANVAS_HEIGHT - 8, state.collapseY - state.cameraY));
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+    ctx.fillRect(0, 25, w - 1, Math.max(0, cy - 25));
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(0, cy - 1.5, w - 1, 2.5);
+  }
+
+  // Live amber pointer needle tracking Rick's exact depth on screen
+  const playerScreenY = Math.max(
+    30,
+    Math.min(CANVAS_HEIGHT - 12, state.player.y + PLAYER_HEIGHT / 2 - state.cameraY)
+  );
+  ctx.fillStyle = state.goldRushTimer > 0 ? '#fde047' : '#f59e0b';
+  ctx.beginPath();
+  ctx.moveTo(w - 1, playerScreenY);
+  ctx.lineTo(w - 9, playerScreenY - 5);
+  ctx.lineTo(w - 9, playerScreenY + 5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
 }
 
 function stratumEarthKind(r: number, rows: Tile[][], c: number): 'dirt' | 'clay' | 'rock' {
@@ -555,7 +677,7 @@ function drawEmbeddedStratumBg(
     ctx.fillStyle = '#702b14';
     ctx.fillRect(x, y + 31, s, 6);
     ctx.restore();
-    drawExposedEarthRim(ctx, x, y, s, n, '#471a0b');
+    drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#471a0b');
     drawMaterialBlendSeam(ctx, rows, r, c, { type: 'clay', hp: 2, maxHp: 2, variant }, x, y, s);
     return 'clay';
   }
@@ -583,7 +705,7 @@ function drawEmbeddedStratumBg(
     ctx.lineTo(x + 39, y + 22);
     ctx.stroke();
     ctx.restore();
-    drawExposedEarthRim(ctx, x, y, s, n, '#1e2430');
+    drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#1e2430');
     drawMaterialBlendSeam(ctx, rows, r, c, { type: 'rock', hp: 3, maxHp: 3, variant }, x, y, s);
     return 'rock';
   }
@@ -595,17 +717,9 @@ function drawEmbeddedStratumBg(
   ctx.fill();
 
   if (!n.top) {
-    ctx.fillStyle = '#7c5134';
-    ctx.beginPath();
-    ctx.roundRect(x + (tl ? 2 : 0), y + 1, s - (tl ? 2 : 0) - (tr ? 2 : 0), 7, [
-      tl ? 10 : 0,
-      tr ? 10 : 0,
-      3,
-      3,
-    ]);
-    ctx.fill();
+    drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
   }
-  drawExposedEarthRim(ctx, x, y, s, n, '#26160c');
+  drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#26160c');
 
   ctx.fillStyle = '#3a2213';
   for (let i = 0; i < 4; i++) {
@@ -619,74 +733,197 @@ function drawEmbeddedStratumBg(
   return 'dirt';
 }
 
-function earthColorForType(type: Tile['type'] | undefined, row: number): string {
-  if (type === 'clay') return '#8f3c20';
-  if (type === 'rock') return '#434d5c';
-  if (type === 'dirt') return '#4e311d';
+function isSolidEarthCell(rows: Tile[][], r: number, c: number): boolean {
+  if (r < 0) return false;
+  if (c < 0 || c >= GRID_COLS) return true;
+  const tile = rows[r]?.[c];
+  if (!tile) return false;
+  if (isBuriedCollectible(rows, r, c, tile)) return true;
+  if (!isMergeableEarth(tile.type)) return false;
+  return (tile.subMask ?? SUB_FULL_MASK) !== 0;
+}
+
+function drawDirtTopCrust(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
+  x: number,
+  y: number,
+  s: number,
+  tl: number,
+  tr: number
+): void {
+  const leftConcave = isSolidEarthCell(rows, r - 1, c - 1);
+  const rightConcave = isSolidEarthCell(rows, r - 1, c + 1);
+  const leftInset = leftConcave ? 10 : tl ? 2 : 0;
+  const rightInset = rightConcave ? 10 : tr ? 2 : 0;
+  const width = s - leftInset - rightInset;
+  if (width <= 4) return;
+
+  ctx.fillStyle = 'rgba(124, 81, 52, 0.52)';
+  ctx.beginPath();
+  ctx.roundRect(x + leftInset, y + 1.5, width, 5.5, [
+    tl ? 10 : leftConcave ? 4 : 0,
+    tr ? 10 : rightConcave ? 4 : 0,
+    3,
+    3,
+  ]);
+  ctx.fill();
+}
+
+function earthColorForTile(tile: Tile | undefined, row: number): string {
+  const type = tile?.type;
+  const even = (tile?.variant ?? 1) % 2 === 0;
+  if (type === 'clay') return even ? '#9c4426' : '#8f3c20';
+  if (type === 'rock') return even ? '#4b5565' : '#434d5c';
+  if (type === 'dirt') return even ? '#573722' : '#4e311d';
   if (row >= 150) return '#434d5c';
   if (row >= 60) return '#8f3c20';
   return '#4e311d';
 }
 
+function rimColorForTile(tile: Tile | undefined, row: number): string {
+  const type = tile?.type;
+  if (type === 'clay') return '#471a0b';
+  if (type === 'rock') return '#1e2430';
+  if (type === 'dirt') return '#26160c';
+  if (row >= 150) return '#1e2430';
+  if (row >= 60) return '#471a0b';
+  return '#26160c';
+}
+
 function drawTunnelCornerFillets(
   ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
   x: number,
   y: number,
   s: number,
-  n: NeighborMask,
-  row: number
+  n: NeighborMask
 ): void {
   const rad = 11;
-  const drawWedge = (cx: number, cy: number, ax: number, ay: number, bx: number, by: number, color: string) => {
-    ctx.fillStyle = color;
+  const drawWedge = (
+    cx: number,
+    cy: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    fillColor: string,
+    rimColor: string
+  ) => {
+    // 0.6px outward bleed avoids subpixel dark seams against adjacent earth tiles
+    const ox = cx === x ? -0.6 : 0.6;
+    const oy = cy === y ? -0.6 : 0.6;
+    ctx.fillStyle = fillColor;
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
+    ctx.moveTo(cx + ox, cy + oy);
+    ctx.lineTo(ax, ay + oy);
     ctx.lineTo(ax, ay);
     ctx.quadraticCurveTo(cx, cy, bx, by);
+    ctx.lineTo(bx + ox, by);
     ctx.closePath();
     ctx.fill();
+
+    // Smooth curved rim that joins seamlessly with drawExposedEarthRim
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo(cx, cy, bx, by);
+    ctx.stroke();
   };
 
+  const topTile = rows[r - 1]?.[c];
+  const botTile = rows[r + 1]?.[c];
+  const leftTile = c > 0 ? rows[r]?.[c - 1] : undefined;
+  const rightTile = c < GRID_COLS - 1 ? rows[r]?.[c + 1] : undefined;
+
   if (n.top && n.left && isMergeableEarth(n.topType ?? 'empty')) {
-    drawWedge(x, y, x + rad, y, x, y + rad, earthColorForType(n.topType, row));
+    const src = topTile ?? leftTile;
+    drawWedge(x, y, x + rad, y, x, y + rad, earthColorForTile(src, r), rimColorForTile(src, r));
   }
   if (n.top && n.right && isMergeableEarth(n.topType ?? 'empty')) {
-    drawWedge(x + s, y, x + s - rad, y, x + s, y + rad, earthColorForType(n.topType, row));
+    const src = topTile ?? rightTile;
+    drawWedge(
+      x + s,
+      y,
+      x + s - rad,
+      y,
+      x + s,
+      y + rad,
+      earthColorForTile(src, r),
+      rimColorForTile(src, r)
+    );
   }
   if (n.bottom && n.left && isMergeableEarth(n.bottomType ?? 'empty')) {
-    drawWedge(x, y + s, x + rad, y + s, x, y + s - rad, earthColorForType(n.bottomType, row));
+    const src = botTile ?? leftTile;
+    drawWedge(
+      x,
+      y + s,
+      x + rad,
+      y + s,
+      x,
+      y + s - rad,
+      earthColorForTile(src, r),
+      rimColorForTile(src, r)
+    );
   }
   if (n.bottom && n.right && isMergeableEarth(n.bottomType ?? 'empty')) {
-    drawWedge(x + s, y + s, x + s - rad, y + s, x + s, y + s - rad, earthColorForType(n.bottomType, row));
+    const src = botTile ?? rightTile;
+    drawWedge(
+      x + s,
+      y + s,
+      x + s - rad,
+      y + s,
+      x + s,
+      y + s - rad,
+      earthColorForTile(src, r),
+      rimColorForTile(src, r)
+    );
   }
 }
 
 function drawExposedEarthRim(
   ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
   x: number,
   y: number,
   s: number,
   n: NeighborMask,
   rimColor: string
 ): void {
+  const fillet = 11;
   ctx.strokeStyle = rimColor;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
   if (!n.top) {
-    ctx.moveTo(x + (!n.left ? 12 : 0), y + 1);
-    ctx.lineTo(x + s - (!n.right ? 12 : 0), y + 1);
+    const startInset = !n.left ? 12 : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
+    const endInset = !n.right ? 12 : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
+    ctx.moveTo(x + startInset, y + 1);
+    ctx.lineTo(x + s - endInset, y + 1);
   }
   if (!n.bottom) {
-    ctx.moveTo(x + (!n.left ? 12 : 0), y + s - 1);
-    ctx.lineTo(x + s - (!n.right ? 12 : 0), y + s - 1);
+    const startInset = !n.left ? 12 : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
+    const endInset = !n.right ? 12 : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
+    ctx.moveTo(x + startInset, y + s - 1);
+    ctx.lineTo(x + s - endInset, y + s - 1);
   }
   if (!n.left) {
-    ctx.moveTo(x + 1, y + (!n.top ? 12 : 0));
-    ctx.lineTo(x + 1, y + s - (!n.bottom ? 12 : 0));
+    const startInset = !n.top ? 12 : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
+    const endInset = !n.bottom ? 12 : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
+    ctx.moveTo(x + 1, y + startInset);
+    ctx.lineTo(x + 1, y + s - endInset);
   }
   if (!n.right) {
-    ctx.moveTo(x + s - 1, y + (!n.top ? 12 : 0));
-    ctx.lineTo(x + s - 1, y + s - (!n.bottom ? 12 : 0));
+    const startInset = !n.top ? 12 : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
+    const endInset = !n.bottom ? 12 : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
+    ctx.moveTo(x + s - 1, y + startInset);
+    ctx.lineTo(x + s - 1, y + s - endInset);
   }
   ctx.stroke();
 }
@@ -694,11 +931,12 @@ function drawExposedEarthRim(
 function drawAimTarget(
   ctx: CanvasRenderingContext2D,
   target: AimTarget,
+  cameraX: number,
   cameraY: number,
   buffActive: boolean,
   time: number
 ): void {
-  const bx = WALL_WIDTH + target.brushX;
+  const bx = target.brushX - cameraX;
   const by = target.brushY - cameraY;
 
   if (!target.inRange) {
@@ -751,6 +989,53 @@ function drawAimTarget(
   ctx.restore();
 }
 
+function drawEarthSurfacePattern(
+  ctx: CanvasRenderingContext2D,
+  type: 'dirt' | 'clay' | 'rock',
+  variant: number,
+  x: number,
+  y: number,
+  s: number
+): void {
+  if (type === 'dirt') {
+    ctx.fillStyle = '#3a2213';
+    for (let i = 0; i < 4; i++) {
+      const cx = x + 12 + ((i * 15 + variant * 13) % (s - 24));
+      const cy = y + 14 + ((i * 17 + variant * 9) % (s - 24));
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (type === 'clay') {
+    ctx.fillStyle = '#b85b38';
+    ctx.fillRect(x, y + 12, s, 5);
+    ctx.fillStyle = '#702b14';
+    ctx.fillRect(x, y + 31, s, 6);
+    return;
+  }
+
+  // Chiseled slate facet & cracks for rock
+  ctx.fillStyle = '#6b788c';
+  ctx.beginPath();
+  ctx.moveTo(x + 6, y + 4);
+  ctx.lineTo(x + s - 8, y + 5);
+  ctx.lineTo(x + s * 0.62, y + s * 0.36);
+  ctx.lineTo(x + s * 0.25, y + s * 0.32);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#272e3a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 12, y + 26);
+  ctx.lineTo(x + 27, y + 31);
+  ctx.lineTo(x + 39, y + 22);
+  ctx.stroke();
+}
+
 function drawSubCellEarth(
   ctx: CanvasRenderingContext2D,
   rows: Tile[][],
@@ -764,12 +1049,14 @@ function drawSubCellEarth(
   if (mask < SUB_FULL_MASK) {
     drawCavernBackdrop(ctx, x, y, TILE_SIZE);
   }
+  const earthType: 'dirt' | 'clay' | 'rock' =
+    tile.type === 'clay' ? 'clay' : tile.type === 'rock' ? 'rock' : 'dirt';
   const baseColor =
-    tile.type === 'clay'
+    earthType === 'clay'
       ? tile.variant % 2 === 0
         ? '#9c4426'
         : '#8f3c20'
-      : tile.type === 'rock'
+      : earthType === 'rock'
       ? tile.variant % 2 === 0
         ? '#4b5565'
         : '#434d5c'
@@ -778,7 +1065,21 @@ function drawSubCellEarth(
       : '#4e311d';
 
   const rimColor =
-    tile.type === 'clay' ? '#471a0b' : tile.type === 'rock' ? '#1e2430' : '#26160c';
+    earthType === 'clay' ? '#471a0b' : earthType === 'rock' ? '#1e2430' : '#26160c';
+
+  const sz = SUB_SIZE + 0.6;
+  const subCells: Array<{
+    sx: number;
+    sy: number;
+    topS: boolean;
+    botS: boolean;
+    leftS: boolean;
+    rightS: boolean;
+    stl: number;
+    str: number;
+    sbr: number;
+    sbl: number;
+  }> = [];
 
   for (let sr = 0; sr < SUB_RES; sr++) {
     for (let sc = 0; sc < SUB_RES; sc++) {
@@ -796,53 +1097,70 @@ function drawSubCellEarth(
       const sbr = !botS && !rightS ? 6 : 0;
       const sbl = !botS && !leftS ? 6 : 0;
 
-      const sx = x + sc * SUB_SIZE;
-      const sy = y + sr * SUB_SIZE;
-      const sz = SUB_SIZE + 0.6;
+      subCells.push({
+        sx: x + sc * SUB_SIZE,
+        sy: y + sr * SUB_SIZE,
+        topS,
+        botS,
+        leftS,
+        rightS,
+        stl,
+        str,
+        sbr,
+        sbl,
+      });
+    }
+  }
 
-      ctx.fillStyle = baseColor;
-      ctx.beginPath();
-      ctx.roundRect(sx, sy, sz, sz, [stl, str, sbr, sbl]);
-      ctx.fill();
+  if (subCells.length > 0) {
+    // Build a single union mask of intact sub-cells and clip the tile's real pattern to it
+    // so pebbles, clay strata, and rock facets stay anchored and get carved cleanly instead of vanishing
+    ctx.save();
+    ctx.beginPath();
+    for (const cell of subCells) {
+      ctx.roundRect(cell.sx, cell.sy, sz, sz, [cell.stl, cell.str, cell.sbr, cell.sbl]);
+    }
+    ctx.fillStyle = baseColor;
+    ctx.fill();
+    ctx.clip();
 
-      // Subtle clay band or rock facet inside intact sub-cells
-      if (tile.type === 'clay' && sr % 2 === 1) {
-        ctx.fillStyle = '#b85b38';
-        ctx.fillRect(sx, sy + 3, sz, 4);
-      } else if (tile.type === 'rock' && sr === 0) {
-        ctx.fillStyle = '#6b788c';
-        ctx.fillRect(sx, sy + 2, sz, 4);
-      } else if (tile.type === 'dirt' && !topS) {
-        ctx.fillStyle = '#7c5134';
-        ctx.beginPath();
-        ctx.roundRect(sx, sy, sz, 4.5, [stl, str, 2, 2]);
-        ctx.fill();
-      }
-
-      // Organic carved tunnel rim along exposed sub-cell edges
-      if (!topS || !botS || !leftS || !rightS) {
-        ctx.strokeStyle = rimColor;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        if (!topS) {
-          ctx.moveTo(sx + (stl ? 4 : 0), sy + 0.5);
-          ctx.lineTo(sx + SUB_SIZE - (str ? 4 : 0), sy + 0.5);
+    if (earthType === 'dirt') {
+      ctx.fillStyle = 'rgba(124, 81, 52, 0.52)';
+      for (const cell of subCells) {
+        if (!cell.topS) {
+          ctx.beginPath();
+          ctx.roundRect(cell.sx, cell.sy + 1.5, sz, 5, [cell.stl, cell.str, 2, 2]);
+          ctx.fill();
         }
-        if (!botS) {
-          ctx.moveTo(sx + (sbl ? 4 : 0), sy + SUB_SIZE - 0.5);
-          ctx.lineTo(sx + SUB_SIZE - (sbr ? 4 : 0), sy + SUB_SIZE - 0.5);
-        }
-        if (!leftS) {
-          ctx.moveTo(sx + 0.5, sy + (stl ? 4 : 0));
-          ctx.lineTo(sx + 0.5, sy + SUB_SIZE - (sbl ? 4 : 0));
-        }
-        if (!rightS) {
-          ctx.moveTo(sx + SUB_SIZE - 0.5, sy + (str ? 4 : 0));
-          ctx.lineTo(sx + SUB_SIZE - 0.5, sy + SUB_SIZE - (sbr ? 4 : 0));
-        }
-        ctx.stroke();
       }
     }
+
+    drawEarthSurfacePattern(ctx, earthType, tile.variant, x, y, TILE_SIZE);
+    ctx.restore();
+
+    // Organic carved tunnel rim along exposed sub-cell edges
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (const cell of subCells) {
+      if (!cell.topS) {
+        ctx.moveTo(cell.sx + (cell.stl ? 4 : 0), cell.sy + 0.5);
+        ctx.lineTo(cell.sx + SUB_SIZE - (cell.str ? 4 : 0), cell.sy + 0.5);
+      }
+      if (!cell.botS) {
+        ctx.moveTo(cell.sx + (cell.sbl ? 4 : 0), cell.sy + SUB_SIZE - 0.5);
+        ctx.lineTo(cell.sx + SUB_SIZE - (cell.sbr ? 4 : 0), cell.sy + SUB_SIZE - 0.5);
+      }
+      if (!cell.leftS) {
+        ctx.moveTo(cell.sx + 0.5, cell.sy + (cell.stl ? 4 : 0));
+        ctx.lineTo(cell.sx + 0.5, cell.sy + SUB_SIZE - (cell.sbl ? 4 : 0));
+      }
+      if (!cell.rightS) {
+        ctx.moveTo(cell.sx + SUB_SIZE - 0.5, cell.sy + (cell.str ? 4 : 0));
+        ctx.lineTo(cell.sx + SUB_SIZE - 0.5, cell.sy + SUB_SIZE - (cell.sbr ? 4 : 0));
+      }
+    }
+    ctx.stroke();
   }
 
   drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, TILE_SIZE);
@@ -1033,7 +1351,7 @@ function drawTile(
       ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
       ctx.fillRect(x, y, s, s);
       // Concave organic earth fillets at tunnel corners
-      drawTunnelCornerFillets(ctx, x, y, s, n, r);
+      drawTunnelCornerFillets(ctx, rows, r, c, x, y, s, n);
       return;
     }
 
@@ -1046,26 +1364,10 @@ function drawTile(
 
       // Organic cross-section top lip where exposed to air above
       if (!n.top) {
-        ctx.fillStyle = '#7c5134';
-        ctx.beginPath();
-        ctx.roundRect(x + (tl ? 2 : 0), y + 1, s - (tl ? 2 : 0) - (tr ? 2 : 0), 7, [
-          tl ? 10 : 0,
-          tr ? 10 : 0,
-          3,
-          3,
-        ]);
-        ctx.fill();
+        drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
       }
-      drawExposedEarthRim(ctx, x, y, s, n, '#26160c');
-
-      ctx.fillStyle = '#3a2213';
-      for (let i = 0; i < 4; i++) {
-        const cx = x + 12 + ((i * 15 + tile.variant * 13) % (s - 24));
-        const cy = y + 14 + ((i * 17 + tile.variant * 9) % (s - 24));
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#26160c');
+      drawEarthSurfacePattern(ctx, 'dirt', tile.variant, x, y, s);
       drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
@@ -1079,13 +1381,10 @@ function drawTile(
 
       ctx.fillStyle = tile.variant % 2 === 0 ? '#9c4426' : '#8f3c20';
       ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = '#b85b38';
-      ctx.fillRect(x, y + 12, s, 5);
-      ctx.fillStyle = '#702b14';
-      ctx.fillRect(x, y + 31, s, 6);
+      drawEarthSurfacePattern(ctx, 'clay', tile.variant, x, y, s);
       ctx.restore();
 
-      drawExposedEarthRim(ctx, x, y, s, n, '#471a0b');
+      drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#471a0b');
       drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
@@ -1099,79 +1398,129 @@ function drawTile(
 
       ctx.fillStyle = tile.variant % 2 === 0 ? '#4b5565' : '#434d5c';
       ctx.fillRect(x, y, s, s);
-
-      // Chiseled slate facet & cracks
-      ctx.fillStyle = '#6b788c';
-      ctx.beginPath();
-      ctx.moveTo(x + 6, y + 4);
-      ctx.lineTo(x + s - 8, y + 5);
-      ctx.lineTo(x + s * 0.62, y + s * 0.36);
-      ctx.lineTo(x + s * 0.25, y + s * 0.32);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#272e3a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x + 12, y + 26);
-      ctx.lineTo(x + 27, y + 31);
-      ctx.lineTo(x + 39, y + 22);
-      ctx.stroke();
+      drawEarthSurfacePattern(ctx, 'rock', tile.variant, x, y, s);
       ctx.restore();
 
-      drawExposedEarthRim(ctx, x, y, s, n, '#1e2430');
+      drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#1e2430');
       drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
 
     case 'boulder': {
-      // Heavy round granite stone lodged directly inside the surrounding dirt/stone
-      const bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      // Heavy round unbreakable bedrock boulder lodged in the stratum,
+      // textured with high-contrast jagged grey & black bedrock striping
+      drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       const cx = x + s / 2;
       const cy = y + s / 2;
-      const radius = s * 0.4;
+      const radius = s * 0.41;
 
-      // Dark earthen socket shadow around the boulder
-      ctx.fillStyle = 'rgba(10, 8, 8, 0.55)';
+      // Dark earthen socket shadow around the circular boulder
+      ctx.fillStyle = 'rgba(8, 7, 7, 0.6)';
       ctx.beginPath();
       ctx.arc(cx, cy + 1.5, radius + 2.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Main circular granite body
-      const bGrad = ctx.createRadialGradient(cx - 7, cy - 8, 4, cx, cy, radius);
-      bGrad.addColorStop(0, '#94a3b8');
-      bGrad.addColorStop(0.55, '#64748b');
-      bGrad.addColorStop(1, '#334155');
-      ctx.fillStyle = bGrad;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Deep dark charcoal base
+      ctx.fillStyle = '#14171f';
+      ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+      // Rotate striping slightly per variant so neighboring boulders feel organic
+      ctx.save();
+      ctx.translate(cx, cy);
+      const tilt = ((tile.variant % 3) - 1) * 0.16;
+      ctx.rotate(tilt);
+
+      // Jagged, high-contrast grey & black bedrock stripes sweeping across the boulder
+      const bands: Array<{ y: number; h: number; color: string; jag: number }> = [
+        { y: -22, h: 6, color: '#586478', jag: 2.2 },
+        { y: -16, h: 5.5, color: '#07080c', jag: 2.6 },
+        { y: -10.5, h: 5, color: '#94a3b8', jag: 2.0 },
+        { y: -5.5, h: 6, color: '#1b202b', jag: 2.8 },
+        { y: 0.5, h: 5.5, color: '#64748b', jag: 2.4 },
+        { y: 6, h: 6.5, color: '#06070a', jag: 2.6 },
+        { y: 12.5, h: 5, color: '#7c8ba1', jag: 2.0 },
+        { y: 17.5, h: 6, color: '#141821', jag: 2.2 },
+      ];
+
+      const seed = (tile.variant * 31 + r * 17 + c * 13) >>> 0;
+      for (let b = 0; b < bands.length; b++) {
+        const band = bands[b];
+        ctx.fillStyle = band.color;
+        ctx.beginPath();
+        ctx.moveTo(-radius - 4, band.y);
+        for (let sx = -radius - 4; sx <= radius + 4; sx += 7) {
+          const j = (((seed + b * 19 + Math.round(sx) * 7) % 5) - 2) * (band.jag * 0.45);
+          ctx.lineTo(sx, band.y + j);
+        }
+        for (let sx = radius + 4; sx >= -radius - 4; sx -= 7) {
+          const j = (((seed + b * 29 + Math.round(sx) * 11) % 5) - 2) * (band.jag * 0.45);
+          ctx.lineTo(sx, band.y + band.h + j);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Dark cross-fissures breaking up the stripes for a tough bedrock look
+      ctx.strokeStyle = '#050609';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-12, -8);
+      ctx.lineTo(-3, -2);
+      ctx.lineTo(6, -5);
+      ctx.lineTo(13, 2);
+      ctx.moveTo(-10, 8);
+      ctx.lineTo(1, 5);
+      ctx.lineTo(11, 10);
+      ctx.stroke();
+
+      // Subtle bright ash highlights along upper stripe crests
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-13, -10);
+      ctx.lineTo(-2, -9.5);
+      ctx.moveTo(-8, 1);
+      ctx.lineTo(5, 0.5);
+      ctx.stroke();
+      ctx.restore();
+
+      // Spherical shading overlay so the striped texture wraps around the 3D round stone
+      const shadeGrad = ctx.createRadialGradient(
+        cx - radius * 0.35,
+        cy - radius * 0.35,
+        radius * 0.15,
+        cx,
+        cy,
+        radius * 1.05
+      );
+      shadeGrad.addColorStop(0, 'rgba(241, 245, 249, 0.18)');
+      shadeGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0)');
+      shadeGrad.addColorStop(1, 'rgba(2, 4, 8, 0.62)');
+      ctx.fillStyle = shadeGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.2;
+      // Specular rim arc along the upper-left curve
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.34)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 3, Math.PI * 1.08, Math.PI * 1.62);
       ctx.stroke();
 
-      // Specular rim & granite fracture seam
-      ctx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius - 4, Math.PI * 1.1, Math.PI * 1.65);
-      ctx.stroke();
+      ctx.restore();
 
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1.6;
+      // Crisp pitch-black outer border
+      ctx.strokeStyle = '#050609';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(cx - 8, cy + 2);
-      ctx.lineTo(cx + 1, cy + 5);
-      ctx.lineTo(cx + 7, cy - 2);
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.stroke();
-
-      // Dirt/stone crumbs overlapping the bottom rim so it feels seated in the earth
-      ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
-      ctx.beginPath();
-      ctx.ellipse(cx - 10, cy + radius - 2, 7, 3.5, 0.2, 0, Math.PI * 2);
-      ctx.ellipse(cx + 9, cy + radius - 1, 6, 3.2, -0.25, 0, Math.PI * 2);
-      ctx.fill();
       break;
     }
 
@@ -1678,46 +2027,8 @@ function drawTile(
         ctx.fill();
       }
 
-      // Top safety plunger & brass cap
-      ctx.fillStyle = isGolden ? '#fef08a' : '#38bdf8';
-      ctx.fillRect(cx - 4, cy - 15, 8, 3);
-      ctx.fillStyle = isGolden ? '#ca8a04' : '#b45309';
-      ctx.beginPath();
-      ctx.roundRect(cx - 8, cy - 12, 16, 5, 2.5);
-      ctx.fill();
-
-      // Downward-pointing conical shaped-charge body
-      ctx.fillStyle = isGolden ? '#facc15' : '#0284c7';
-      ctx.beginPath();
-      ctx.moveTo(cx - 10, cy - 7);
-      ctx.lineTo(cx + 10, cy - 7);
-      ctx.lineTo(cx + 7, cy + 8);
-      ctx.lineTo(cx, cy + 13);
-      ctx.lineTo(cx - 7, cy + 8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = isGolden ? '#a16207' : '#0c4a6e';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Brass/gold collar band
-      ctx.fillStyle = isGolden ? '#fef9c3' : '#f59e0b';
-      ctx.fillRect(cx - 9, cy - 6, 18, 2.5);
-
-      // Glowing downward chevron (▼) signaling downward-only blast
-      ctx.fillStyle = isGolden ? '#ffffff' : '#e0f2fe';
-      ctx.beginPath();
-      ctx.moveTo(cx - 5, cy - 1);
-      ctx.lineTo(cx + 5, cy - 1);
-      ctx.lineTo(cx, cy + 6);
-      ctx.closePath();
-      ctx.fill();
-
-      // Glowing directional blast lens at bottom tip
-      ctx.fillStyle = '#67e8f9';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 11.5, 4.5, 2.2, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Faceted omnidirectional brass & cyan breaching charge (gilded gold in Gold Rush)
+      drawBoreChargeSprite(ctx, cx, cy, isGolden, time, y);
 
       if (isGolden && Math.sin(time * 8 + x * 0.9 + y) > 0.2) {
         drawGoldSparkle(ctx, cx + 9, cy - 10, 4.5, 0.95 * glowScale);
@@ -1753,13 +2064,14 @@ function drawTile(
 function drawPlayer(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
+  cameraX: number,
   cameraY: number,
   buffActive: boolean,
   goldRushIntensity: number,
   time: number,
   death: DeathSequence | null
 ): void {
-  const px = WALL_WIDTH + player.x;
+  const px = player.x - cameraX;
   const py = player.y - cameraY;
   const cx = px + PLAYER_WIDTH / 2;
   const cy = py + PLAYER_HEIGHT / 2;
@@ -2054,7 +2366,7 @@ function drawPlayer(
   if (death && death.cause === 'dynamite') {
     ctx.save();
     ctx.translate(
-      WALL_WIDTH + death.originX + PLAYER_WIDTH / 2 + death.hatVx * death.timer,
+      death.originX + PLAYER_WIDTH / 2 + death.hatVx * death.timer - cameraX,
       death.originY - cameraY + death.hatOffsetY
     );
     ctx.rotate(death.hatRot);
@@ -2070,14 +2382,15 @@ function drawDeathOverlayEffects(
   ctx: CanvasRenderingContext2D,
   death: DeathSequence,
   player: PlayerState,
+  cameraX: number,
   cameraY: number
 ): void {
   const t = death.timer;
-  const px = WALL_WIDTH + player.x + PLAYER_WIDTH / 2;
+  const px = player.x + PLAYER_WIDTH / 2 - cameraX;
   const py = player.y - cameraY + PLAYER_HEIGHT / 2;
 
   if (death.cause === 'dynamite') {
-    const ex = WALL_WIDTH + (death.impactX ?? death.originX + PLAYER_WIDTH / 2);
+    const ex = (death.impactX ?? death.originX + PLAYER_WIDTH / 2) - cameraX;
     const ey = (death.impactY ?? death.originY + PLAYER_HEIGHT / 2) - cameraY;
     if (t < 0.45) {
       const p = t / 0.45;
@@ -2138,6 +2451,58 @@ function drawDeathOverlayEffects(
   }
 }
 
+function drawBoreChargeSprite(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  isGolden: boolean,
+  time: number,
+  phase: number
+): void {
+  const pulse = 0.72 + 0.28 * Math.sin(time * 8 + phase);
+
+  // Brass/gold octagonal breaching frame
+  ctx.fillStyle = isGolden ? '#ca8a04' : '#b45309';
+  ctx.beginPath();
+  ctx.moveTo(cx - 6, cy - 12);
+  ctx.lineTo(cx + 6, cy - 12);
+  ctx.lineTo(cx + 12, cy - 6);
+  ctx.lineTo(cx + 12, cy + 6);
+  ctx.lineTo(cx + 6, cy + 12);
+  ctx.lineTo(cx - 6, cy + 12);
+  ctx.lineTo(cx - 12, cy + 6);
+  ctx.lineTo(cx - 12, cy - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = isGolden ? '#713f12' : '#0c4a6e';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Inner cobalt-cyan (or 24k gold) casing
+  ctx.fillStyle = isGolden ? '#facc15' : '#0284c7';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 9.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4 directional nozzle pips (top, bottom, left, right) signaling omnidirectional strike-to-fire
+  ctx.fillStyle = isGolden ? '#fef9c3' : '#67e8f9';
+  ctx.fillRect(cx - 2, cy - 13.5, 4, 3);
+  ctx.fillRect(cx - 2, cy + 10.5, 4, 3);
+  ctx.fillRect(cx - 13.5, cy - 2, 3, 4);
+  ctx.fillRect(cx + 10.5, cy - 2, 3, 4);
+
+  // Glowing electric-cyan kinetic core
+  ctx.fillStyle = `rgba(103, 232, 249, ${pulse.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawJackhammerSprite(
   ctx: CanvasRenderingContext2D,
   activeSpark: boolean,
@@ -2192,7 +2557,7 @@ function drawDiscardedTools(ctx: CanvasRenderingContext2D, state: RenderState): 
     const alpha = Math.max(0, Math.min(1, tool.life / tool.maxLife));
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(WALL_WIDTH + tool.x, tool.y - state.cameraY);
+    ctx.translate(tool.x - state.cameraX, tool.y - state.cameraY);
     ctx.rotate(tool.rot);
     drawJackhammerSprite(ctx, false);
     ctx.restore();
@@ -2202,13 +2567,14 @@ function drawDiscardedTools(ctx: CanvasRenderingContext2D, state: RenderState): 
 function drawLanternAndDarkness(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
+  cameraX: number,
   cameraY: number,
   darkness: number,
   flareActive: boolean,
   closingPressure: number,
   goldRushIntensity = 0
 ): void {
-  const cx = WALL_WIDTH + player.x + PLAYER_WIDTH / 2;
+  const cx = player.x + PLAYER_WIDTH / 2 - cameraX;
   const cy = player.y - cameraY + PLAYER_HEIGHT / 2;
 
   const baseRadius = flareActive ? 340 : 225 + 50 * goldRushIntensity;
@@ -2244,6 +2610,9 @@ function drawGoldVisionBeacons(
   fallingPickups: RenderState['fallingPickups'],
   firstRow: number,
   lastRow: number,
+  firstCol: number,
+  lastCol: number,
+  cameraX: number,
   cameraY: number,
   time: number,
   goldRushIntensity = 1
@@ -2253,7 +2622,7 @@ function drawGoldVisionBeacons(
     if (!row) continue;
     const cy = r * TILE_SIZE - cameraY + TILE_SIZE / 2;
 
-    for (let c = 0; c < GRID_COLS; c++) {
+    for (let c = firstCol; c <= lastCol; c++) {
       const tile = row[c];
       if (!tile) continue;
       if (
@@ -2264,7 +2633,7 @@ function drawGoldVisionBeacons(
       ) {
         continue;
       }
-      const cx = WALL_WIDTH + c * TILE_SIZE + TILE_SIZE / 2;
+      const cx = c * TILE_SIZE + TILE_SIZE / 2 - cameraX;
       const pulse = (0.5 + 0.5 * Math.sin(time * 9 + r * 0.8 + c * 1.1)) * goldRushIntensity;
       const radius = tile.type === 'loot' ? 14 : 18;
       const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, radius);
@@ -2279,9 +2648,9 @@ function drawGoldVisionBeacons(
   }
 
   for (const p of fallingPickups) {
-    const cx = WALL_WIDTH + p.x;
+    const cx = p.x - cameraX;
     const cy = p.y - cameraY;
-    if (cy < -30 || cy > CANVAS_HEIGHT + 30) continue;
+    if (cx < -30 || cx > CANVAS_WIDTH + 30 || cy < -30 || cy > CANVAS_HEIGHT + 30) continue;
     const pulse = (0.5 + 0.5 * Math.sin(time * 9 + p.x * 0.1)) * goldRushIntensity;
     const radius = p.type === 'loot' ? 14 : 18;
     const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, radius);
@@ -2303,9 +2672,9 @@ function drawFallingPickups(
   const time = state.time;
 
   for (const p of state.fallingPickups) {
-    const sx = WALL_WIDTH + p.x;
+    const sx = p.x - state.cameraX;
     const sy = p.y - state.cameraY;
-    if (sy < -40 || sy > CANVAS_HEIGHT + 40) continue;
+    if (sx < -40 || sx > CANVAS_WIDTH + 40 || sy < -40 || sy > CANVAS_HEIGHT + 40) continue;
 
     const isGolden = goldRushIntensity > 0 || Boolean(p.goldRushBonus);
     const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
@@ -2365,37 +2734,7 @@ function drawFallingPickups(
       ctx.arc(0, 0, isGolden ? 5 : 4.5, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.type === 'bore_bomb') {
-      ctx.fillStyle = isGolden ? '#fef08a' : '#38bdf8';
-      ctx.fillRect(-4, -15, 8, 3);
-      ctx.fillStyle = isGolden ? '#ca8a04' : '#b45309';
-      ctx.beginPath();
-      ctx.roundRect(-8, -12, 16, 5, 2.5);
-      ctx.fill();
-      ctx.fillStyle = isGolden ? '#facc15' : '#0284c7';
-      ctx.beginPath();
-      ctx.moveTo(-10, -7);
-      ctx.lineTo(10, -7);
-      ctx.lineTo(7, 8);
-      ctx.lineTo(0, 13);
-      ctx.lineTo(-7, 8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = isGolden ? '#a16207' : '#0c4a6e';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = isGolden ? '#fef9c3' : '#f59e0b';
-      ctx.fillRect(-9, -6, 18, 2.5);
-      ctx.fillStyle = isGolden ? '#ffffff' : '#e0f2fe';
-      ctx.beginPath();
-      ctx.moveTo(-5, -1);
-      ctx.lineTo(5, -1);
-      ctx.lineTo(0, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#67e8f9';
-      ctx.beginPath();
-      ctx.ellipse(0, 11.5, 4.5, 2.2, 0, 0, Math.PI * 2);
-      ctx.fill();
+      drawBoreChargeSprite(ctx, 0, 0, isGolden, time, p.y);
     }
 
     ctx.restore();
@@ -2418,12 +2757,12 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
     Math.min(span.centerX + Math.max(0, span.halfWidth - 8), state.spotlightX)
   );
   const beamWorldX = clampedCenterX + wobble;
-  const beamX = WALL_WIDTH + beamWorldX;
+  const beamX = beamWorldX - state.cameraX;
   const blinded = state.flareBlindTimer > 0;
   const caught = state.phase === 'dying' && state.deathSequence?.cause === 'spotlight';
 
   if (!blinded) {
-    const maxBeamDist = 340;
+    const maxBeamDist = 400;
     const flicker = 0.82 + 0.18 * Math.sin(state.time * 27) * Math.cos(state.time * 11);
     const alertRatio = caught ? 1 : state.suspicion / 100;
     const r = Math.round(250 - alertRatio * 10);
@@ -2432,8 +2771,8 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
     const peakAlpha = (caught ? 0.56 : 0.36) * flicker;
 
     const rayCount = 24;
-    const topHalf = Math.min(16, Math.max(5, span.halfWidth - 2));
-    const botHalf = 78;
+    const topHalf = Math.min(20, Math.max(6, span.halfWidth - 2));
+    const botHalf = 96;
 
     const rawTopX: number[] = [];
     const rawBotX: number[] = [];
@@ -2468,10 +2807,10 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
       const sliceAlpha = peakAlpha * edgeFade;
       if (sliceAlpha < 0.01) continue;
 
-      const xTop0 = WALL_WIDTH + rawTopX[i] - 0.5;
-      const xTop1 = WALL_WIDTH + rawTopX[i + 1] + 0.5;
-      const xBot0 = WALL_WIDTH + rawBotX[i] - 0.5;
-      const xBot1 = WALL_WIDTH + rawBotX[i + 1] + 0.5;
+      const xTop0 = rawTopX[i] - state.cameraX - 0.5;
+      const xTop1 = rawTopX[i + 1] - state.cameraX + 0.5;
+      const xBot0 = rawBotX[i] - state.cameraX - 0.5;
+      const xBot1 = rawBotX[i + 1] - state.cameraX + 0.5;
       const yBot0 = h0 - state.cameraY;
       const yBot1 = h1 - state.cameraY;
       const gradBottomY = Math.max(originScreenY + 12, Math.max(yBot0, yBot1));
@@ -2496,7 +2835,7 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
     const midIdx = Math.floor(rayCount / 2);
     const centerHitY = smoothHitY[midIdx];
     if (centerHitY > originWorldY + 18 && centerHitY < originWorldY + maxBeamDist - 12) {
-      const poolX = WALL_WIDTH + rawBotX[midIdx];
+      const poolX = rawBotX[midIdx] - state.cameraX;
       const poolY = centerHitY - state.cameraY;
       const poolGrad = ctx.createRadialGradient(poolX, poolY, 2, poolX, poolY, 28);
       poolGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(peakAlpha * 0.45).toFixed(3)})`);
@@ -2512,7 +2851,7 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
     drawMobSpeechBubble(ctx, state.mobBark, beamX, originScreenY);
   } else if (blinded) {
     const gy = Math.max(18, originScreenY + 12);
-    const gx1 = Math.max(WALL_WIDTH + 32, Math.min(CANVAS_WIDTH - WALL_WIDTH - 32, beamX));
+    const gx1 = Math.max(DEPTH_BAR_WIDTH + 32, Math.min(CANVAS_WIDTH - 32, beamX));
     ctx.fillStyle = '#fb923c';
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
@@ -2536,13 +2875,13 @@ function drawMobSpeechBubble(
   ctx.globalAlpha = alpha;
   ctx.font = 'bold 11px "Segoe UI", system-ui, sans-serif';
   const textWidth = ctx.measureText(bark.text).width;
-  const boxW = Math.min(CANVAS_WIDTH - WALL_WIDTH * 2 - 12, textWidth + 22);
+  const boxW = Math.min(CANVAS_WIDTH - DEPTH_BAR_WIDTH - 16, textWidth + 22);
   const boxH = 26;
   const halfW = boxW / 2;
 
   const bubbleX = Math.max(
-    WALL_WIDTH + halfW + 6,
-    Math.min(CANVAS_WIDTH - WALL_WIDTH - halfW - 6, beamX)
+    DEPTH_BAR_WIDTH + halfW + 8,
+    Math.min(CANVAS_WIDTH - halfW - 8, beamX)
   );
   const bubbleY = Math.max(46, Math.min(180, originScreenY + 26));
   const tailTipX = Math.max(bubbleX - halfW + 14, Math.min(bubbleX + halfW - 14, beamX));
@@ -2582,7 +2921,7 @@ function drawMobSpeechBubble(
 function drawFlareEffects(ctx: CanvasRenderingContext2D, state: RenderState): void {
   // 1. Blazing flare projectiles rocketing upward toward the light
   for (const flare of state.activeFlares) {
-    const fx = WALL_WIDTH + flare.x;
+    const fx = flare.x - state.cameraX;
     const fy = flare.y - state.cameraY;
 
     const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 26);
@@ -2604,7 +2943,7 @@ function drawFlareEffects(ctx: CanvasRenderingContext2D, state: RenderState): vo
   // 2. Blinding flashbang burst right at the searchlight mouth
   for (const burst of state.flareBursts) {
     const p = Math.min(1, burst.timer / burst.duration);
-    const bx = WALL_WIDTH + burst.x;
+    const bx = burst.x - state.cameraX;
     const by = burst.y - state.cameraY;
     const alpha = 1 - p;
 
@@ -2632,45 +2971,42 @@ function drawBoreBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void
   for (const blast of state.boreBlasts) {
     const p = Math.min(1, blast.timer / blast.duration);
     const alpha = Math.max(0, 1 - p);
-    const sx = WALL_WIDTH + blast.x;
-    const sy = blast.y - state.cameraY + 6;
-    const depth = 32 + p * TILE_SIZE * 4.55;
-    const spread = 32 + p * TILE_SIZE * 2.35;
+    const sx = blast.x - state.cameraX;
+    const sy = blast.y - state.cameraY;
+    const depth = 32 + p * TILE_SIZE * 4.65;
+    const halfWidth = TILE_SIZE * 1.15 + p * TILE_SIZE * 0.4;
 
     ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(blast.angle - Math.PI / 2);
 
-    // Downward V-shaped shockwave cone (never above the bomb!)
-    const grad = ctx.createLinearGradient(sx, sy, sx, sy + depth);
-    if (blast.golden) {
-      grad.addColorStop(0, `rgba(254, 249, 195, ${(0.88 * alpha).toFixed(3)})`);
-      grad.addColorStop(0.5, `rgba(250, 204, 21, ${(0.52 * alpha).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    } else {
-      grad.addColorStop(0, `rgba(224, 242, 254, ${(0.9 * alpha).toFixed(3)})`);
-      grad.addColorStop(0.5, `rgba(56, 189, 248, ${(0.55 * alpha).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(14, 165, 233, 0)');
-    }
+    // 3-wide directional electric-cyan breaching beam (North / South / East / West)
+    const grad = ctx.createLinearGradient(0, 6, 0, 6 + depth);
+    grad.addColorStop(0, `rgba(224, 242, 254, ${(0.94 * alpha).toFixed(3)})`);
+    grad.addColorStop(0.45, `rgba(34, 211, 238, ${(0.62 * alpha).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(2, 132, 199, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(sx - 16, sy);
-    ctx.lineTo(sx + 16, sy);
-    ctx.lineTo(sx + spread, sy + depth);
-    ctx.lineTo(sx, sy + depth + 22);
-    ctx.lineTo(sx - spread, sy + depth);
+    ctx.moveTo(-halfWidth * 0.55, 6);
+    ctx.lineTo(halfWidth * 0.55, 6);
+    ctx.lineTo(halfWidth, 6 + depth * 0.85);
+    ctx.lineTo(0, 6 + depth + 14);
+    ctx.lineTo(-halfWidth, 6 + depth * 0.85);
     ctx.closePath();
     ctx.fill();
 
-    // Expanding downward seismic wave arcs
-    ctx.strokeStyle = blast.golden
-      ? `rgba(254, 240, 138, ${(0.92 * alpha).toFixed(3)})`
-      : `rgba(103, 232, 249, ${(0.92 * alpha).toFixed(3)})`;
-    ctx.lineWidth = 3.2 * (1 - p * 0.5);
+    // Directional seismic wave arcs spanning the 3-wide corridor
+    ctx.lineWidth = 3 * (1 - p * 0.5);
     for (let ring = 0; ring < 3; ring++) {
       const rp = Math.max(0, p - ring * 0.12);
       if (rp <= 0) continue;
-      const rRadius = 18 + rp * TILE_SIZE * 3.5;
+      const rRadius = 18 + rp * TILE_SIZE * 3.8;
+      ctx.strokeStyle =
+        blast.golden && ring === 0
+          ? `rgba(254, 240, 138, ${(0.88 * alpha).toFixed(3)})`
+          : `rgba(103, 232, 249, ${(0.95 * alpha).toFixed(3)})`;
       ctx.beginPath();
-      ctx.arc(sx, sy, rRadius, Math.PI * 0.14, Math.PI * 0.86);
+      ctx.arc(0, 6, rRadius, Math.PI * 0.24, Math.PI * 0.76);
       ctx.stroke();
     }
 
@@ -2682,25 +3018,34 @@ function drawTntBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void 
   for (const blast of state.tntBlasts) {
     const p = Math.min(1, blast.timer / blast.duration);
     const alpha = Math.max(0, 1 - p);
-    const sx = WALL_WIDTH + blast.x;
+    const sx = blast.x - state.cameraX;
     const sy = blast.y - state.cameraY;
     const maxR = TILE_SIZE * 2.25;
     const r = 16 + p * (maxR - 16);
 
     ctx.save();
+    // Fiery crimson-red & blazing orange radial fireball
     const grad = ctx.createRadialGradient(sx, sy, 4, sx, sy, r);
-    grad.addColorStop(0, `rgba(254, 249, 195, ${(0.75 * alpha).toFixed(3)})`);
-    grad.addColorStop(0.55, `rgba(249, 115, 22, ${(0.45 * alpha).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    grad.addColorStop(0, `rgba(255, 237, 213, ${(0.82 * alpha).toFixed(3)})`);
+    grad.addColorStop(0.42, `rgba(249, 115, 22, ${(0.62 * alpha).toFixed(3)})`);
+    grad.addColorStop(0.76, `rgba(220, 38, 38, ${(0.42 * alpha).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(153, 27, 27, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(sx, sy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = `rgba(251, 146, 60, ${(0.92 * alpha).toFixed(3)})`;
-    ctx.lineWidth = 4.5 * (1 - p * 0.65);
+    // Bold crimson outer shockwave ring + orange inner ring
+    ctx.strokeStyle = `rgba(239, 68, 68, ${(0.95 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 5 * (1 - p * 0.65);
     ctx.beginPath();
     ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(251, 146, 60, ${(0.85 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 2.5 * (1 - p * 0.5);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 0.72, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -2709,11 +3054,11 @@ function drawTntBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void 
 function drawRicochetBullets(ctx: CanvasRenderingContext2D, state: RenderState): void {
   for (const b of state.ricochetBullets) {
     const p = Math.min(1, b.timer / b.duration);
-    const sx = WALL_WIDTH + b.startX;
+    const sx = b.startX - state.cameraX;
     const sy = b.startY - state.cameraY;
-    const hx = WALL_WIDTH + b.hitX;
+    const hx = b.hitX - state.cameraX;
     const hy = b.hitY - state.cameraY;
-    const ex = WALL_WIDTH + b.endX;
+    const ex = b.endX - state.cameraX;
     const ey = b.endY - state.cameraY;
 
     ctx.save();
@@ -2760,27 +3105,38 @@ function drawRicochetBullets(ctx: CanvasRenderingContext2D, state: RenderState):
   }
 }
 
-function drawCollapseCeiling(ctx: CanvasRenderingContext2D, screenCollapseY: number, time: number): void {
+function drawCollapseCeiling(
+  ctx: CanvasRenderingContext2D,
+  screenCollapseY: number,
+  cameraX: number,
+  time: number
+): void {
+  const leftX = Math.max(0, -cameraX);
+  const rightX = Math.min(CANVAS_WIDTH, PLAYFIELD_WIDTH - cameraX);
+  const spanW = Math.max(0, rightX - leftX);
+  if (spanW <= 0) return;
+
   if (screenCollapseY < -10) {
     ctx.fillStyle = 'rgba(220, 38, 38, 0.25)';
-    ctx.fillRect(WALL_WIDTH, 0, GRID_COLS * TILE_SIZE, 6);
+    ctx.fillRect(leftX, 0, spanW, 6);
     return;
   }
 
   const h = Math.max(0, screenCollapseY);
   ctx.fillStyle = '#1c1512';
-  ctx.fillRect(WALL_WIDTH, 0, GRID_COLS * TILE_SIZE, h);
+  ctx.fillRect(leftX, 0, spanW, h);
 
   ctx.fillStyle = '#36271e';
   ctx.beginPath();
-  ctx.moveTo(WALL_WIDTH, h - 10);
-  for (let i = 0; i <= 12; i++) {
-    const px = WALL_WIDTH + (i / 12) * (GRID_COLS * TILE_SIZE);
-    const py = h + Math.sin(i * 2.1 + time * 10) * 6;
+  ctx.moveTo(leftX, h - 10);
+  for (let i = 0; i <= 16; i++) {
+    const px = leftX + (i / 16) * spanW;
+    const worldSample = (px + cameraX) * 0.04;
+    const py = h + Math.sin(worldSample + time * 10) * 6;
     ctx.lineTo(px, py);
   }
-  ctx.lineTo(CANVAS_WIDTH - WALL_WIDTH, 0);
-  ctx.lineTo(WALL_WIDTH, 0);
+  ctx.lineTo(rightX, 0);
+  ctx.lineTo(leftX, 0);
   ctx.closePath();
   ctx.fill();
 }

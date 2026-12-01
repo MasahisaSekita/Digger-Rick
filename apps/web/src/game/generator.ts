@@ -611,14 +611,21 @@ export class WorldGenerator {
       let flareCol = -1;
       let boreCol = -1;
 
+      const pickPlayfieldCol = (): number => {
+        if (this.rng() < 0.55) {
+          const offset = Math.floor(this.rng() * 9) - 4; // near pathCol
+          return Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+        }
+        return 1 + Math.floor(this.rng() * (GRID_COLS - 2));
+      };
+
       if (this.rowsSinceLastSharp >= sharpMin) {
         const chance =
           this.rowsSinceLastSharp >= sharpMax
             ? 1
             : (this.rowsSinceLastSharp - (sharpMin - 1)) * 0.14;
         if (this.rng() < chance) {
-          const offset = Math.floor(this.rng() * 5) - 2; // pathCol - 2 .. +2
-          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          const col = pickPlayfieldCol();
           row[col] = createTile('sharp_edge', this.rng);
           this.rowsSinceLastSharp = 0;
           sharpCol = col;
@@ -632,8 +639,7 @@ export class WorldGenerator {
             ? 1
             : (this.rowsSinceLastFlare - (flareMin - 1)) * 0.14;
         if (this.rng() < chance) {
-          const offset = Math.floor(this.rng() * 5) - 2;
-          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          const col = pickPlayfieldCol();
           row[col] = createTile('lantern_flare', this.rng);
           this.rowsSinceLastFlare = 0;
           flareCol = col;
@@ -647,8 +653,7 @@ export class WorldGenerator {
             ? 1
             : (this.rowsSinceLastBore - (boreMin - 1)) * 0.12;
         if (this.rng() < chance) {
-          const offset = Math.floor(this.rng() * 5) - 2;
-          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          const col = pickPlayfieldCol();
           row[col] = createTile('bore_bomb', this.rng);
           this.rowsSinceLastBore = 0;
           boreCol = col;
@@ -656,7 +661,7 @@ export class WorldGenerator {
         }
       }
 
-      // Temporary Gold Rush bonus spawns (tagged so they vanish back into earth when Gold Rush ends)
+      // Temporary Gold Rush bonus spawns (spread across the wider cavern; vanish when Gold Rush ends)
       if (goldRushActive) {
         this.rowsSinceRushSharp++;
         this.rowsSinceRushFlare++;
@@ -669,8 +674,7 @@ export class WorldGenerator {
         };
 
         const pickDistinctCol = (avoid: number[]): number => {
-          const offset = Math.floor(this.rng() * 5) - 2;
-          let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          const col = 1 + Math.floor(this.rng() * (GRID_COLS - 2));
           if (!avoid.includes(col)) return col;
           for (let delta = 1; delta < GRID_COLS - 1; delta++) {
             const right = col + delta;
@@ -681,38 +685,8 @@ export class WorldGenerator {
           return col;
         };
 
-        if (sharpCol === -1 && this.rowsSinceRushSharp >= 1) {
-          const chance = this.rowsSinceRushSharp >= 2 ? 1 : 0.72;
-          if (this.rng() < chance) {
-            const col = pickDistinctCol([flareCol, boreCol]);
-            const origType = toEarthType(row[col].type);
-            row[col] = {
-              ...createTile('sharp_edge', this.rng),
-              goldRushBonus: true,
-              goldRushOriginalType: origType,
-            };
-            this.rowsSinceRushSharp = 0;
-            sharpCol = col;
-          }
-        }
-
-        if (flareCol === -1 && this.rowsSinceRushFlare >= 1) {
-          const chance = this.rowsSinceRushFlare >= 2 ? 1 : 0.72;
-          if (this.rng() < chance) {
-            const col = pickDistinctCol([sharpCol, boreCol]);
-            const origType = toEarthType(row[col].type);
-            row[col] = {
-              ...createTile('lantern_flare', this.rng),
-              goldRushBonus: true,
-              goldRushOriginalType: origType,
-            };
-            this.rowsSinceRushFlare = 0;
-            flareCol = col;
-          }
-        }
-
-        if (boreCol === -1 && this.rowsSinceRushBore >= 2) {
-          const chance = this.rowsSinceRushBore >= 3 ? 1 : 0.65;
+        if (boreCol === -1 && this.rowsSinceRushBore >= 1) {
+          const chance = this.rowsSinceRushBore >= 2 ? 1 : 0.88;
           if (this.rng() < chance) {
             const col = pickDistinctCol([sharpCol, flareCol]);
             const origType = toEarthType(row[col].type);
@@ -726,10 +700,54 @@ export class WorldGenerator {
           }
         }
 
+        // Second Bore Charge across the wider 21-col cavern so whichever side Rick digs has juicy chains
+        if (boreCol !== -1 && this.rng() < 0.72) {
+          const col2 = pickDistinctCol([sharpCol, flareCol, boreCol]);
+          if (col2 !== boreCol && col2 !== sharpCol && col2 !== flareCol) {
+            const origType = toEarthType(row[col2].type);
+            row[col2] = {
+              ...createTile('bore_bomb', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+          }
+        }
+
+        if (sharpCol === -1 && this.rowsSinceRushSharp >= 2) {
+          const chance =
+            this.rowsSinceRushSharp >= 4 ? 1 : (this.rowsSinceRushSharp - 1) * 0.48;
+          if (this.rng() < chance) {
+            const col = pickDistinctCol([flareCol, boreCol]);
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('sharp_edge', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushSharp = 0;
+            sharpCol = col;
+          }
+        }
+
+        if (flareCol === -1 && this.rowsSinceRushFlare >= 2) {
+          const chance =
+            this.rowsSinceRushFlare >= 4 ? 1 : (this.rowsSinceRushFlare - 1) * 0.48;
+          if (this.rng() < chance) {
+            const col = pickDistinctCol([sharpCol, boreCol]);
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('lantern_flare', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushFlare = 0;
+            flareCol = col;
+          }
+        }
+
         // Bonus gold coin piles during Gold Rush
-        if (this.rng() < 0.35) {
-          const offset = Math.floor(this.rng() * 5) - 2;
-          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+        if (this.rng() < 0.55) {
+          const col = 1 + Math.floor(this.rng() * (GRID_COLS - 2));
           if (
             col !== sharpCol &&
             col !== flareCol &&
@@ -827,52 +845,57 @@ export class WorldGenerator {
     return createTile('rock', this.rng);
   }
 
-  private buildCheckpointChamber(depthRow: number): Tile[][] {
-    const hatchOnLeft = (depthRow / CHECKPOINT_INTERVAL_ROWS) % 2 === 1;
-    const hatchCol = hatchOnLeft ? 1 : GRID_COLS - 2;
-    const buffCol = hatchOnLeft ? GRID_COLS - 2 : 1;
+  private buildCheckpointChamber(_depthRow: number): Tile[][] {
+    const mid = Math.floor(GRID_COLS / 2);
+    const leftHatchCol = Math.max(2, Math.floor(GRID_COLS * 0.22));
+    const rightHatchCol = Math.min(GRID_COLS - 3, GRID_COLS - 1 - leftHatchCol);
     this.rowsSinceLastFlare = 0;
 
     const r0 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col >= 3 && col <= 5) return createTile('empty', this.rng);
       return createTile('empty', this.rng);
     });
 
     const r1 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col === hatchCol) return createTile('escape_hatch', this.rng);
-      if (col === buffCol) return createTile('lantern_flare', this.rng);
-      if (col === Math.floor(GRID_COLS / 2)) return createTile('loot', this.rng);
+      if (col === leftHatchCol || col === rightHatchCol) return createTile('escape_hatch', this.rng);
+      if (col === mid - 3 || col === mid + 3) return createTile('lantern_flare', this.rng);
+      if (col === mid) return createTile('loot', this.rng);
       return createTile('empty', this.rng);
     });
 
     const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
-      if (col >= 3 && col <= 5) return createTile('dirt', this.rng);
+      const inLeftDrop = col >= leftHatchCol - 1 && col <= leftHatchCol + 1;
+      const inMidDrop = col >= mid - 1 && col <= mid + 1;
+      const inRightDrop = col >= rightHatchCol - 1 && col <= rightHatchCol + 1;
+      if (inLeftDrop || inMidDrop || inRightDrop) return createTile('dirt', this.rng);
       return createTile('crypt_brick', this.rng);
     });
 
-    this.pathCol = Math.floor(GRID_COLS / 2);
+    this.pathCol = mid;
     return [r0, r1, r2];
   }
 
   private buildCryptRoom(): Tile[][] {
+    const mid = Math.floor(GRID_COLS / 2);
     const r0 = Array.from({ length: GRID_COLS }, (_, col) =>
       col === 0 || col === GRID_COLS - 1 ? createTile('crypt_brick', this.rng) : createTile('empty', this.rng)
     );
     const r1 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col === 2 || col === GRID_COLS - 3) return createTile('coffin', this.rng);
-      if (col === 4) return createTile('loot', this.rng);
+      if (col === 3 || col === mid - 3 || col === mid + 3 || col === GRID_COLS - 4) {
+        return createTile('coffin', this.rng);
+      }
+      if (col === mid || col === 6 || col === GRID_COLS - 7) return createTile('loot', this.rng);
       return createTile('empty', this.rng);
     });
     const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col === 1 || col === GRID_COLS - 2) return createTile('steam_pipe', this.rng);
-      if (col >= 3 && col <= 5) return createTile('gravel', this.rng);
+      if (col === 2 || col === GRID_COLS - 3) return createTile('steam_pipe', this.rng);
+      if (Math.abs(col - mid) <= 2) return createTile('gravel', this.rng);
       return createTile('clay', this.rng);
     });
-    this.pathCol = 4;
+    this.pathCol = mid;
     return [r0, r1, r2];
   }
 }

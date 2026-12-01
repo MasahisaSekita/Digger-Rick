@@ -184,10 +184,15 @@ describe('WorldGenerator', () => {
     const rushBores = countType(rushRows, 'bore_bomb');
 
     expect(normalBores).toBeGreaterThanOrEqual(3);
-    expect(rushBores).toBeGreaterThanOrEqual(normalBores * 5);
-    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 10);
-    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 10);
-    expect(rushFlares + rushSharps).toBeGreaterThanOrEqual(120);
+    expect(rushBores).toBeGreaterThanOrEqual(normalBores * 15);
+    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 3);
+    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 3);
+
+    // Bore Charges should make up ~50-75% of Gold Rush utility pickups
+    const totalRushPickups = rushBores + rushFlares + rushSharps;
+    expect(totalRushPickups).toBeGreaterThanOrEqual(120);
+    expect(rushBores / totalRushPickups).toBeGreaterThanOrEqual(0.5);
+    expect(rushBores / totalRushPickups).toBeLessThanOrEqual(0.75);
 
     // Reverting Gold Rush bonus tiles immediately restores normal pickup density
     const reverted = revertGoldRushBonusTiles(rushRows, createSeededRng(77));

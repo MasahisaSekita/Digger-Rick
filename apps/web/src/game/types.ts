@@ -45,6 +45,8 @@ export interface Tile {
   goldRushBonus?: boolean;
   /** Original earth tile replaced by a Gold Rush bonus pickup so it reverts cleanly */
   goldRushOriginalType?: 'dirt' | 'clay' | 'rock';
+  /** Chain detonation hop depth when lit by another blast */
+  chainDepth?: number;
 }
 
 export type CauseOfEnd =
@@ -163,6 +165,7 @@ export interface RicochetBullet {
 export interface BoreBlastEffect {
   x: number;
   y: number;
+  angle: number;
   timer: number;
   duration: number;
   golden: boolean;
@@ -256,6 +259,7 @@ export interface RenderState {
   time: number;
   rows: Tile[][];
   player: PlayerState;
+  cameraX: number;
   cameraY: number;
   collapseY: number;
   spotlightX: number;
