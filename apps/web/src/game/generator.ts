@@ -2,6 +2,7 @@ import {
   CHECKPOINT_INTERVAL_ROWS,
   CYCLING_DEEP_STRATA,
   GRID_COLS,
+  MUSHROOM_SPAWN_RATES,
   SUB_FULL_MASK,
   SUB_RES,
   SUB_SIZE,
@@ -1232,6 +1233,7 @@ export class WorldGenerator {
   ): Tile {
     const roll = this.rng();
     const depthMeters = Math.max(0, rowIndex - (SURFACE_GROUND_ROW - 1));
+    const mushroomThreshold = 1 - MUSHROOM_SPAWN_RATES[stratum];
 
     if (stratum === 'topsoil') {
       if (roll < 0.06) return createTile('empty', this.rng);
@@ -1240,7 +1242,7 @@ export class WorldGenerator {
       if (roll < 0.27 && rowIndex > 12) return createTile('boulder', this.rng);
       if (roll < 0.31 && rowIndex > 18) return createTile('gravel', this.rng);
       if (roll < 0.345) return createTile('loot', this.rng);
-      if (depthMeters >= 18 && roll >= 0.98) return createTile('mushroom', this.rng);
+      if (depthMeters >= 18 && roll >= mushroomThreshold) return createTile('mushroom', this.rng);
       // Natural clay bleed near 54m-59m boundary
       if (depthMeters >= 54 && this.rng() < 0.35) return createTile('clay', this.rng);
       return createTile('dirt', this.rng);
@@ -1254,7 +1256,7 @@ export class WorldGenerator {
       if (roll < 0.36) return createTile('boulder', this.rng);
       if (roll < 0.392) return createTile('dynamite', this.rng);
       if (roll < 0.427) return createTile('loot', this.rng);
-      if (roll >= 0.974) return createTile('mushroom', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
       if (depthMeters >= 152 && this.rng() < 0.32) return createTile('rock', this.rng);
       if (roll < 0.62) return createTile('dirt', this.rng);
       return createTile('clay', this.rng);
@@ -1270,7 +1272,7 @@ export class WorldGenerator {
       if (roll < 0.37) return createTile('boulder', this.rng);
       if (roll < 0.405) return createTile('dynamite', this.rng);
       if (roll < 0.45) return createTile('loot', this.rng);
-      if (roll >= 0.972) return createTile('mushroom', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
       if (roll < 0.72) return createTile('clay', this.rng);
       return createTile('rock', this.rng);
     }
@@ -1285,7 +1287,7 @@ export class WorldGenerator {
       if (roll < 0.37) return createTile('boulder', this.rng);
       if (roll < 0.41) return createTile('dynamite', this.rng);
       if (roll < 0.48) return createTile('loot', this.rng);
-      if (roll >= 0.978) return createTile('mushroom', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
       if (roll < 0.66) return createTile('clay', this.rng);
       return createTile('ruin_stone', this.rng);
     }
@@ -1297,7 +1299,7 @@ export class WorldGenerator {
       if (roll < 0.42) return createTile('boulder', this.rng);
       if (roll < 0.45) return createTile('dynamite', this.rng);
       if (roll < 0.505) return createTile('loot', this.rng);
-      if (roll >= 0.945) return createTile('mushroom', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
       if (roll < 0.65) return createTile('dirt', this.rng);
       return createTile('moss_earth', this.rng);
     }
@@ -1312,7 +1314,7 @@ export class WorldGenerator {
       if (roll < 0.33) return createTile('coffin', this.rng);
       if (roll < 0.41) return createTile('dynamite', this.rng);
       if (roll < 0.465) return createTile('loot', this.rng);
-      if (roll >= 0.985) return createTile('mushroom', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
       if (roll < 0.63) return createTile('rock', this.rng);
       return createTile('hellstone', this.rng);
     }
@@ -1324,7 +1326,7 @@ export class WorldGenerator {
     if (roll < 0.34) return createTile('coffin', this.rng);
     if (roll < 0.382) return createTile('dynamite', this.rng);
     if (roll < 0.427) return createTile('loot', this.rng);
-    if (roll >= 0.974) return createTile('mushroom', this.rng);
+    if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
     if (roll < 0.62) return createTile('clay', this.rng);
     return createTile('rock', this.rng);
   }

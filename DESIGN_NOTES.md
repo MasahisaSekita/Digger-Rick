@@ -22,3 +22,21 @@ Game balance is built around alternating between two distinct, high-contrast gam
 - Keep **Enlightened** and **Gold Rush** impactful and chainable once rolling, without making them so effortless to maintain forever that stored flares lose value.
 - Scale deep-zone Hit Squad pressure so that surviving "down" phases at high depth genuinely rewards carrying `1–2` flares out of each Hot Streak.
 - Keep normal shovel digging streamlined (full power swing on directional movement/aim) so players focus cognitive load during Normal phases on routing, hazard dodging, and flare timing.
+
+## Spawn Rate Tuning Reference (Mushrooms)
+
+Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/src/game/constants.ts`:
+
+| Zone | Low / Rare Preset (`low` — Active) | High / Hot-Streak Preset (`high`) |
+| --- | --- | --- |
+| `topsoil` (depth >= 18m) | `0.5%` (`0.005`, `roll >= 0.995`) | `2.0%` (`0.020`, `roll >= 0.980`) |
+| `clay_mains` | `0.7%` (`0.007`, `roll >= 0.993`) | `2.6%` (`0.026`, `roll >= 0.974`) |
+| `crypts` | `0.8%` (`0.008`, `roll >= 0.992`) | `2.8%` (`0.028`, `roll >= 0.972`) |
+| `bedrock` | `0.7%` (`0.007`, `roll >= 0.993`) | `2.6%` (`0.026`, `roll >= 0.974`) |
+| `ancient_ruins` | `0.6%` (`0.006`, `roll >= 0.994`) | `2.2%` (`0.022`, `roll >= 0.978`) |
+| `hollow_earth` | `1.5%` (`0.015`, `roll >= 0.985`) | `5.5%` (`0.055`, `roll >= 0.945`) |
+| `infernal_core` | `0.4%` (`0.004`, `roll >= 0.996`) | `1.5%` (`0.015`, `roll >= 0.985`) |
+
+- `low` restores the original `e9de1df` rarity (plus proportionally scaled deep biomes from `4e7089c`).
+- `high` preserves the boosted `88b8962` / `4e7089c` rates for fast Enlightened chaining.
+

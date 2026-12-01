@@ -136,45 +136,89 @@ class SoundFX {
     if (!ctx) return;
 
     const now = ctx.currentTime;
+    const jitter = 0.93 + Math.random() * 0.14;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
     if (material === 'clang') {
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(620, now);
-      osc.frequency.exponentialRampToValueAtTime(240, now + 0.14);
+      osc.frequency.setValueAtTime(620 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(240 * jitter, now + 0.14);
       gain.gain.setValueAtTime(0.14, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+      const ping = ctx.createOscillator();
+      const pingGain = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(1180 * jitter, now);
+      ping.frequency.exponentialRampToValueAtTime(740 * jitter, now + 0.1);
+      pingGain.gain.setValueAtTime(0.07, now);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      ping.connect(pingGain);
+      pingGain.connect(ctx.destination);
+      ping.start(now);
+      ping.stop(now + 0.12);
     } else if (material === 'wood') {
       osc.type = 'square';
-      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.setValueAtTime(195 * jitter, now);
       osc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
       gain.gain.setValueAtTime(0.11, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      this.playDigCrunch(ctx, now, 0.075, 1100 * jitter, 420, 1.4, 0.12);
     } else if (material === 'root') {
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.setValueAtTime(260 * jitter, now);
       osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
-      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.setValueAtTime(0.085, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      this.playDigCrunch(ctx, now, 0.08, 1350 * jitter, 520, 1.3, 0.12);
     } else if (material === 'stone') {
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(120, now + 0.07);
-      gain.gain.setValueAtTime(0.11, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(140, now);
-      osc.frequency.exponentialRampToValueAtTime(52, now + 0.07);
+      osc.frequency.setValueAtTime(410 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.075);
       gain.gain.setValueAtTime(0.13, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      this.playDigCrunch(ctx, now, 0.085, 2250 * jitter, 860, 1.5, 0.17);
+    } else {
+      // Shovel biting & scooping dirt/clay/moss earth: warm soil thud + gritty scoop crunch
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(54, now + 0.085);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      this.playDigCrunch(ctx, now, 0.11, 1480 * jitter, 420 * jitter, 1.05, 0.21);
     }
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.16);
+  }
+
+  private playDigCrunch(
+    ctx: AudioContext,
+    now: number,
+    dur: number,
+    startHz: number,
+    endHz: number,
+    q: number,
+    peakGain: number
+  ): void {
+    const noise = this.createNoiseSource(ctx, dur, 0.42);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(q, now);
+    filter.frequency.setValueAtTime(startHz, now);
+    filter.frequency.exponentialRampToValueAtTime(endHz, now + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(peakGain, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
   }
 
   playPowerStrike(): void {

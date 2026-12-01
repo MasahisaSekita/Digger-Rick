@@ -31,6 +31,35 @@ export const DIG_COOLDOWN = 0.175;
 export const POWER_DIG_COOLDOWN = 0.175;
 export const MAX_STORED_FLARES = 2;
 
+/**
+ * Mushroom spawn probabilities per earth-grid roll (0..1), tuned alongside DESIGN_NOTES.md.
+ * Switch ACTIVE_MUSHROOM_PRESET between 'low' (rare/original) and 'high' (hot-streak heavy).
+ */
+export const MUSHROOM_SPAWN_PRESETS: Record<'low' | 'high', Record<StratumId, number>> = {
+  low: {
+    topsoil: 0.005, // 0.5% (depth >= 18m) — original e9de1df baseline
+    clay_mains: 0.007, // 0.7%
+    crypts: 0.008, // 0.8%
+    bedrock: 0.007, // 0.7%
+    ancient_ruins: 0.006, // 0.6%
+    hollow_earth: 0.015, // 1.5%
+    infernal_core: 0.004, // 0.4%
+  },
+  high: {
+    topsoil: 0.02, // 2.0% (depth >= 18m) — boosted 88b8962 / 4e7089c baseline
+    clay_mains: 0.026, // 2.6%
+    crypts: 0.028, // 2.8%
+    bedrock: 0.026, // 2.6%
+    ancient_ruins: 0.022, // 2.2%
+    hollow_earth: 0.055, // 5.5%
+    infernal_core: 0.015, // 1.5%
+  },
+};
+
+export const ACTIVE_MUSHROOM_PRESET: 'low' | 'high' = 'low';
+export const MUSHROOM_SPAWN_RATES: Record<StratumId, number> =
+  MUSHROOM_SPAWN_PRESETS[ACTIVE_MUSHROOM_PRESET];
+
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_LOOT_CHARGE = 6;
 export const GOLD_RUSH_GOLD_TEETH_CHARGE = 4;
