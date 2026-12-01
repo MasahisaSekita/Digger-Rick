@@ -172,13 +172,13 @@ describe('Guest storage', () => {
     expect(migrated.deathLog[0].depthMeters).toBe(120);
   });
 
-  it('defaults control mode to mouse_keyboard and persists keyboard-only selection', () => {
-    expect(loadControlMode()).toBe('mouse_keyboard');
-
-    saveControlMode('keyboard');
+  it('defaults control mode to keyboard and persists mouse_keyboard selection', () => {
     expect(loadControlMode()).toBe('keyboard');
 
     saveControlMode('mouse_keyboard');
     expect(loadControlMode()).toBe('mouse_keyboard');
+
+    saveControlMode('keyboard');
+    expect(loadControlMode()).toBe('keyboard');
   });
 });

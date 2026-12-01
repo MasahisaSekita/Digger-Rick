@@ -35,7 +35,7 @@ const INITIAL_HUD: HudSnapshot = {
   introBeat: 0,
   muted: false,
   mobAlerted: false,
-  controlMode: 'mouse_keyboard',
+  controlMode: 'keyboard',
 };
 
 export default function App() {
@@ -216,19 +216,19 @@ export default function App() {
     >
       <button
         type="button"
-        className={`mode-toggle-btn ${hud.controlMode === 'mouse_keyboard' ? 'active' : ''}`}
-        aria-pressed={hud.controlMode === 'mouse_keyboard'}
-        onClick={(e) => selectControlMode('mouse_keyboard', e)}
-      >
-        Mouse + Keys
-      </button>
-      <button
-        type="button"
         className={`mode-toggle-btn ${hud.controlMode === 'keyboard' ? 'active' : ''}`}
         aria-pressed={hud.controlMode === 'keyboard'}
         onClick={(e) => selectControlMode('keyboard', e)}
       >
         Keyboard Only
+      </button>
+      <button
+        type="button"
+        className={`mode-toggle-btn ${hud.controlMode === 'mouse_keyboard' ? 'active' : ''}`}
+        aria-pressed={hud.controlMode === 'mouse_keyboard'}
+        onClick={(e) => selectControlMode('mouse_keyboard', e)}
+      >
+        Mouse + Keys
       </button>
     </div>
   );

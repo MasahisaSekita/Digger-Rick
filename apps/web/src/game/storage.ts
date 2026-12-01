@@ -314,7 +314,7 @@ export function loadControlMode(): ControlMode {
   } catch {
     // Ignore storage errors
   }
-  return 'mouse_keyboard';
+  return 'keyboard';
 }
 
 export function saveControlMode(mode: ControlMode): void {
