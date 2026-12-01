@@ -293,9 +293,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawSpotlightAndGangsters(ctx, state);
   }
 
-  // 10b. Flying flare projectiles, blinding flashbang burst, bore blasts & golden ricochets
+  // 10b. Flying flare projectiles, blinding flashbang burst, bore/TNT blasts & golden ricochets
   drawFlareEffects(ctx, state);
   drawBoreBlasts(ctx, state);
+  drawTntBlasts(ctx, state);
   drawRicochetBullets(ctx, state);
 
   // 11. Floating combat/score popups & escape prompt
@@ -2633,46 +2634,74 @@ function drawBoreBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void
     const alpha = Math.max(0, 1 - p);
     const sx = WALL_WIDTH + blast.x;
     const sy = blast.y - state.cameraY + 6;
-    const depth = 24 + p * TILE_SIZE * 2.85;
-    const spread = 24 + p * TILE_SIZE * 1.45;
+    const depth = 32 + p * TILE_SIZE * 4.55;
+    const spread = 32 + p * TILE_SIZE * 2.35;
 
     ctx.save();
 
     // Downward V-shaped shockwave cone (never above the bomb!)
     const grad = ctx.createLinearGradient(sx, sy, sx, sy + depth);
     if (blast.golden) {
-      grad.addColorStop(0, `rgba(254, 249, 195, ${(0.85 * alpha).toFixed(3)})`);
-      grad.addColorStop(0.5, `rgba(250, 204, 21, ${(0.5 * alpha).toFixed(3)})`);
+      grad.addColorStop(0, `rgba(254, 249, 195, ${(0.88 * alpha).toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(250, 204, 21, ${(0.52 * alpha).toFixed(3)})`);
       grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
     } else {
-      grad.addColorStop(0, `rgba(224, 242, 254, ${(0.88 * alpha).toFixed(3)})`);
-      grad.addColorStop(0.5, `rgba(56, 189, 248, ${(0.52 * alpha).toFixed(3)})`);
+      grad.addColorStop(0, `rgba(224, 242, 254, ${(0.9 * alpha).toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(56, 189, 248, ${(0.55 * alpha).toFixed(3)})`);
       grad.addColorStop(1, 'rgba(14, 165, 233, 0)');
     }
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(sx - 12, sy);
-    ctx.lineTo(sx + 12, sy);
+    ctx.moveTo(sx - 16, sy);
+    ctx.lineTo(sx + 16, sy);
     ctx.lineTo(sx + spread, sy + depth);
-    ctx.lineTo(sx, sy + depth + 16);
+    ctx.lineTo(sx, sy + depth + 22);
     ctx.lineTo(sx - spread, sy + depth);
     ctx.closePath();
     ctx.fill();
 
     // Expanding downward seismic wave arcs
     ctx.strokeStyle = blast.golden
-      ? `rgba(254, 240, 138, ${(0.9 * alpha).toFixed(3)})`
-      : `rgba(103, 232, 249, ${(0.9 * alpha).toFixed(3)})`;
-    ctx.lineWidth = 3 * (1 - p * 0.5);
-    for (let ring = 0; ring < 2; ring++) {
-      const rp = Math.max(0, p - ring * 0.14);
+      ? `rgba(254, 240, 138, ${(0.92 * alpha).toFixed(3)})`
+      : `rgba(103, 232, 249, ${(0.92 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 3.2 * (1 - p * 0.5);
+    for (let ring = 0; ring < 3; ring++) {
+      const rp = Math.max(0, p - ring * 0.12);
       if (rp <= 0) continue;
-      const rRadius = 14 + rp * TILE_SIZE * 2.1;
+      const rRadius = 18 + rp * TILE_SIZE * 3.5;
       ctx.beginPath();
-      ctx.arc(sx, sy, rRadius, Math.PI * 0.18, Math.PI * 0.82);
+      ctx.arc(sx, sy, rRadius, Math.PI * 0.14, Math.PI * 0.86);
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+}
+
+function drawTntBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  for (const blast of state.tntBlasts) {
+    const p = Math.min(1, blast.timer / blast.duration);
+    const alpha = Math.max(0, 1 - p);
+    const sx = WALL_WIDTH + blast.x;
+    const sy = blast.y - state.cameraY;
+    const maxR = TILE_SIZE * 2.25;
+    const r = 16 + p * (maxR - 16);
+
+    ctx.save();
+    const grad = ctx.createRadialGradient(sx, sy, 4, sx, sy, r);
+    grad.addColorStop(0, `rgba(254, 249, 195, ${(0.75 * alpha).toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(249, 115, 22, ${(0.45 * alpha).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(251, 146, 60, ${(0.92 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 4.5 * (1 - p * 0.65);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 }

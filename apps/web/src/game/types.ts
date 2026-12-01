@@ -168,6 +168,13 @@ export interface BoreBlastEffect {
   golden: boolean;
 }
 
+export interface TntBlastEffect {
+  x: number;
+  y: number;
+  timer: number;
+  duration: number;
+}
+
 export interface PlayerState {
   x: number;
   y: number;
@@ -272,4 +279,5 @@ export interface RenderState {
   discardedTools: DiscardedTool[];
   ricochetBullets: RicochetBullet[];
   boreBlasts: BoreBlastEffect[];
+  tntBlasts: TntBlastEffect[];
 }

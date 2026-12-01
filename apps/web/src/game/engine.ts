@@ -69,6 +69,7 @@ import type {
   RicochetBullet,
   RunStats,
   Tile,
+  TntBlastEffect,
 } from './types';
 
 export interface ControlState {
@@ -158,6 +159,7 @@ export class DiggerGameEngine {
   private discardedTools: DiscardedTool[] = [];
   private ricochetBullets: RicochetBullet[] = [];
   private boreBlasts: BoreBlastEffect[] = [];
+  private tntBlasts: TntBlastEffect[] = [];
   private pendingChainBlasts: PendingChainBlast[] = [];
   private knockbackVx = 0;
   private mobShotCooldown = 0;
@@ -404,6 +406,7 @@ export class DiggerGameEngine {
     this.discardedTools = [];
     this.ricochetBullets = [];
     this.boreBlasts = [];
+    this.tntBlasts = [];
     this.pendingChainBlasts = [];
     this.knockbackVx = 0;
     this.mobShotCooldown = 0;
@@ -518,11 +521,11 @@ export class DiggerGameEngine {
   }
 
   private ensureRowsAhead(): void {
-    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 22;
+    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 28;
     if (this.rows.length < neededRows) {
       const nextChunk = this.generator.generateRows(
         this.rows.length,
-        neededRows + 16,
+        neededRows + 18,
         this.goldRushTimer > 0
       );
       this.rows.push(...nextChunk);
@@ -1551,15 +1554,25 @@ export class DiggerGameEngine {
     const rushMult = this.goldRushTimer > 0 ? 2 : 1;
     let cleared = 0;
 
-    // Blast ONLY strictly underneath (rows +1..+3), forming a clean downward V-crater
+    // Blast ONLY strictly underneath (rows +1..+5), forming a big 5x5 downward breaching crater
     const blastPattern: Array<[number, number]> = [
       [1, -1],
       [1, 0],
       [1, 1],
+      [2, -2],
       [2, -1],
       [2, 0],
       [2, 1],
+      [2, 2],
+      [3, -2],
+      [3, -1],
       [3, 0],
+      [3, 1],
+      [3, 2],
+      [4, -1],
+      [4, 0],
+      [4, 1],
+      [5, 0],
     ];
 
     for (const [dr, dc] of blastPattern) {
@@ -1635,9 +1648,9 @@ export class DiggerGameEngine {
     // Drop any pickups blown free inside or directly above the blast crater
     this.releaseUnsupportedPickupsInRegion(
       centerRow,
-      centerRow + 3,
-      centerCol - 1,
-      centerCol + 1,
+      centerRow + 5,
+      centerCol - 2,
+      centerCol + 2,
       true
     );
   }
@@ -1651,25 +1664,30 @@ export class DiggerGameEngine {
     const chainDepth = options?.chainDepth ?? 0;
 
     soundFx.playExplosion();
-    this.shakeAmount = Math.max(this.shakeAmount, 11);
+    this.shakeAmount = Math.max(this.shakeAmount, 13);
     if (this.mobAlerted && Math.random() < 0.55) {
       this.triggerMobBark('dynamite', 'angry', 2.6);
     }
 
     const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
     const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
-    this.spawnParticles(ex, ey, '#f97316', chainDepth > 0 ? 20 : 28);
-    this.spawnParticles(ex, ey, '#fde047', chainDepth > 0 ? 12 : 16);
+    this.tntBlasts.push({ x: ex, y: ey, timer: 0, duration: 0.42 });
+    this.spawnParticles(ex, ey, '#f97316', chainDepth > 0 ? 24 : 34);
+    this.spawnParticles(ex, ey, '#fde047', chainDepth > 0 ? 14 : 20);
 
-    for (let dr = -2; dr <= 2; dr++) {
-      for (let dc = -2; dc <= 2; dc++) {
+    // Full 2-tile radial explosion & chain trigger radius
+    const blastRadiusTiles = 2.25;
+    for (let dr = -3; dr <= 3; dr++) {
+      for (let dc = -3; dc <= 3; dc++) {
         const rr = centerRow + dr;
         const cc = centerCol + dc;
         const t = this.rows[rr]?.[cc];
         if (!t) continue;
         if (t.type === 'escape_hatch' || t.type === 'crypt_brick') continue;
 
-        if (Math.abs(dr) <= 1 && Math.abs(dc) <= 1 && t.type === 'bore_bomb') {
+        const tileDist = Math.hypot(dr, dc);
+
+        if (tileDist <= blastRadiusTiles && t.type === 'bore_bomb') {
           const queued = this.queueChainBlast(
             rr,
             cc,
@@ -1685,8 +1703,7 @@ export class DiggerGameEngine {
         }
 
         if (
-          Math.abs(dr) <= 1 &&
-          Math.abs(dc) <= 1 &&
+          tileDist <= blastRadiusTiles &&
           t.type === 'dynamite' &&
           (rr !== centerRow || cc !== centerCol)
         ) {
@@ -1705,7 +1722,7 @@ export class DiggerGameEngine {
         }
 
         if (isBrushCarvableTile(t.type)) {
-          const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 1.48);
+          const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 2.25);
           if (carved > 0) {
             t.playerDug = true;
             if (t.subMask === 0) {
@@ -1714,7 +1731,7 @@ export class DiggerGameEngine {
               this.score += 20;
             }
           }
-        } else if (Math.abs(dr) <= 1 && Math.abs(dc) <= 1 && (isDestructibleTile(t.type) || t.type === 'boulder')) {
+        } else if (tileDist <= blastRadiusTiles && (isDestructibleTile(t.type) || t.type === 'boulder')) {
           this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.obstaclesCleared++;
           this.score += 20;
@@ -1728,16 +1745,16 @@ export class DiggerGameEngine {
 
     // Drop any pickups blown free inside or right above the TNT blast crater
     this.releaseUnsupportedPickupsInRegion(
-      centerRow - 2,
-      centerRow + 2,
-      centerCol - 2,
-      centerCol + 2,
+      centerRow - 3,
+      centerRow + 3,
+      centerCol - 3,
+      centerCol + 3,
       true
     );
 
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
-    if (Math.hypot(px - ex, py - ey) < TILE_SIZE * 1.35) {
+    if (Math.hypot(px - ex, py - ey) < TILE_SIZE * 2.05) {
       if (safeForPlayer) {
         // Bore-initiated TNT chains won't hurt Rick — just give a harmless bump if close
         this.player.vy = Math.min(this.player.vy, -140);
@@ -1975,6 +1992,14 @@ export class DiggerGameEngine {
       blast.timer += dt;
       if (blast.timer >= blast.duration) {
         this.boreBlasts.splice(i, 1);
+      }
+    }
+
+    for (let i = this.tntBlasts.length - 1; i >= 0; i--) {
+      const blast = this.tntBlasts[i];
+      blast.timer += dt;
+      if (blast.timer >= blast.duration) {
+        this.tntBlasts.splice(i, 1);
       }
     }
 
@@ -2384,6 +2409,7 @@ export class DiggerGameEngine {
       discardedTools: this.discardedTools,
       ricochetBullets: this.ricochetBullets,
       boreBlasts: this.boreBlasts,
+      tntBlasts: this.tntBlasts,
     });
   }
 
