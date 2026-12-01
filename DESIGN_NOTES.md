@@ -40,3 +40,10 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 - `low` restores the original `e9de1df` rarity (plus proportionally scaled deep biomes from `4e7089c`).
 - `high` preserves the boosted `88b8962` / `4e7089c` rates for fast Enlightened chaining.
 
+## Planned Future Features (Not Yet Implemented)
+1. **1 Unique Block per Biome:** Give each stratum a signature interactive/environmental tile beyond its base earth block.
+2. **Roaming Giant Worm Enemy:** A tunneling boss/chaser enemy that stalks and follows Digger Rick underground.
+3. **Opening Cutscene:** Expand the surface mobster confrontation into a dedicated animated opening cutscene before digging begins.
+4. **Improved Death Visuals:** Upgrade in-canvas death animations and Game Over cause visuals for more impact and polish.
+
+
