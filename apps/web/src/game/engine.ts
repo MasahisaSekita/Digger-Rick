@@ -46,6 +46,7 @@ import type {
   AimTarget,
   CauseOfEnd,
   DeathSequence,
+  DiscardedTool,
   FallingRubble,
   FlareBurst,
   FlareProjectile,
@@ -95,6 +96,8 @@ export class DiggerGameEngine {
   private suspicion = 0;
   private sharpEdgeTimer = 0;
   private flareBlindTimer = 0;
+  private goldRushCharge = 0;
+  private goldRushTimer = 0;
 
   private score = 0;
   private combo = 1;
@@ -120,6 +123,7 @@ export class DiggerGameEngine {
   private fallingRubble: FallingRubble[] = [];
   private activeFlares: FlareProjectile[] = [];
   private flareBursts: FlareBurst[] = [];
+  private discardedTools: DiscardedTool[] = [];
   private nearEscapeHatch = false;
   private lastRun: RunStats | null = null;
   private pendingRun: RunStats | null = null;
@@ -319,6 +323,8 @@ export class DiggerGameEngine {
     this.mobBarkCooldown = 0;
     this.sharpEdgeTimer = 0;
     this.flareBlindTimer = 0;
+    this.goldRushCharge = 0;
+    this.goldRushTimer = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -339,6 +345,7 @@ export class DiggerGameEngine {
     this.fallingRubble = [];
     this.activeFlares = [];
     this.flareBursts = [];
+    this.discardedTools = [];
     this.nearEscapeHatch = false;
     this.pendingRun = null;
     this.deathSequence = null;
@@ -384,8 +391,32 @@ export class DiggerGameEngine {
     if (this.player.powerStrikeTimer > 0) {
       this.player.powerStrikeTimer = Math.max(0, this.player.powerStrikeTimer - dt);
     }
-    if (this.sharpEdgeTimer > 0) this.sharpEdgeTimer = Math.max(0, this.sharpEdgeTimer - dt);
+    if (this.sharpEdgeTimer > 0) {
+      this.sharpEdgeTimer = Math.max(0, this.sharpEdgeTimer - dt);
+      if (this.sharpEdgeTimer === 0) {
+        const px = this.player.x + PLAYER_WIDTH / 2;
+        const py = this.player.y + PLAYER_HEIGHT / 2;
+        this.discardedTools.push({
+          x: px,
+          y: py,
+          vx: -this.player.facing * 135,
+          vy: -250,
+          rot: this.player.aimAngle,
+          vrot: -this.player.facing * 10,
+          life: 0.95,
+          maxLife: 0.95,
+        });
+        soundFx.playDig('clang');
+        this.addFloatingText(px, py - 22, 'OUT OF FUEL!', '#facc15');
+      }
+    }
     if (this.flareBlindTimer > 0) this.flareBlindTimer = Math.max(0, this.flareBlindTimer - dt);
+    if (this.goldRushTimer > 0) {
+      this.goldRushTimer = Math.max(0, this.goldRushTimer - dt);
+      if (this.goldRushTimer === 0) {
+        this.goldRushCharge = 0;
+      }
+    }
     if (this.pointer.moveImpulseTimer > 0) {
       this.pointer.moveImpulseTimer = Math.max(0, this.pointer.moveImpulseTimer - dt);
     }
@@ -415,9 +446,13 @@ export class DiggerGameEngine {
   }
 
   private ensureRowsAhead(): void {
-    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 25;
+    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 12;
     if (this.rows.length < neededRows) {
-      const nextChunk = this.generator.generateRows(this.rows.length, neededRows + 20);
+      const nextChunk = this.generator.generateRows(
+        this.rows.length,
+        neededRows + 12,
+        this.goldRushTimer > 0
+      );
       this.rows.push(...nextChunk);
     }
   }
@@ -828,7 +863,10 @@ export class DiggerGameEngine {
     if (hitAnything) {
       this.digCooldown = cooldown;
       this.player.digSwingTimer = 0.17;
-      if (isPower) {
+      if (this.sharpEdgeTimer > 0) {
+        soundFx.playJackhammer();
+        this.shakeAmount = Math.max(this.shakeAmount, 2.4);
+      } else if (isPower) {
         soundFx.playPowerStrike();
         this.shakeAmount = Math.max(this.shakeAmount, 4.2);
       } else {
@@ -925,7 +963,10 @@ export class DiggerGameEngine {
     }
 
     tile.hp -= damage;
-    if (isPower) {
+    if (this.sharpEdgeTimer > 0) {
+      soundFx.playJackhammer();
+      this.shakeAmount = Math.max(this.shakeAmount, 2.4);
+    } else if (isPower) {
       soundFx.playPowerStrike();
       this.shakeAmount = Math.max(this.shakeAmount, 4.5);
     } else {
@@ -965,17 +1006,21 @@ export class DiggerGameEngine {
       if (roll < 0.35) {
         points += 75;
         this.addFloatingText(cx, cy, 'GOLD TEETH +125', '#fbbf24');
+        this.addGoldRushCharge(15);
       } else if (roll < 0.55) {
         points += 80;
         this.addFloatingText(cx, cy, 'SPOOKED SKELETON +130', '#e2e8f0');
+        this.addGoldRushCharge(5);
       } else {
         this.addFloatingText(cx, cy, 'COFFIN SMASHED!', '#ca8a04');
+        this.addGoldRushCharge(5);
       }
     } else if (tile.type === 'rock') {
       points = 30;
     }
 
-    this.score += points * this.combo;
+    const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+    this.score += points * this.combo * rushMult;
     this.spawnParticles(cx, cy, this.colorForTile(tile.type), 12);
 
     // Trigger unstable gravel above if unsupported
@@ -1012,14 +1057,17 @@ export class DiggerGameEngine {
 
         if (tile.type === 'loot') {
           row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-          this.score += 100 * this.combo;
+          const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+          const gain = 100 * this.combo * rushMult;
+          this.score += gain;
           soundFx.playPickup('loot');
-          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, `+${100 * this.combo}`, '#fbbf24');
+          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, `+${gain}`, '#fbbf24');
+          this.addGoldRushCharge(20);
         } else if (tile.type === 'sharp_edge') {
           row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.sharpEdgeTimer = 7.5;
           soundFx.playPickup('buff');
-          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'RAZOR SHOVEL!', '#38bdf8');
+          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'JACKHAMMER!', '#facc15');
         } else if (tile.type === 'lantern_flare') {
           row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           const fx = c * TILE_SIZE + TILE_SIZE / 2;
@@ -1330,6 +1378,18 @@ export class DiggerGameEngine {
       }
     }
 
+    for (let i = this.discardedTools.length - 1; i >= 0; i--) {
+      const tool = this.discardedTools[i];
+      tool.vy = Math.min(540, tool.vy + 880 * dt);
+      tool.x += tool.vx * dt;
+      tool.y += tool.vy * dt;
+      tool.rot += tool.vrot * dt;
+      tool.life -= dt;
+      if (tool.life <= 0) {
+        this.discardedTools.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -1522,6 +1582,69 @@ export class DiggerGameEngine {
     this.emitHud();
   }
 
+  private addGoldRushCharge(amount: number): void {
+    if (this.goldRushTimer > 0 || amount <= 0) return;
+    this.goldRushCharge = Math.min(100, this.goldRushCharge + amount);
+    if (this.goldRushCharge >= 100) {
+      this.goldRushTimer = 14;
+      this.shakeAmount = Math.max(this.shakeAmount, 4.5);
+      soundFx.playCheckpoint();
+      this.addFloatingText(
+        this.player.x + PLAYER_WIDTH / 2,
+        this.player.y - 18,
+        'GOLD RUSH! 2x GOLD & PICKUPS!',
+        '#facc15'
+      );
+      this.boostRowsForGoldRush();
+      this.emitHud();
+    }
+  }
+
+  private boostRowsForGoldRush(): void {
+    const startRow = Math.max(SURFACE_GROUND_ROW + 2, Math.floor(this.player.y / TILE_SIZE) + 2);
+    const endRow = Math.min(this.rows.length - 1, startRow + 26);
+    let toggleSharp = true;
+
+    for (let r = startRow; r <= endRow; r++) {
+      const row = this.rows[r];
+      if (!row) continue;
+      if (row.some((t) => t.type === 'escape_hatch' || t.type === 'crypt_brick' || t.type === 'pipe')) {
+        continue;
+      }
+      const hasSpecial = row.some((t) => t.type === 'sharp_edge' || t.type === 'lantern_flare');
+      const rel = r - startRow;
+
+      // Every ~4 rows inject a Jackhammer or Flare into an unvisited earth block
+      if (!hasSpecial && rel % 4 === 1) {
+        const candidates: number[] = [];
+        for (let c = 1; c < GRID_COLS - 1; c++) {
+          const type = row[c].type;
+          if (type === 'dirt' || type === 'clay' || type === 'rock') {
+            candidates.push(c);
+          }
+        }
+        if (candidates.length > 0) {
+          const col = candidates[Math.floor(Math.random() * candidates.length)];
+          const pickup = toggleSharp ? 'sharp_edge' : 'lantern_flare';
+          row[col] = { type: pickup, hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
+          toggleSharp = !toggleSharp;
+        }
+      } else if (rel % 3 === 0) {
+        // Sprinkle extra coin piles in remaining rows
+        const candidates: number[] = [];
+        for (let c = 1; c < GRID_COLS - 1; c++) {
+          if (row[c].type === 'dirt' || row[c].type === 'clay') {
+            candidates.push(c);
+          }
+        }
+        if (candidates.length > 0) {
+          const col = candidates[Math.floor(Math.random() * candidates.length)];
+          row[col] = { type: 'loot', hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
+        }
+      }
+    }
+  }
+
   private materialForTile(type: Tile['type']): DigMaterial {
     if (type === 'root') return 'root';
     if (type === 'coffin') return 'wood';
@@ -1562,6 +1685,7 @@ export class DiggerGameEngine {
       suspicion: this.suspicion,
       flareBlindTimer: this.flareBlindTimer,
       sharpEdgeTimer: this.sharpEdgeTimer,
+      goldRushTimer: this.goldRushTimer,
       shakeAmount: this.shakeAmount,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
@@ -1574,6 +1698,7 @@ export class DiggerGameEngine {
       mobBark: this.mobBark,
       activeFlares: this.activeFlares,
       flareBursts: this.flareBursts,
+      discardedTools: this.discardedTools,
     });
   }
 
@@ -1597,6 +1722,8 @@ export class DiggerGameEngine {
       stratumLabel: STRATA_CONFIG[stratum].label,
       sharpEdgeTimer: this.sharpEdgeTimer,
       flareBlindTimer: this.flareBlindTimer,
+      goldRushCharge: Math.round(this.goldRushCharge),
+      goldRushTimer: this.goldRushTimer,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,

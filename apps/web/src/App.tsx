@@ -18,6 +18,8 @@ const INITIAL_HUD: HudSnapshot = {
   stratumLabel: 'Graveyard Loam',
   sharpEdgeTimer: 0,
   flareBlindTimer: 0,
+  goldRushCharge: 0,
+  goldRushTimer: 0,
   nearEscapeHatch: false,
   checkpointsReached: 0,
   obstaclesCleared: 0,
@@ -423,6 +425,42 @@ export default function App() {
               </div>
             </div>
 
+            <div className="meter-wrap" style={{ marginTop: 10 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 12,
+                  color: hud.goldRushTimer > 0 ? '#fde047' : '#fcd34d',
+                }}
+              >
+                <span>
+                  {hud.goldRushTimer > 0 ? 'GOLD RUSH ACTIVE!' : 'Gold Rush Bar'}
+                </span>
+                <strong>
+                  {hud.goldRushTimer > 0
+                    ? `${hud.goldRushTimer.toFixed(1)}s`
+                    : `${hud.goldRushCharge}%`}
+                </strong>
+              </div>
+              <div className="meter-track">
+                <div
+                  className="meter-fill"
+                  style={{
+                    width: `${
+                      hud.goldRushTimer > 0
+                        ? Math.min(100, Math.round((hud.goldRushTimer / 14) * 100))
+                        : hud.goldRushCharge
+                    }%`,
+                    background:
+                      hud.goldRushTimer > 0
+                        ? 'linear-gradient(90deg, #facc15, #f97316)'
+                        : '#eab308',
+                  }}
+                />
+              </div>
+            </div>
+
             <div
               style={{
                 display: 'flex',
@@ -440,11 +478,16 @@ export default function App() {
               <span>Checkpoints: {hud.checkpointsReached}</span>
             </div>
 
-            {(hud.sharpEdgeTimer > 0 || hud.flareBlindTimer > 0) && (
+            {(hud.sharpEdgeTimer > 0 || hud.flareBlindTimer > 0 || hud.goldRushTimer > 0) && (
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                {hud.goldRushTimer > 0 && (
+                  <span className="title-badge" style={{ marginBottom: 0, color: '#fde047' }}>
+                    Gold Rush {hud.goldRushTimer.toFixed(1)}s
+                  </span>
+                )}
                 {hud.sharpEdgeTimer > 0 && (
-                  <span className="title-badge" style={{ marginBottom: 0, color: '#38bdf8' }}>
-                    Razor Shovel {hud.sharpEdgeTimer.toFixed(1)}s
+                  <span className="title-badge" style={{ marginBottom: 0, color: '#facc15' }}>
+                    Jackhammer {hud.sharpEdgeTimer.toFixed(1)}s
                   </span>
                 )}
                 {hud.flareBlindTimer > 0 && (

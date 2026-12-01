@@ -133,4 +133,54 @@ describe('WorldGenerator', () => {
     expect(hitY).toBeGreaterThanOrEqual(5 * TILE_SIZE);
     expect(hitY).toBeLessThan(6 * TILE_SIZE);
   });
+
+  it('spawns lantern flares and razor shovels regularly without clumping', () => {
+    const gen = new WorldGenerator(createSeededRng(99));
+    const rows = gen.generateRows(0, 145);
+
+    const sharpRows: number[] = [];
+    const flareRows: number[] = [];
+
+    for (let r = 10; r < rows.length; r++) {
+      const sharpCount = rows[r].filter((t) => t.type === 'sharp_edge').length;
+      const flareCount = rows[r].filter((t) => t.type === 'lantern_flare').length;
+
+      // Never clump multiple upgrades on the same row
+      expect(sharpCount + flareCount).toBeLessThanOrEqual(1);
+      if (sharpCount === 1) sharpRows.push(r);
+      if (flareCount === 1) flareRows.push(r);
+    }
+
+    expect(sharpRows.length).toBeGreaterThanOrEqual(4);
+    expect(flareRows.length).toBeGreaterThanOrEqual(4);
+
+    for (let i = 1; i < sharpRows.length; i++) {
+      expect(sharpRows[i] - sharpRows[i - 1]).toBeGreaterThanOrEqual(15);
+      expect(sharpRows[i] - sharpRows[i - 1]).toBeLessThanOrEqual(26);
+    }
+    for (let i = 1; i < flareRows.length; i++) {
+      expect(flareRows[i] - flareRows[i - 1]).toBeGreaterThanOrEqual(17);
+      expect(flareRows[i] - flareRows[i - 1]).toBeLessThanOrEqual(28);
+    }
+  });
+
+  it('dramatically increases flare and jackhammer spawns during Gold Rush', () => {
+    const normalGen = new WorldGenerator(createSeededRng(77));
+    const rushGen = new WorldGenerator(createSeededRng(77));
+
+    const normalRows = normalGen.generateRows(0, 120, false);
+    const rushRows = rushGen.generateRows(0, 120, true);
+
+    const countType = (rows: ReturnType<WorldGenerator['generateRows']>, type: string) =>
+      rows.slice(12).reduce((sum, row) => sum + row.filter((t) => t.type === type).length, 0);
+
+    const normalFlares = countType(normalRows, 'lantern_flare');
+    const rushFlares = countType(rushRows, 'lantern_flare');
+    const normalSharps = countType(normalRows, 'sharp_edge');
+    const rushSharps = countType(rushRows, 'sharp_edge');
+
+    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 2);
+    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 2);
+    expect(rushFlares + rushSharps).toBeGreaterThanOrEqual(14);
+  });
 });

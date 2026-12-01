@@ -85,6 +85,8 @@ export interface HudSnapshot {
   stratumLabel: string;
   sharpEdgeTimer: number;
   flareBlindTimer: number;
+  goldRushCharge: number; // 0..100
+  goldRushTimer: number; // >0 when active
   nearEscapeHatch: boolean;
   checkpointsReached: number;
   obstaclesCleared: number;
@@ -185,6 +187,17 @@ export interface FlareBurst {
   duration: number;
 }
 
+export interface DiscardedTool {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vrot: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface RenderState {
   phase: GamePhase;
   introBeat: number;
@@ -197,6 +210,7 @@ export interface RenderState {
   suspicion: number;
   flareBlindTimer: number;
   sharpEdgeTimer: number;
+  goldRushTimer: number;
   shakeAmount: number;
   particles: Particle[];
   floatingTexts: FloatingText[];
@@ -209,4 +223,5 @@ export interface RenderState {
   mobBark: MobBark | null;
   activeFlares: FlareProjectile[];
   flareBursts: FlareBurst[];
+  discardedTools: DiscardedTool[];
 }

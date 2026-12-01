@@ -55,10 +55,47 @@ function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
   return openNeighbors < 3;
 }
 
-function hasEdgeFill(tile: Tile | undefined, edgeMask: number): boolean {
-  if (!tile || !isMergeableEarth(tile.type)) return false;
+function isBuriedCollectible(rows: Tile[][], r: number, c: number, tile: Tile | undefined): boolean {
+  if (!tile) return false;
+  if (tile.type !== 'loot' && tile.type !== 'sharp_edge' && tile.type !== 'lantern_flare') {
+    return false;
+  }
+  return isBuriedInStratum(rows, r, c);
+}
+
+function hasEdgeFillForCell(
+  rows: Tile[][],
+  r: number,
+  c: number,
+  edgeMask: number
+): boolean {
+  const tile = rows[r]?.[c];
+  if (!tile) return false;
+  if (isBuriedCollectible(rows, r, c, tile)) return true;
+  if (!isMergeableEarth(tile.type)) return false;
   const mask = tile.subMask ?? SUB_FULL_MASK;
-  return (mask & edgeMask) === edgeMask;
+  return (mask & edgeMask) !== 0;
+}
+
+function isVisualSubSolid(rows: Tile[][], subRow: number, subCol: number): boolean {
+  if (isSubCellSolid(rows, subRow, subCol)) return true;
+  if (subRow < 0 || subCol < 0 || subCol >= GRID_COLS * SUB_RES) return false;
+  const macroRow = Math.floor(subRow / SUB_RES);
+  const macroCol = Math.floor(subCol / SUB_RES);
+  return isBuriedCollectible(rows, macroRow, macroCol, rows[macroRow]?.[macroCol]);
+}
+
+function isPartiallyCarvedTile(tile: Tile | undefined): boolean {
+  return Boolean(tile && tile.subMask !== undefined && tile.subMask < SUB_FULL_MASK);
+}
+
+function hasPartialNeighbor(rows: Tile[][], r: number, c: number): boolean {
+  return (
+    isPartiallyCarvedTile(rows[r - 1]?.[c]) ||
+    isPartiallyCarvedTile(rows[r + 1]?.[c]) ||
+    (c > 0 && isPartiallyCarvedTile(rows[r]?.[c - 1])) ||
+    (c < GRID_COLS - 1 && isPartiallyCarvedTile(rows[r]?.[c + 1]))
+  );
 }
 
 function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
@@ -68,10 +105,10 @@ function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
   const rightTile = c < GRID_COLS - 1 ? rows[r]?.[c + 1] : undefined;
 
   return {
-    top: hasEdgeFill(topTile, 0xf000),
-    bottom: hasEdgeFill(botTile, 0x000f),
-    left: c === 0 ? true : hasEdgeFill(leftTile, 0x8888),
-    right: c === GRID_COLS - 1 ? true : hasEdgeFill(rightTile, 0x1111),
+    top: hasEdgeFillForCell(rows, r - 1, c, 0xf000),
+    bottom: hasEdgeFillForCell(rows, r + 1, c, 0x000f),
+    left: c === 0 ? true : hasEdgeFillForCell(rows, r, c - 1, 0x8888),
+    right: c === GRID_COLS - 1 ? true : hasEdgeFillForCell(rows, r, c + 1, 0x1111),
     topType: topTile?.type,
     bottomType: botTile?.type,
     leftType: leftTile?.type,
@@ -154,7 +191,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.restore();
   }
 
-  // 6. Player (Digger Rick) + Death-specific character animation
+  // 6. Player (Digger Rick) + Death-specific character animation + Discarded tools
   drawPlayer(
     ctx,
     state.player,
@@ -163,6 +200,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
+  drawDiscardedTools(ctx, state);
 
   // 7. Particles
   for (const p of state.particles) {
@@ -178,17 +216,24 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawDeathOverlayEffects(ctx, state.deathSequence, state.player, state.cameraY);
   }
 
-  // 9. Darkness vignette + Rick's warm lantern glow
+  // 9. Darkness vignette + Rick's warm lantern glow (darkens & squeezes as danger closes in)
   const surfaceAmbient =
     !state.mobAlerted && state.cameraY < 140
       ? stratum.ambientDarkness * 0.4
       : stratum.ambientDarkness;
+  const suspicionPressure = state.mobAlerted ? state.suspicion / 100 : 0;
+  const caveInDistTiles = state.mobAlerted ? (state.player.y - state.collapseY) / TILE_SIZE : 10;
+  const caveInPressure =
+    state.mobAlerted && caveInDistTiles < 3.5 ? Math.max(0, (3.5 - caveInDistTiles) / 3.5) * 0.35 : 0;
+  const closingPressure = Math.min(1, Math.max(suspicionPressure, suspicionPressure * 0.8 + caveInPressure));
+
   drawLanternAndDarkness(
     ctx,
     state.player,
     state.cameraY,
     surfaceAmbient,
-    state.flareBlindTimer > 0
+    state.flareBlindTimer > 0,
+    closingPressure
   );
 
   // 10. Gangster spotlight cone & descending cave-in ceiling (only once alerted!)
@@ -233,7 +278,14 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.restore();
   }
 
-  // 12. Suspicion edge danger pulse
+  // 12. Gold Rush shimmer border & Suspicion edge danger pulse
+  if (state.goldRushTimer > 0 && state.phase === 'playing') {
+    const shimmer = 0.55 + 0.35 * Math.sin(state.time * 10);
+    ctx.strokeStyle = `rgba(250, 204, 21, ${0.42 * shimmer})`;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, CANVAS_WIDTH - 10, CANVAS_HEIGHT - 10);
+  }
+
   if (state.suspicion > 35 && state.phase === 'playing') {
     const intensity = Math.min(0.45, ((state.suspicion - 35) / 65) * 0.45);
     const pulse = 0.7 + 0.3 * Math.sin(state.time * 12);
@@ -453,6 +505,7 @@ function drawEmbeddedStratumBg(
     ctx.fillRect(x, y + 31, s, 6);
     ctx.restore();
     drawExposedEarthRim(ctx, x, y, s, n, '#471a0b');
+    drawMaterialBlendSeam(ctx, rows, r, c, { type: 'clay', hp: 2, maxHp: 2, variant }, x, y, s);
     return 'clay';
   }
 
@@ -480,6 +533,7 @@ function drawEmbeddedStratumBg(
     ctx.stroke();
     ctx.restore();
     drawExposedEarthRim(ctx, x, y, s, n, '#1e2430');
+    drawMaterialBlendSeam(ctx, rows, r, c, { type: 'rock', hp: 3, maxHp: 3, variant }, x, y, s);
     return 'rock';
   }
 
@@ -510,6 +564,7 @@ function drawEmbeddedStratumBg(
     ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
     ctx.fill();
   }
+  drawMaterialBlendSeam(ctx, rows, r, c, { type: 'dirt', hp: 1, maxHp: 1, variant }, x, y, s);
   return 'dirt';
 }
 
@@ -654,9 +709,10 @@ function drawSubCellEarth(
   x: number,
   y: number
 ): void {
-  drawCavernBackdrop(ctx, x, y, TILE_SIZE);
-
   const mask = tile.subMask ?? SUB_FULL_MASK;
+  if (mask < SUB_FULL_MASK) {
+    drawCavernBackdrop(ctx, x, y, TILE_SIZE);
+  }
   const baseColor =
     tile.type === 'clay'
       ? tile.variant % 2 === 0
@@ -679,10 +735,10 @@ function drawSubCellEarth(
 
       const globalSr = r * SUB_RES + sr;
       const globalSc = c * SUB_RES + sc;
-      const topS = isSubCellSolid(rows, globalSr - 1, globalSc);
-      const botS = isSubCellSolid(rows, globalSr + 1, globalSc);
-      const leftS = isSubCellSolid(rows, globalSr, globalSc - 1);
-      const rightS = isSubCellSolid(rows, globalSr, globalSc + 1);
+      const topS = isVisualSubSolid(rows, globalSr - 1, globalSc);
+      const botS = isVisualSubSolid(rows, globalSr + 1, globalSc);
+      const leftS = isVisualSubSolid(rows, globalSr, globalSc - 1);
+      const rightS = isVisualSubSolid(rows, globalSr, globalSc + 1);
 
       const stl = !topS && !leftS ? 6 : 0;
       const str = !topS && !rightS ? 6 : 0;
@@ -737,6 +793,117 @@ function drawSubCellEarth(
       }
     }
   }
+
+  drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, TILE_SIZE);
+}
+
+function earthBlendPriority(type: Tile['type'] | undefined): number {
+  if (type === 'dirt') return 3;
+  if (type === 'clay') return 2;
+  if (type === 'rock') return 1;
+  return 0;
+}
+
+function earthBlendPalette(type: Tile['type']): { main: string; speck: string } {
+  if (type === 'clay') return { main: '#954023', speck: '#b85b38' };
+  if (type === 'rock') return { main: '#475161', speck: '#6b788c' };
+  return { main: '#533420', speck: '#754c30' };
+}
+
+/**
+ * Terraria-style organic scalloped border blending where two different earth
+ * materials (dirt, clay, rock) meet across solid sub-cells.
+ */
+function drawMaterialBlendSeam(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
+  tile: Tile,
+  x: number,
+  y: number,
+  s: number
+): void {
+  const myPriority = earthBlendPriority(tile.type);
+  if (myPriority === 0) return;
+
+  const dirs: Array<{
+    dr: number;
+    dc: number;
+    edge: 'top' | 'bottom' | 'left' | 'right';
+  }> = [
+    { dr: -1, dc: 0, edge: 'top' },
+    { dr: 1, dc: 0, edge: 'bottom' },
+    { dr: 0, dc: -1, edge: 'left' },
+    { dr: 0, dc: 1, edge: 'right' },
+  ];
+
+  for (const { dr, dc, edge } of dirs) {
+    const neighbor = rows[r + dr]?.[c + dc];
+    if (!neighbor || neighbor.type === tile.type) continue;
+    const neighborPriority = earthBlendPriority(neighbor.type);
+    if (neighborPriority <= myPriority) continue;
+
+    const pal = earthBlendPalette(neighbor.type);
+    const seed = (r * 31 + c * 17 + tile.variant) & 7;
+
+    for (let seg = 0; seg < SUB_RES; seg++) {
+      // Confirm both touching sub-cells on this segment are solid before blending
+      let mySolid = false;
+      let nbSolid = false;
+      if (edge === 'top') {
+        mySolid = isVisualSubSolid(rows, r * SUB_RES, c * SUB_RES + seg);
+        nbSolid = isVisualSubSolid(rows, r * SUB_RES - 1, c * SUB_RES + seg);
+      } else if (edge === 'bottom') {
+        mySolid = isVisualSubSolid(rows, r * SUB_RES + SUB_RES - 1, c * SUB_RES + seg);
+        nbSolid = isVisualSubSolid(rows, r * SUB_RES + SUB_RES, c * SUB_RES + seg);
+      } else if (edge === 'left') {
+        mySolid = isVisualSubSolid(rows, r * SUB_RES + seg, c * SUB_RES);
+        nbSolid = isVisualSubSolid(rows, r * SUB_RES + seg, c * SUB_RES - 1);
+      } else {
+        mySolid = isVisualSubSolid(rows, r * SUB_RES + seg, c * SUB_RES + SUB_RES - 1);
+        nbSolid = isVisualSubSolid(rows, r * SUB_RES + seg, c * SUB_RES + SUB_RES);
+      }
+      if (!mySolid || !nbSolid) continue;
+
+      const depth = 4.5 + ((seg + seed) % 3) * 1.6;
+      const offset = seg * SUB_SIZE;
+
+      ctx.fillStyle = pal.main;
+      ctx.beginPath();
+      if (edge === 'top') {
+        ctx.moveTo(x + offset - 0.5, y);
+        ctx.quadraticCurveTo(x + offset + SUB_SIZE * 0.5, y + depth * 1.6, x + offset + SUB_SIZE + 0.5, y);
+      } else if (edge === 'bottom') {
+        ctx.moveTo(x + offset - 0.5, y + s);
+        ctx.quadraticCurveTo(x + offset + SUB_SIZE * 0.5, y + s - depth * 1.6, x + offset + SUB_SIZE + 0.5, y + s);
+      } else if (edge === 'left') {
+        ctx.moveTo(x, y + offset - 0.5);
+        ctx.quadraticCurveTo(x + depth * 1.6, y + offset + SUB_SIZE * 0.5, x, y + offset + SUB_SIZE + 0.5);
+      } else {
+        ctx.moveTo(x + s, y + offset - 0.5);
+        ctx.quadraticCurveTo(x + s - depth * 1.6, y + offset + SUB_SIZE * 0.5, x + s, y + offset + SUB_SIZE + 0.5);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Occasional small transition pebble/clod just past the lobe
+      if ((seg + seed) % 2 === 0) {
+        ctx.fillStyle = pal.speck;
+        ctx.beginPath();
+        if (edge === 'top') {
+          ctx.arc(x + offset + 6, y + depth + 2.5, 2, 0, Math.PI * 2);
+        } else if (edge === 'bottom') {
+          ctx.arc(x + offset + 6, y + s - depth - 2.5, 2, 0, Math.PI * 2);
+        } else if (edge === 'left') {
+          ctx.arc(x + depth + 2.5, y + offset + 6, 2, 0, Math.PI * 2);
+        } else {
+          ctx.arc(x + s - depth - 2.5, y + offset + 6, 2, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+    }
+  }
 }
 
 function drawCavernBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
@@ -761,11 +928,10 @@ function drawTile(
   const br = !n.bottom && !n.right ? 14 : 0;
   const bl = !n.bottom && !n.left ? 14 : 0;
 
-  // Approach 2: Brush-carved earth tiles with partial sub-cell masks
+  // Approach 2: Brush-carved earth tiles (plus intact neighbors touching them)
   if (
     (tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock') &&
-    tile.subMask !== undefined &&
-    tile.subMask < SUB_FULL_MASK
+    ((tile.subMask !== undefined && tile.subMask < SUB_FULL_MASK) || hasPartialNeighbor(rows, r, c))
   ) {
     drawSubCellEarth(ctx, rows, r, c, tile, x, y);
     return;
@@ -809,6 +975,7 @@ function drawTile(
         ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
         ctx.fill();
       }
+      drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
 
@@ -828,6 +995,7 @@ function drawTile(
       ctx.restore();
 
       drawExposedEarthRim(ctx, x, y, s, n, '#471a0b');
+      drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
 
@@ -861,6 +1029,7 @@ function drawTile(
       ctx.restore();
 
       drawExposedEarthRim(ctx, x, y, s, n, '#1e2430');
+      drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
 
@@ -916,7 +1085,7 @@ function drawTile(
     }
 
     case 'root': {
-      // Organic branching tree roots woven directly through seamless dirt/clay
+      // Branching underground taproot & gnarled rootlets woven through the dirt/clay
       const rootSoilKind = r >= 60 && r < 150 ? 'clay' : 'dirt';
       drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n, rootSoilKind);
 
@@ -925,50 +1094,87 @@ function drawTile(
       ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
       ctx.clip();
 
+      // Mirror horizontally on odd variants so neighboring root tiles feel organic
+      if (tile.variant % 2 === 1) {
+        ctx.translate(x + s, y);
+        ctx.scale(-1, 1);
+        ctx.translate(-x, -y);
+      }
+
       ctx.lineCap = 'round';
-      // Secondary fine rootlets
-      ctx.strokeStyle = '#6e3f19';
-      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
+
+      // Fine curling hair-rootlets spreading out into the soil
+      ctx.strokeStyle = '#6b3b16';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(x + 14, y + 16);
-      ctx.quadraticCurveTo(x + 8, y + 32, x + 3, y + s - 4);
-      ctx.moveTo(x + 30, y + 24);
-      ctx.quadraticCurveTo(x + 41, y + 14, x + s - 3, y + 7);
-      ctx.moveTo(x + 24, y + 30);
-      ctx.quadraticCurveTo(x + 28, y + 43, x + 36, y + s - 2);
+      ctx.moveTo(x + 17, y + 18);
+      ctx.quadraticCurveTo(x + 8, y + 21, x + 5, y + 29);
+      ctx.moveTo(x + 31, y + 23);
+      ctx.quadraticCurveTo(x + 41, y + 26, x + 46, y + 34);
+      ctx.moveTo(x + 22, y + 36);
+      ctx.quadraticCurveTo(x + 15, y + 43, x + 11, y + s - 3);
+      ctx.moveTo(x + 32, y + 39);
+      ctx.quadraticCurveTo(x + 39, y + 45, x + 44, y + s - 4);
       ctx.stroke();
 
-      // Main gnarled roots (outer dark bark + inner wood + highlight)
-      ctx.strokeStyle = '#47260d';
-      ctx.lineWidth = 9;
+      // Secondary branching roots (dark bark outline -> warm root wood)
+      const drawRootBranch = (
+        x0: number,
+        y0: number,
+        cx1: number,
+        cy1: number,
+        x1: number,
+        y1: number,
+        w: number
+      ) => {
+        ctx.strokeStyle = '#3f200a';
+        ctx.lineWidth = w + 3;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx1, cy1, x1, y1);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#8d5120';
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx1, cy1, x1, y1);
+        ctx.stroke();
+      };
+
+      drawRootBranch(x + 25, y + 15, x + 13, y + 24, x + 6, y + 42, 4.2);
+      drawRootBranch(x + 28, y + 20, x + 39, y + 28, x + 47, y + 45, 3.6);
+      drawRootBranch(x + 24, y + 29, x + 28, y + 40, x + 23, y + s - 2, 3.2);
+
+      // Main crooked taproot descending from the top edge
+      ctx.strokeStyle = '#3f200a';
+      ctx.lineWidth = 11;
       ctx.beginPath();
-      ctx.moveTo(x + 2, y + 9);
-      ctx.bezierCurveTo(x + 19, y + 16, x + 28, y + 36, x + s - 2, y + s - 8);
-      ctx.moveTo(x + s - 4, y + 12);
-      ctx.quadraticCurveTo(x + s * 0.45, y + s * 0.46, x + 5, y + s - 8);
+      ctx.moveTo(x + 23, y - 1);
+      ctx.bezierCurveTo(x + 30, y + 11, x + 19, y + 20, x + 27, y + 33);
       ctx.stroke();
 
-      ctx.strokeStyle = '#9a5b25';
-      ctx.lineWidth = 5.5;
+      ctx.strokeStyle = '#995923';
+      ctx.lineWidth = 7.2;
       ctx.beginPath();
-      ctx.moveTo(x + 2, y + 9);
-      ctx.bezierCurveTo(x + 19, y + 16, x + 28, y + 36, x + s - 2, y + s - 8);
-      ctx.moveTo(x + s - 4, y + 12);
-      ctx.quadraticCurveTo(x + s * 0.45, y + s * 0.46, x + 5, y + s - 8);
+      ctx.moveTo(x + 23, y - 1);
+      ctx.bezierCurveTo(x + 30, y + 11, x + 19, y + 20, x + 27, y + 33);
       ctx.stroke();
 
-      ctx.strokeStyle = '#c98443';
+      // Bark ridge highlight along the main taproot
+      ctx.strokeStyle = '#c47d3d';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(x + 5, y + 9);
-      ctx.quadraticCurveTo(x + 20, y + 19, x + 37, y + 34);
+      ctx.moveTo(x + 21, y + 2);
+      ctx.bezierCurveTo(x + 27, y + 12, x + 17, y + 20, x + 24, y + 30);
       ctx.stroke();
 
-      // Overlapping soil clods so the roots sit inside the dirt
+      // Soil clods overlapping root bends so it weaves naturally through dirt
       ctx.fillStyle = rootSoilKind === 'clay' ? '#8f3c20' : '#4e311d';
       ctx.beginPath();
-      ctx.ellipse(x + 22, y + 25, 5, 3.2, 0.3, 0, Math.PI * 2);
-      ctx.ellipse(x + 39, y + 38, 4.5, 2.8, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(x + 20, y + 19, 4.5, 2.8, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(x + 34, y + 34, 4.2, 2.6, -0.3, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       break;
@@ -1194,21 +1400,53 @@ function drawTile(
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
         ctx.beginPath();
-        ctx.arc(x + s / 2, y + s / 2 + 1, 13, 0, Math.PI * 2);
+        ctx.ellipse(x + s / 2, y + s / 2 + 4, 16, 11, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       const bob = buried ? 0 : Math.sin(time * 5 + x) * 3;
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(x + s / 2, y + s / 2 + bob, 9.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      const cx = x + s / 2;
+      const cy = y + s / 2 + bob + 2;
+
+      // Pile of stacked gold coins
+      const coins = [
+        { ox: -8, oy: 6 },
+        { ox: 0, oy: 7 },
+        { ox: 8, oy: 6 },
+        { ox: -4, oy: 1 },
+        { ox: 5, oy: 1 },
+        { ox: 0, oy: -4 },
+      ];
+      for (const coin of coins) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.ellipse(cx + coin.ox, cy + coin.oy, 5.8, 3.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.ellipse(cx + coin.ox - 1.2, cy + coin.oy - 0.8, 2.2, 1, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Twinkling sparkle on the top coin
+      if (Math.sin(time * 6 + x) > 0.55) {
+        ctx.strokeStyle = '#fef9c3';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 10);
+        ctx.lineTo(cx, cy - 4);
+        ctx.moveTo(cx - 3, cy - 7);
+        ctx.lineTo(cx + 3, cy - 7);
+        ctx.stroke();
+      }
+
       if (buried) {
         ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
         ctx.beginPath();
-        ctx.ellipse(x + s / 2, y + s / 2 + 9, 11, 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + s / 2, y + s / 2 + 12, 14, 4, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -1221,25 +1459,19 @@ function drawTile(
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
         ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
         ctx.beginPath();
-        ctx.arc(x + s / 2, y + s / 2 + 1, 14, 0, Math.PI * 2);
+        ctx.arc(x + s / 2, y + s / 2 + 1, 15, 0, Math.PI * 2);
         ctx.fill();
       }
       const bob = buried ? 0 : Math.sin(time * 5 + y) * 3;
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.moveTo(x + s / 2, y + 12 + bob);
-      ctx.lineTo(x + s - 12, y + s / 2 + bob);
-      ctx.lineTo(x + s / 2, y + s - 12 + bob);
-      ctx.lineTo(x + 12, y + s / 2 + bob);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      ctx.save();
+      ctx.translate(x + s / 2, y + s / 2 + bob - 5);
+      ctx.rotate(-0.22);
+      drawJackhammerSprite(ctx, false);
+      ctx.restore();
       if (buried) {
         ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
         ctx.beginPath();
-        ctx.ellipse(x + s / 2, y + s / 2 + 11, 11, 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + s / 2, y + s / 2 + 12, 13, 5, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -1361,8 +1593,8 @@ function drawPlayer(
   }
 
   if (buffActive && !death) {
-    ctx.strokeStyle = `rgba(56, 189, 248, ${0.45 + Math.sin(time * 16) * 0.25})`;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + Math.sin(time * 18) * 0.25})`;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(0, 0, 24, 0, Math.PI * 2);
     ctx.stroke();
@@ -1409,8 +1641,36 @@ function drawPlayer(
     ctx.fillRect(player.facing > 0 ? 0 : -11, -17, 11, 3);
   }
 
-  // Shovel + two-handed scooping animation
-  if (drawShovel) {
+  // Tool: Jackhammer when upgrade is active, otherwise Rick's trusty shovel
+  if (drawShovel && buffActive) {
+    const isHammering = player.digSwingTimer > 0;
+    const jitter = isHammering ? Math.sin(time * 95) * 2.4 : Math.sin(time * 28) * 0.7;
+    const thrust = isHammering ? 5 + Math.abs(Math.sin(time * 80)) * 4 : 2;
+    const toolRot = player.aimAngle - Math.PI / 2;
+    const pivotX = Math.cos(player.aimAngle) * (6 + thrust + jitter);
+    const pivotY = Math.sin(player.aimAngle) * (6 + thrust + jitter) + 2;
+
+    if (!handsUp) {
+      ctx.strokeStyle = coatTint;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(player.facing * 5, 1);
+      ctx.lineTo(pivotX - Math.cos(player.aimAngle) * 3, pivotY - Math.sin(player.aimAngle) * 3);
+      ctx.stroke();
+
+      ctx.fillStyle = headTint;
+      ctx.beginPath();
+      ctx.arc(pivotX, pivotY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(toolRot);
+    drawJackhammerSprite(ctx, isHammering);
+    ctx.restore();
+  } else if (drawShovel) {
     const isSwinging = player.digSwingTimer > 0;
     const p = isSwinging ? 1 - Math.min(1, player.digSwingTimer / 0.17) : 0;
     const dir = player.facing;
@@ -1592,21 +1852,79 @@ function drawDeathOverlayEffects(
   }
 }
 
+function drawJackhammerSprite(ctx: CanvasRenderingContext2D, activeSpark: boolean): void {
+  // T-handle grips
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-9, -11, 18, 3.5);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-2, -9, 4, 4);
+
+  // Yellow pneumatic housing
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.roundRect(-5, -5, 10, 15, 2.5);
+  ctx.fill();
+  ctx.strokeStyle = '#a16207';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Dark vents on casing
+  ctx.fillStyle = '#713f12';
+  ctx.fillRect(-3, -1, 6, 2);
+  ctx.fillRect(-3, 3, 6, 2);
+
+  // Steel chuck & chisel bit
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(-2.5, 10, 5, 3);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.moveTo(-2, 13);
+  ctx.lineTo(2, 13);
+  ctx.lineTo(0, 19);
+  ctx.closePath();
+  ctx.fill();
+
+  if (activeSpark) {
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+    ctx.beginPath();
+    ctx.arc(0, 19, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawDiscardedTools(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  for (const tool of state.discardedTools) {
+    const alpha = Math.max(0, Math.min(1, tool.life / tool.maxLife));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(WALL_WIDTH + tool.x, tool.y - state.cameraY);
+    ctx.rotate(tool.rot);
+    drawJackhammerSprite(ctx, false);
+    ctx.restore();
+  }
+}
+
 function drawLanternAndDarkness(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
   cameraY: number,
   darkness: number,
-  flareActive: boolean
+  flareActive: boolean,
+  closingPressure: number
 ): void {
   const cx = WALL_WIDTH + player.x + PLAYER_WIDTH / 2;
   const cy = player.y - cameraY + PLAYER_HEIGHT / 2;
-  const radius = flareActive ? 340 : 225;
 
-  const grad = ctx.createRadialGradient(cx, cy, 42, cx, cy, radius);
+  const baseRadius = flareActive ? 340 : 225;
+  const radius = flareActive ? 340 : baseRadius - closingPressure * 116; // squeezes down to ~109px
+  const innerRadius = flareActive ? 48 : 42 - closingPressure * 24; // tightens clear center to ~18px
+  const outerAlpha = Math.min(0.96, darkness + 0.28 + closingPressure * 0.42);
+  const midAlpha = Math.min(0.86, darkness * 0.6 + closingPressure * 0.36);
+
+  const grad = ctx.createRadialGradient(cx, cy, innerRadius, cx, cy, radius);
   grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  grad.addColorStop(0.65, `rgba(5, 7, 12, ${darkness * 0.6})`);
-  grad.addColorStop(1, `rgba(5, 7, 12, ${Math.min(0.88, darkness + 0.28)})`);
+  grad.addColorStop(0.62, `rgba(6, 5, 10, ${midAlpha.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(6, 4, 8, ${outerAlpha.toFixed(3)})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 }
