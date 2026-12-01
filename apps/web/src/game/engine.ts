@@ -5,6 +5,8 @@ import {
   CHECKPOINT_INTERVAL_ROWS,
   DEPTH_BAR_WIDTH,
   DIG_COOLDOWN,
+  GOLD_RUSH_CLUTCH_EXTEND,
+  GOLD_RUSH_CLUTCH_WINDOW,
   GOLD_RUSH_COFFIN_CHARGE,
   GOLD_RUSH_DURATION,
   GOLD_RUSH_GOLD_TEETH_CHARGE,
@@ -1417,7 +1419,23 @@ export class DiggerGameEngine {
       const gain = 100 * this.combo * rushMult;
       this.score += gain;
       soundFx.playPickup('loot');
-      this.addFloatingText(worldX, worldY - 12, `+${gain}`, '#fbbf24');
+
+      let clutchLabel = '';
+      if (this.goldRushTimer > 0 && this.goldRushTimer < GOLD_RUSH_CLUTCH_WINDOW) {
+        const nextTimer = Math.min(
+          GOLD_RUSH_CLUTCH_WINDOW,
+          this.goldRushTimer + GOLD_RUSH_CLUTCH_EXTEND
+        );
+        const added = nextTimer - this.goldRushTimer;
+        if (added > 0.001) {
+          this.goldRushTimer = nextTimer;
+          this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, nextTimer);
+          clutchLabel = ` +${added.toFixed(1)}s`;
+          this.spawnParticles(worldX, worldY, '#fde047', 6);
+        }
+      }
+
+      this.addFloatingText(worldX, worldY - 12, `+${gain}${clutchLabel}`, '#fbbf24');
       this.addGoldRushCharge(GOLD_RUSH_LOOT_CHARGE);
     } else if (type === 'sharp_edge') {
       this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, 7.5);
