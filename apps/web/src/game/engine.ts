@@ -2814,12 +2814,26 @@ export class DiggerGameEngine {
     if (this.goldRushCharge >= 100) {
       this.goldRushTimer = GOLD_RUSH_DURATION;
       this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
+      const isEnlightened = this.moonshineTimer > 0 && this.nauseaTimer > 0;
+      if (isEnlightened) {
+        const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, GOLD_RUSH_DURATION);
+        this.moonshineTimer = refreshed;
+        this.nauseaTimer = refreshed;
+        this.spawnParticles(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y + PLAYER_HEIGHT / 2,
+          '#e879f9',
+          10
+        );
+      }
       this.shakeAmount = Math.max(this.shakeAmount, 4.5);
       soundFx.playGoldRush();
       this.addFloatingText(
         this.player.x + PLAYER_WIDTH / 2,
         this.player.y - 18,
-        'GOLD RUSH! IMMORTAL + 2x GOLD!',
+        isEnlightened
+          ? 'GOLD RUSH! ENLIGHTENED REFRESHED!'
+          : 'GOLD RUSH! IMMORTAL + 2x GOLD!',
         '#facc15'
       );
       this.boostRowsForGoldRush();
