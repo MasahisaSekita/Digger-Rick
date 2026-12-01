@@ -209,7 +209,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 
     nauseaBuffer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     nauseaBuffer.ctx.globalAlpha = 1;
-    renderWorldScene(nauseaBuffer.ctx, state, stratum, goldRushIntensity, nauseaIntensity);
+    renderWorldScene(nauseaBuffer.ctx, state, stratumId, stratum, goldRushIntensity, nauseaIntensity);
 
     ctx.save();
     const cx = CANVAS_WIDTH / 2;
@@ -279,7 +279,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
     ctx.restore();
   } else {
-    renderWorldScene(ctx, state, stratum, goldRushIntensity, nauseaIntensity);
+    renderWorldScene(ctx, state, stratumId, stratum, goldRushIntensity, nauseaIntensity);
   }
 
   // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain)
@@ -315,6 +315,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 function renderWorldScene(
   ctx: CanvasRenderingContext2D,
   state: RenderState,
+  stratumId: StratumId,
   stratum: (typeof STRATA_CONFIG)[keyof typeof STRATA_CONFIG],
   goldRushIntensity: number,
   nauseaIntensity: number
@@ -325,6 +326,9 @@ function renderWorldScene(
   bgGrad.addColorStop(1, stratum.bgBottom);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // 1b. Non-interactive scenic parallax vista per underground layer
+  drawLayerVista(ctx, state, stratumId);
 
   // 2. Graveyard night sky & surface mobsters near top
   if (state.cameraY < 260) {
@@ -711,6 +715,480 @@ function drawWorldBoundaryWalls(
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(rightEdgeScreenX, wallTopY, 3, CANVAS_HEIGHT - wallTopY);
   }
+}
+
+let activeVistaStratum: StratumId | null = null;
+let prevVistaStratum: StratumId | null = null;
+let vistaTransitionStart = -1;
+const VISTA_CROSSFADE_SEC = 0.75;
+
+function drawLayerVista(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  stratumId: StratumId
+): void {
+  const vistaTopY = Math.max(0, SURFACE_GROUND_ROW * TILE_SIZE - state.cameraY);
+  if (vistaTopY >= CANVAS_HEIGHT) return;
+
+  if (state.time < 0.25 || activeVistaStratum === null) {
+    activeVistaStratum = stratumId;
+    prevVistaStratum = null;
+    vistaTransitionStart = -1;
+  } else if (stratumId !== activeVistaStratum) {
+    prevVistaStratum = activeVistaStratum;
+    activeVistaStratum = stratumId;
+    vistaTransitionStart = state.time;
+  }
+
+  let blend = 1;
+  if (prevVistaStratum !== null && vistaTransitionStart >= 0) {
+    blend = Math.min(1, Math.max(0, (state.time - vistaTransitionStart) / VISTA_CROSSFADE_SEC));
+    if (blend >= 1) {
+      prevVistaStratum = null;
+      vistaTransitionStart = -1;
+    }
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, vistaTopY, CANVAS_WIDTH, CANVAS_HEIGHT - vistaTopY);
+  ctx.clip();
+
+  if (prevVistaStratum !== null && blend < 1) {
+    drawSingleLayerVista(ctx, prevVistaStratum, state.cameraX, state.cameraY, state.time, 1 - blend);
+  }
+  drawSingleLayerVista(ctx, activeVistaStratum, state.cameraX, state.cameraY, state.time, blend);
+
+  // Soft transition shadow right beneath surface grass so dirt vista emerges naturally
+  if (vistaTopY > 0 && vistaTopY < CANVAS_HEIGHT) {
+    const fadeGrad = ctx.createLinearGradient(0, vistaTopY, 0, vistaTopY + 30);
+    fadeGrad.addColorStop(0, 'rgba(8, 6, 6, 0.78)');
+    fadeGrad.addColorStop(1, 'rgba(8, 6, 6, 0)');
+    ctx.fillStyle = fadeGrad;
+    ctx.fillRect(0, vistaTopY, CANVAS_WIDTH, 30);
+  }
+
+  ctx.restore();
+}
+
+function iterateParallaxBands(
+  cameraX: number,
+  cameraY: number,
+  parallaxX: number,
+  parallaxY: number,
+  periodX: number,
+  periodY: number,
+  phaseStepX: number,
+  drawCell: (x: number, y: number) => void
+): void {
+  const scrollY = cameraY * parallaxY;
+  const firstBand = Math.floor(scrollY / periodY) - 1;
+  const lastBand = Math.floor((scrollY + CANVAS_HEIGHT) / periodY) + 1;
+
+  for (let band = firstBand; band <= lastBand; band++) {
+    const y = band * periodY - scrollY;
+    const phaseX = (((band * phaseStepX) % periodX) + periodX) % periodX;
+    const scrollX = cameraX * parallaxX + phaseX;
+    const firstCol = Math.floor(scrollX / periodX) - 1;
+    const lastCol = Math.floor((scrollX + CANVAS_WIDTH) / periodX) + 1;
+
+    for (let col = firstCol; col <= lastCol; col++) {
+      const x = col * periodX - scrollX;
+      drawCell(x, y);
+    }
+  }
+}
+
+function drawSingleLayerVista(
+  ctx: CanvasRenderingContext2D,
+  stratumId: StratumId,
+  cameraX: number,
+  cameraY: number,
+  time: number,
+  alpha: number
+): void {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  switch (stratumId) {
+    case 'topsoil':
+      drawTopsoilVista(ctx, cameraX, cameraY);
+      break;
+    case 'clay_mains':
+      drawClayMainsVista(ctx, cameraX, cameraY);
+      break;
+    case 'crypts':
+      drawCryptsVista(ctx, cameraX, cameraY, time);
+      break;
+    case 'bedrock':
+      drawBedrockVista(ctx, cameraX, cameraY);
+      break;
+    case 'ancient_ruins':
+      drawAncientRuinsVista(ctx, cameraX, cameraY, time);
+      break;
+    case 'hollow_earth':
+      drawHollowEarthVista(ctx, cameraX, cameraY, time);
+      break;
+    case 'infernal_core':
+      drawInfernalCoreVista(ctx, cameraX, cameraY, time);
+      break;
+  }
+
+  ctx.restore();
+}
+
+function drawTopsoilVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number
+): void {
+  // Far: rolling subterranean earth strata & dim root hollows
+  iterateParallaxBands(cameraX, cameraY, 0.14, 0.12, 320, 380, 137, (x, y) => {
+    ctx.fillStyle = 'rgba(64, 41, 24, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(x, y + 380);
+    ctx.lineTo(x, y + 230);
+    ctx.quadraticCurveTo(x + 85, y + 195, x + 165, y + 225);
+    ctx.quadraticCurveTo(x + 245, y + 252, x + 320, y + 230);
+    ctx.lineTo(x + 320, y + 380);
+    ctx.closePath();
+    ctx.fill();
+
+    // Faint subterranean tomb niches
+    ctx.fillStyle = 'rgba(20, 12, 7, 0.42)';
+    ctx.fillRect(x + 70, y + 140, 26, 42);
+    ctx.fillRect(x + 215, y + 158, 22, 36);
+  });
+
+  // Mid: gnarled buried root tendrils & earthen overhangs
+  iterateParallaxBands(cameraX, cameraY, 0.28, 0.24, 280, 340, 97, (x, y) => {
+    ctx.strokeStyle = 'rgba(46, 28, 16, 0.46)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x + 42, y);
+    ctx.quadraticCurveTo(x + 56, y + 72, x + 34, y + 138);
+    ctx.moveTo(x + 195, y);
+    ctx.quadraticCurveTo(x + 178, y + 60, x + 206, y + 118);
+    ctx.stroke();
+
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 48, y + 54);
+    ctx.quadraticCurveTo(x + 74, y + 86, x + 66, y + 124);
+    ctx.stroke();
+  });
+}
+
+function drawClayMainsVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number
+): void {
+  // Far: dim arched brick sewer conduits & cistern shadows
+  iterateParallaxBands(cameraX, cameraY, 0.15, 0.14, 300, 360, 149, (x, y) => {
+    ctx.fillStyle = 'rgba(72, 48, 38, 0.26)';
+    ctx.fillRect(x + 28, y + 90, 92, 180);
+    ctx.fillRect(x + 176, y + 115, 84, 155);
+
+    // Recessed sewer arch openings
+    ctx.fillStyle = 'rgba(18, 14, 16, 0.46)';
+    ctx.beginPath();
+    ctx.arc(x + 74, y + 155, 28, Math.PI, 0);
+    ctx.lineTo(x + 102, y + 250);
+    ctx.lineTo(x + 46, y + 250);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle murky water band along culvert floor
+    ctx.fillStyle = 'rgba(56, 86, 102, 0.16)';
+    ctx.fillRect(x, y + 266, 300, 14);
+  });
+
+  // Mid: iron drainage pipes & riveted structural girders
+  iterateParallaxBands(cameraX, cameraY, 0.3, 0.26, 260, 320, 113, (x, y) => {
+    ctx.fillStyle = 'rgba(34, 28, 32, 0.5)';
+    ctx.fillRect(x + 24, y, 12, 320);
+    ctx.fillRect(x + 168, y + 40, 10, 280);
+    ctx.fillRect(x, y + 118, 260, 10);
+
+    // Pipe flange collars
+    ctx.fillStyle = 'rgba(66, 52, 48, 0.38)';
+    ctx.fillRect(x + 20, y + 114, 20, 18);
+    ctx.fillRect(x + 164, y + 190, 18, 10);
+  });
+}
+
+function drawCryptsVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number,
+  time: number
+): void {
+  // Far: pointed gothic catacomb arcades & spire silhouettes
+  iterateParallaxBands(cameraX, cameraY, 0.15, 0.14, 300, 380, 163, (x, y) => {
+    ctx.fillStyle = 'rgba(66, 58, 96, 0.24)';
+    for (let i = 0; i < 2; i++) {
+      const ax = x + i * 150 + 25;
+      ctx.beginPath();
+      ctx.moveTo(ax, y + 310);
+      ctx.lineTo(ax, y + 150);
+      ctx.quadraticCurveTo(ax + 50, y + 86, ax + 100, y + 150);
+      ctx.lineTo(ax + 100, y + 310);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Dim cool spectral wisp
+    const driftY = Math.sin(time * 1.1 + x * 0.02) * 8;
+    ctx.fillStyle = 'rgba(139, 152, 214, 0.15)';
+    ctx.beginPath();
+    ctx.arc(x + 150, y + 185 + driftY, 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Mid: tall fluted stone columns & ossuary alcoves
+  iterateParallaxBands(cameraX, cameraY, 0.3, 0.25, 240, 340, 89, (x, y) => {
+    ctx.fillStyle = 'rgba(30, 26, 46, 0.56)';
+    ctx.fillRect(x + 36, y, 24, 340);
+    ctx.fillRect(x + 28, y + 20, 40, 12);
+    ctx.fillRect(x + 28, y + 290, 40, 14);
+    ctx.fillRect(x + 148, y + 60, 18, 280);
+  });
+}
+
+function drawBedrockVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number
+): void {
+  // Far: abyssal stalactite fangs & jagged mountain teeth
+  iterateParallaxBands(cameraX, cameraY, 0.16, 0.14, 320, 400, 173, (x, y) => {
+    ctx.fillStyle = 'rgba(54, 68, 94, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(x, y + 400);
+    ctx.lineTo(x + 48, y + 225);
+    ctx.lineTo(x + 95, y + 295);
+    ctx.lineTo(x + 168, y + 170);
+    ctx.lineTo(x + 238, y + 275);
+    ctx.lineTo(x + 285, y + 215);
+    ctx.lineTo(x + 320, y + 400);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hanging stalactites
+    ctx.fillStyle = 'rgba(34, 42, 62, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(x + 60, y);
+    ctx.lineTo(x + 76, y + 96);
+    ctx.lineTo(x + 92, y);
+    ctx.moveTo(x + 210, y);
+    ctx.lineTo(x + 230, y + 118);
+    ctx.lineTo(x + 250, y);
+    ctx.fill();
+  });
+
+  // Mid: abandoned deep-mine scaffolding towers & hoist cables
+  iterateParallaxBands(cameraX, cameraY, 0.32, 0.26, 280, 350, 109, (x, y) => {
+    ctx.fillStyle = 'rgba(22, 26, 38, 0.56)';
+    ctx.fillRect(x + 54, y + 20, 8, 330);
+    ctx.fillRect(x + 124, y + 20, 8, 330);
+    ctx.fillRect(x + 50, y + 110, 86, 7);
+    ctx.fillRect(x + 50, y + 230, 86, 7);
+
+    ctx.strokeStyle = 'rgba(28, 34, 48, 0.48)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + 58, y + 114);
+    ctx.lineTo(x + 128, y + 230);
+    ctx.moveTo(x + 128, y + 114);
+    ctx.lineTo(x + 58, y + 230);
+    ctx.stroke();
+
+    // Vertical hoist cable
+    ctx.fillStyle = 'rgba(84, 98, 128, 0.22)';
+    ctx.fillRect(x + 225, y, 2, 350);
+  });
+}
+
+function drawAncientRuinsVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number,
+  time: number
+): void {
+  // Far: sunken subterranean city — stepped ziggurat, obelisks, collapsed domes & viaduct arches
+  iterateParallaxBands(cameraX, cameraY, 0.16, 0.14, 360, 410, 191, (x, y) => {
+    // Distant temple horizon silhouette
+    ctx.fillStyle = 'rgba(88, 72, 52, 0.24)';
+    // Stepped ziggurat
+    ctx.fillRect(x + 36, y + 215, 118, 195);
+    ctx.fillRect(x + 54, y + 178, 82, 37);
+    ctx.fillRect(x + 72, y + 148, 46, 30);
+    // Tall obelisk + broken spire
+    ctx.beginPath();
+    ctx.moveTo(x + 195, y + 410);
+    ctx.lineTo(x + 201, y + 135);
+    ctx.lineTo(x + 212, y + 118);
+    ctx.lineTo(x + 223, y + 135);
+    ctx.lineTo(x + 229, y + 410);
+    ctx.closePath();
+    ctx.fill();
+    // Ruined viaduct block & arch
+    ctx.fillRect(x + 252, y + 192, 92, 218);
+
+    // Cutout temple & aqueduct arches
+    ctx.fillStyle = 'rgba(18, 15, 13, 0.48)';
+    ctx.beginPath();
+    ctx.arc(x + 298, y + 255, 22, Math.PI, 0);
+    ctx.lineTo(x + 320, y + 320);
+    ctx.lineTo(x + 276, y + 320);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle warm sanctuary torch flicker inside ziggurat doorway (muted so never confused with gold loot)
+    const torchAlpha = 0.14 + Math.sin(time * 4.5 + x * 0.03) * 0.04;
+    ctx.fillStyle = `rgba(217, 138, 66, ${torchAlpha.toFixed(3)})`;
+    ctx.fillRect(x + 90, y + 192, 10, 16);
+  });
+
+  // Mid: shattered stone colonnades & broken temple lintels
+  iterateParallaxBands(cameraX, cameraY, 0.32, 0.26, 280, 360, 127, (x, y) => {
+    ctx.fillStyle = 'rgba(42, 34, 26, 0.54)';
+    ctx.fillRect(x + 28, y + 85, 22, 275);
+    ctx.fillRect(x + 112, y + 125, 22, 235);
+    // Cracked top lintel spanning intact column
+    ctx.fillRect(x + 16, y + 72, 118, 14);
+    // Snapped pillar stump
+    ctx.fillRect(x + 210, y + 210, 24, 150);
+  });
+}
+
+function drawHollowEarthVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number,
+  time: number
+): void {
+  // Far: vast underground canyon cliffs, bioluminescent waterfalls & primordial jungle canopy horizon
+  iterateParallaxBands(cameraX, cameraY, 0.15, 0.14, 340, 420, 179, (x, y) => {
+    // Distant mossy cliff masses
+    ctx.fillStyle = 'rgba(26, 62, 54, 0.3)';
+    ctx.beginPath();
+    ctx.moveTo(x, y + 420);
+    ctx.lineTo(x, y + 150);
+    ctx.lineTo(x + 92, y + 140);
+    ctx.lineTo(x + 128, y + 235);
+    ctx.lineTo(x + 225, y + 220);
+    ctx.lineTo(x + 275, y + 135);
+    ctx.lineTo(x + 340, y + 165);
+    ctx.lineTo(x + 340, y + 420);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing subterranean waterfall plunging down the canyon cliff
+    const fallGrad = ctx.createLinearGradient(0, y + 140, 0, y + 365);
+    fallGrad.addColorStop(0, 'rgba(64, 196, 180, 0.22)');
+    fallGrad.addColorStop(1, 'rgba(45, 148, 142, 0.04)');
+    ctx.fillStyle = fallGrad;
+    ctx.fillRect(x + 162, y + 145, 24, 220);
+
+    // Misty pool shimmer at base
+    ctx.fillStyle = 'rgba(72, 214, 194, 0.12)';
+    ctx.beginPath();
+    ctx.ellipse(x + 174, y + 362, 42, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Mid: giant subterranean jungle trees, giant mushrooms, swaying hanging vines & fireflies
+  iterateParallaxBands(cameraX, cameraY, 0.3, 0.25, 290, 360, 131, (x, y) => {
+    // Giant jungle tree trunk & layered canopy silhouette
+    ctx.fillStyle = 'rgba(16, 40, 33, 0.54)';
+    ctx.fillRect(x + 48, y + 115, 24, 245);
+    ctx.beginPath();
+    ctx.ellipse(x + 60, y + 112, 68, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant underground cap mushroom silhouette
+    ctx.fillRect(x + 206, y + 195, 14, 165);
+    ctx.beginPath();
+    ctx.ellipse(x + 213, y + 192, 44, 18, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    // Swaying hanging liana vines
+    const sway = Math.sin(time * 1.15 + x * 0.04) * 6;
+    ctx.strokeStyle = 'rgba(24, 58, 44, 0.5)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 135, y);
+    ctx.quadraticCurveTo(x + 135 + sway, y + 72, x + 130 + sway * 1.2, y + 142);
+    ctx.moveTo(x + 260, y);
+    ctx.quadraticCurveTo(x + 260 - sway, y + 58, x + 264 - sway, y + 115);
+    ctx.stroke();
+
+    // Drifting bioluminescent spore / firefly mote
+    const fx = x + 158 + Math.sin(time * 1.4 + y * 0.03) * 14;
+    const fy = y + 225 + Math.cos(time * 1.7 + x * 0.02) * 10;
+    ctx.fillStyle = 'rgba(94, 234, 212, 0.22)';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawInfernalCoreVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number,
+  time: number
+): void {
+  // Far: jagged obsidian spires, nether citadels & molten lava rivers / cascades
+  iterateParallaxBands(cameraX, cameraY, 0.16, 0.14, 340, 410, 167, (x, y) => {
+    // Crimson magma horizon haze
+    const haze = ctx.createLinearGradient(0, y + 210, 0, y + 410);
+    haze.addColorStop(0, 'rgba(120, 24, 14, 0)');
+    haze.addColorStop(1, 'rgba(153, 36, 18, 0.22)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(x, y + 210, 340, 200);
+
+    // Jagged obsidian caldera & fortress silhouette
+    ctx.fillStyle = 'rgba(34, 14, 18, 0.52)';
+    ctx.beginPath();
+    ctx.moveTo(x, y + 410);
+    ctx.lineTo(x + 34, y + 200);
+    ctx.lineTo(x + 76, y + 268);
+    ctx.lineTo(x + 122, y + 130);
+    ctx.lineTo(x + 162, y + 245);
+    ctx.lineTo(x + 215, y + 185);
+    ctx.lineTo(x + 260, y + 250);
+    ctx.lineTo(x + 305, y + 150);
+    ctx.lineTo(x + 340, y + 260);
+    ctx.lineTo(x + 340, y + 410);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing molten lava falls pouring down obsidian ridges
+    const lavaPulse = 0.22 + Math.sin(time * 2.8 + x * 0.03) * 0.04;
+    ctx.fillStyle = `rgba(220, 74, 24, ${lavaPulse.toFixed(3)})`;
+    ctx.fillRect(x + 182, y + 195, 14, 175);
+    ctx.fillRect(x + 280, y + 225, 9, 145);
+
+    // Distant magma river ribbon
+    ctx.fillStyle = 'rgba(205, 62, 18, 0.18)';
+    ctx.fillRect(x, y + 362, 340, 12);
+  });
+
+  // Mid: basalt archway pillars, hanging obsidian chains & rising ember specks
+  iterateParallaxBands(cameraX, cameraY, 0.32, 0.26, 260, 340, 103, (x, y) => {
+    ctx.fillStyle = 'rgba(22, 10, 12, 0.6)';
+    ctx.fillRect(x + 38, y, 22, 340);
+    ctx.fillRect(x + 184, y + 48, 16, 292);
+
+    // Rising faint ember spark
+    const rise = ((time * 26 + x) % 140);
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
+    ctx.fillRect(x + 112 + Math.sin(time * 2 + y) * 6, y + 290 - rise, 3, 3);
+  });
 }
 
 const DEPTH_GAUGE_THEMES: Record<

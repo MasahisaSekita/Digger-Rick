@@ -1,8 +1,30 @@
 export type DigMaterial = 'dirt' | 'root' | 'wood' | 'stone' | 'clang';
-export type MusicMode = 'none' | 'moonshine' | 'mushroom' | 'enlightened';
+
+export interface MusicLayers {
+  moonshine: boolean;
+  mushroom: boolean;
+  goldRush: boolean;
+}
 
 const MUSIC_STEP_SEC = 60 / 132 / 4; // 132 BPM 16th notes (~113.6ms)
 const MUSIC_LOOP_STEPS = 32;
+
+const GOLD_RUSH_BELL_NOTES: readonly (number | null)[] = [
+  // Sparkling golden octave chimes locked to the D-minor progression
+  1174.66, null, 880.0, 1174.66, 1396.91, null, 1174.66, null,
+  1046.5, null, 880.0, 1046.5, 1318.51, null, 1174.66, null,
+  1174.66, null, 932.33, 1174.66, 1567.98, null, 1396.91, null,
+  1318.51, null, 1108.73, 1318.51, 1760.0, null, 1318.51, null,
+];
+
+const GOLD_RUSH_BRASS_CHORDS: Readonly<Record<number, readonly [number, number]>> = {
+  0: [146.83, 220.0], // D3 + A3
+  6: [174.61, 261.63], // F3 + C4
+  12: [146.83, 220.0], // D3 + A3
+  16: [196.0, 293.66], // G3 + D4
+  22: [174.61, 261.63], // F3 + C4
+  26: [220.0, 329.63], // A3 + E4
+};
 
 // 2-bar D-minor / Dorian progression shared across Moonshine, Mushroom & Enlightened stems
 const MOONSHINE_BASS_NOTES: readonly (number | null)[] = [
@@ -58,7 +80,7 @@ class SoundFX {
   private lastSteamAt = 0;
   private lastGravelAt = 0;
   private musicBus: GainNode | null = null;
-  private musicMode: MusicMode = 'none';
+  private musicActive = false;
   private musicStep = 0;
   private nextStepTime = 0;
 
@@ -80,7 +102,7 @@ class SoundFX {
   private syncMusicMute(): void {
     if (this.muted && this.musicBus && this.ctx) {
       this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
-      this.musicMode = 'none';
+      this.musicActive = false;
     }
   }
 
@@ -711,12 +733,17 @@ class SoundFX {
     return this.musicBus;
   }
 
-  updateMusic(mode: MusicMode): void {
-    if (this.muted || mode === 'none') {
-      if (this.musicMode !== 'none' && this.musicBus && this.ctx) {
+  updateMusic(layers: MusicLayers | null): void {
+    const anyActive =
+      !this.muted &&
+      layers !== null &&
+      (layers.moonshine || layers.mushroom || layers.goldRush);
+
+    if (!anyActive || !layers) {
+      if (this.musicActive && this.musicBus && this.ctx) {
         this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.06);
       }
-      this.musicMode = 'none';
+      this.musicActive = false;
       return;
     }
 
@@ -726,20 +753,22 @@ class SoundFX {
     const bus = this.ensureMusicBus(ctx);
     const now = ctx.currentTime;
 
-    if (this.musicMode === 'none') {
+    if (!this.musicActive) {
       this.musicStep = 0;
       this.nextStepTime = now + 0.04;
     } else if (this.nextStepTime < now - 0.15) {
       this.nextStepTime = now + 0.02;
     }
-    this.musicMode = mode;
+    this.musicActive = true;
 
-    const targetGain = mode === 'enlightened' ? 0.56 : 0.44;
+    const activeCount =
+      (layers.moonshine ? 1 : 0) + (layers.mushroom ? 1 : 0) + (layers.goldRush ? 1 : 0);
+    const targetGain = activeCount >= 3 ? 0.58 : activeCount === 2 ? 0.52 : 0.44;
     bus.gain.setTargetAtTime(targetGain, now, 0.08);
 
     const scheduleAhead = now + 0.12;
     while (this.nextStepTime < scheduleAhead) {
-      this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, mode);
+      this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, layers);
       this.nextStepTime += MUSIC_STEP_SEC;
       this.musicStep = (this.musicStep + 1) % MUSIC_LOOP_STEPS;
     }
@@ -750,11 +779,13 @@ class SoundFX {
     bus: GainNode,
     step: number,
     baseTime: number,
-    mode: Exclude<MusicMode, 'none'>
+    layers: MusicLayers
   ): void {
-    const playMoonshine = mode === 'moonshine' || mode === 'enlightened';
-    const playMushroom = mode === 'mushroom' || mode === 'enlightened';
-    const isEnlightened = mode === 'enlightened';
+    const playMoonshine = layers.moonshine;
+    const playMushroom = layers.mushroom;
+    const playGoldRush = layers.goldRush;
+    const isEnlightened = playMoonshine && playMushroom;
+    const fullClimax = isEnlightened && playGoldRush;
 
     // Subtle swing on off-beat 16ths gives Moonshine / Enlightened a lively noir bounce
     const t = baseTime + (playMoonshine && step % 2 === 1 ? 0.011 : 0);
@@ -768,7 +799,7 @@ class SoundFX {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(bassFreq, t);
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(isEnlightened ? 0.13 : 0.15, t + 0.012);
+        g.gain.linearRampToValueAtTime(isEnlightened ? 0.12 : 0.15, t + 0.012);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
         osc.connect(g);
         g.connect(bus);
@@ -784,7 +815,7 @@ class SoundFX {
           osc.type = 'triangle';
           osc.frequency.setValueAtTime(chord[i], t);
           g.gain.setValueAtTime(0.001, t);
-          g.gain.linearRampToValueAtTime(0.042, t + 0.008);
+          g.gain.linearRampToValueAtTime(fullClimax ? 0.032 : 0.042, t + 0.008);
           g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
           osc.connect(g);
           g.connect(bus);
@@ -820,7 +851,7 @@ class SoundFX {
         filter.frequency.setValueAtTime(isEnlightened ? 2100 : 1450, t);
 
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(isEnlightened ? 0.055 : 0.075, t + 0.015);
+        g.gain.linearRampToValueAtTime(fullClimax ? 0.042 : isEnlightened ? 0.055 : 0.075, t + 0.015);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
 
         oscA.connect(filter);
@@ -844,7 +875,7 @@ class SoundFX {
           pad.type = 'sine';
           pad.frequency.setValueAtTime(freq, t);
           g.gain.setValueAtTime(0.001, t);
-          g.gain.linearRampToValueAtTime(0.05, t + 0.35);
+          g.gain.linearRampToValueAtTime(fullClimax ? 0.036 : 0.05, t + 0.35);
           g.gain.exponentialRampToValueAtTime(0.001, t + 1.7);
           pad.connect(g);
           g.connect(bus);
@@ -854,8 +885,8 @@ class SoundFX {
       }
     }
 
-    // 3. Enlightened Epic Layer (combined Moonshine + Mushrooms + driving drums + soaring lead!)
-    if (isEnlightened) {
+    // 3. Enlightened / Gold Rush Driving Percussion & Heroic Lead
+    if (isEnlightened || playGoldRush) {
       // Quarter-note kick punch
       if (step % 4 === 0) {
         const kick = ctx.createOscillator();
@@ -863,7 +894,7 @@ class SoundFX {
         kick.type = 'sine';
         kick.frequency.setValueAtTime(140, t);
         kick.frequency.exponentialRampToValueAtTime(38, t + 0.11);
-        kg.gain.setValueAtTime(0.22, t);
+        kg.gain.setValueAtTime(playGoldRush && !isEnlightened ? 0.2 : 0.22, t);
         kg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
         kick.connect(kg);
         kg.connect(bus);
@@ -871,14 +902,14 @@ class SoundFX {
         kick.stop(t + 0.13);
       }
 
-      // Snare backbeat on beats 2 & 4
-      if (step % 8 === 4) {
+      // Snare backbeat on beats 2 & 4 during Enlightened (or climax)
+      if (isEnlightened && step % 8 === 4) {
         const snare = this.createNoiseSource(ctx, 0.1, 0.3);
         const sf = ctx.createBiquadFilter();
         sf.type = 'bandpass';
         sf.frequency.setValueAtTime(1450, t);
         const sg = ctx.createGain();
-        sg.gain.setValueAtTime(0.11, t);
+        sg.gain.setValueAtTime(0.105, t);
         sg.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
         snare.connect(sf);
         sf.connect(sg);
@@ -886,22 +917,27 @@ class SoundFX {
         snare.start(t);
       }
 
-      // Driving off-beat hi-hats + turn-around fills
-      if (step % 2 === 1 || step >= 30) {
-        const hat = this.createNoiseSource(ctx, 0.045, 0.25);
+      // Off-beat hi-hats (plus extra 16th golden tambourine shimmer in Gold Rush!)
+      if (step % 2 === 1 || step >= 30 || playGoldRush) {
+        const hat = this.createNoiseSource(ctx, 0.04, 0.22);
         const hf = ctx.createBiquadFilter();
         hf.type = 'highpass';
-        hf.frequency.setValueAtTime(6200, t);
+        hf.frequency.setValueAtTime(playGoldRush ? 7400 : 6200, t);
         const hg = ctx.createGain();
-        hg.gain.setValueAtTime(step % 4 === 2 || step >= 30 ? 0.055 : 0.035, t);
-        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        const accent = step % 4 === 2 || step >= 30;
+        hg.gain.setValueAtTime(
+          playGoldRush ? (accent ? 0.045 : 0.025) : accent ? 0.055 : 0.035,
+          t
+        );
+        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
         hat.connect(hf);
         hf.connect(hg);
         hg.connect(bus);
         hat.start(t);
       }
+    }
 
-      // Heroic synth lead melody + octave sparkle
+    if (isEnlightened) {
       const lead = ENLIGHTENED_LEAD_NOTES[step];
       if (lead) {
         const dur = lead.steps * MUSIC_STEP_SEC;
@@ -921,7 +957,7 @@ class SoundFX {
         leadFilter.frequency.exponentialRampToValueAtTime(950, t + dur);
 
         lg.gain.setValueAtTime(0.001, t);
-        lg.gain.linearRampToValueAtTime(0.068, t + 0.018);
+        lg.gain.linearRampToValueAtTime(fullClimax ? 0.052 : 0.068, t + 0.018);
         lg.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.04);
 
         leadOsc.connect(leadFilter);
@@ -933,6 +969,61 @@ class SoundFX {
         octOsc.start(t);
         leadOsc.stop(t + dur + 0.05);
         octOsc.stop(t + dur + 0.05);
+      }
+    }
+
+    // 4. Gold Rush Layer: shimmering golden bell arps, driving pulse bass (if Moonshine absent), & royal brass fifths
+    if (playGoldRush) {
+      const bellFreq = GOLD_RUSH_BELL_NOTES[step];
+      if (bellFreq) {
+        const bell = ctx.createOscillator();
+        const bg = ctx.createGain();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(bellFreq, t);
+        bg.gain.setValueAtTime(0.001, t);
+        bg.gain.linearRampToValueAtTime(fullClimax ? 0.042 : 0.062, t + 0.006);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+        bell.connect(bg);
+        bg.connect(bus);
+        bell.start(t);
+        bell.stop(t + 0.18);
+      }
+
+      const brass = GOLD_RUSH_BRASS_CHORDS[step];
+      if (brass) {
+        for (const freq of brass) {
+          const osc = ctx.createOscillator();
+          const bf = ctx.createBiquadFilter();
+          const bg = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, t);
+          bf.type = 'lowpass';
+          bf.frequency.setValueAtTime(1250, t);
+          bg.gain.setValueAtTime(0.001, t);
+          bg.gain.linearRampToValueAtTime(fullClimax ? 0.036 : 0.055, t + 0.02);
+          bg.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+          osc.connect(bf);
+          bf.connect(bg);
+          bg.connect(bus);
+          osc.start(t);
+          osc.stop(t + 0.36);
+        }
+      }
+
+      // Pumping octave bass when Gold Rush runs solo (without Moonshine's walking bass)
+      if (!playMoonshine && step % 2 === 0) {
+        const bassFreq = MOONSHINE_BASS_NOTES[Math.floor(step / 2) * 2] ?? 73.42;
+        const osc = ctx.createOscillator();
+        const bg = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(step % 4 === 2 ? bassFreq * 2 : bassFreq, t);
+        bg.gain.setValueAtTime(0.001, t);
+        bg.gain.linearRampToValueAtTime(0.11, t + 0.01);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        osc.connect(bg);
+        bg.connect(bus);
+        osc.start(t);
+        osc.stop(t + 0.16);
       }
     }
   }
