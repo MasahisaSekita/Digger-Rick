@@ -517,6 +517,7 @@ export class WorldGenerator {
   private rowsSinceRushFlare = 1;
   private rowsSinceRushBore = 1;
   private prevRow: Tile[] | null = null;
+  private queuedRows: Tile[][] = [];
 
   constructor(rng: RngFn = Math.random) {
     this.rng = rng;
@@ -545,14 +546,25 @@ export class WorldGenerator {
     const rows: Tile[][] = [];
     let r = startRow;
 
+    // Drain any remaining rows from a multi-row chamber/crypt started at the end of a previous chunk
+    while (this.queuedRows.length > 0 && r < endRow) {
+      const nextQueued = this.queuedRows.shift()!;
+      rows.push(this.finalizeRow(nextQueued, r));
+      r++;
+    }
+
     while (r < endRow) {
       const depthRow = r - (SURFACE_GROUND_ROW - 1);
       // Checkpoint chamber every CHECKPOINT_INTERVAL_ROWS (150m, 300m, ...)
       if (depthRow >= CHECKPOINT_INTERVAL_ROWS && depthRow % CHECKPOINT_INTERVAL_ROWS === 0) {
         const chamber = this.buildCheckpointChamber(depthRow);
-        for (let i = 0; i < chamber.length && r < endRow; i++) {
-          rows.push(this.finalizeRow(chamber[i], r));
-          r++;
+        for (let i = 0; i < chamber.length; i++) {
+          if (r < endRow) {
+            rows.push(this.finalizeRow(chamber[i], r));
+            r++;
+          } else {
+            this.queuedRows.push(chamber[i]);
+          }
         }
         continue;
       }
@@ -564,9 +576,13 @@ export class WorldGenerator {
         depthRow % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 6
       ) {
         const crypt = this.buildCryptRoom();
-        for (let i = 0; i < crypt.length && r < endRow; i++) {
-          rows.push(this.finalizeRow(crypt[i], r));
-          r++;
+        for (let i = 0; i < crypt.length; i++) {
+          if (r < endRow) {
+            rows.push(this.finalizeRow(crypt[i], r));
+            r++;
+          } else {
+            this.queuedRows.push(crypt[i]);
+          }
         }
         continue;
       }

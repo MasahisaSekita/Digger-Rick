@@ -435,19 +435,37 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState)
   }
 
   // Two Mobsters standing on the graveyard surface watching Rick
-  drawSurfaceMobster(ctx, leftMobX, surfaceY, 1, 'flashlight', time, state.mobAlerted);
-  drawSurfaceMobster(ctx, rightMobX, surfaceY, -1, 'tommy', time, state.mobAlerted);
+  const shootingSurface =
+    !state.mobAlerted &&
+    state.phase === 'dying' &&
+    state.deathSequence?.cause === 'tommy_gun';
+  const surfaceAlert = state.mobAlerted || (!state.mobAlerted && state.suspicion > 0);
+  drawSurfaceMobster(ctx, leftMobX, surfaceY, 1, 'flashlight', time, surfaceAlert);
+  drawSurfaceMobster(ctx, rightMobX, surfaceY, -1, 'tommy', time, surfaceAlert || shootingSurface);
 
-  // Subtle noir bark while watching on surface before alert
+  // Surface bark while watching Rick at the top before chase begins
   if (state.phase === 'playing' && !state.mobAlerted) {
-    const bark =
-      state.depthMeters < 3 ? '"Keep diggin\', old-timer..."' : '"Hey... he\'s goin\' too deep!"';
-    const bx = Math.max(DEPTH_BAR_WIDTH + 90, Math.min(CANVAS_WIDTH - 92, leftMobX + 7));
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    let bark: string;
+    let barkColor: string;
+    if (state.suspicion >= 55) {
+      bark = '"LAST CHANCE! START DIGGIN\'!"';
+      barkColor = '#ef4444';
+    } else if (state.suspicion > 0) {
+      bark = '"Quit hoppin\' around and DIG!"';
+      barkColor = '#fb923c';
+    } else if (state.depthMeters < 3) {
+      bark = '"Keep diggin\', old-timer..."';
+      barkColor = '#fbbf24';
+    } else {
+      bark = '"Hey... he\'s goin\' too deep!"';
+      barkColor = '#f87171';
+    }
+    const bx = Math.max(DEPTH_BAR_WIDTH + 96, Math.min(CANVAS_WIDTH - 96, leftMobX + 7));
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(bx - 85, surfaceY - 82, 170, 22, 6);
+    ctx.roundRect(bx - 92, surfaceY - 82, 184, 22, 6);
     ctx.fill();
-    ctx.fillStyle = state.depthMeters < 3 ? '#fbbf24' : '#f87171';
+    ctx.fillStyle = barkColor;
     ctx.font = 'bold 10.5px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(bark, bx, surfaceY - 67);
@@ -797,6 +815,22 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   ctx.restore();
 }
 
+const DIRT_TONES = ['#573722', '#4e311d', '#5d3b24', '#4a2e1b'] as const;
+const CLAY_TONES = ['#9c4426', '#8f3c20', '#a34a2b', '#86371d'] as const;
+const ROCK_TONES = ['#4b5565', '#434d5c', '#505b6d', '#3e4856'] as const;
+
+function earthToneFor(
+  kind: 'dirt' | 'clay' | 'rock',
+  r: number,
+  c: number,
+  variant: number
+): string {
+  const hash = tileVisualHash(r, c, variant);
+  if (kind === 'clay') return CLAY_TONES[hash % CLAY_TONES.length];
+  if (kind === 'rock') return ROCK_TONES[hash % ROCK_TONES.length];
+  return DIRT_TONES[hash % DIRT_TONES.length];
+}
+
 function stratumEarthKind(r: number, rows: Tile[][], c: number): 'dirt' | 'clay' | 'rock' {
   const neighbors = [
     rows[r - 1]?.[c]?.type,
@@ -812,6 +846,200 @@ function stratumEarthKind(r: number, rows: Tile[][], c: number): 'dirt' | 'clay'
   return 'rock';
 }
 
+function effectiveEarthKind(rows: Tile[][], r: number, c: number): 'dirt' | 'clay' | 'rock' | null {
+  const tile = rows[r]?.[c];
+  if (!tile) return null;
+  if (tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock') {
+    return tile.type;
+  }
+  if (tile.type === 'root') {
+    return r >= 60 && r < 150 ? 'clay' : 'dirt';
+  }
+  if (
+    tile.type === 'boulder' ||
+    tile.type === 'gravel' ||
+    tile.type === 'dynamite' ||
+    ((tile.type === 'coffin' || tile.type === 'pipe' || tile.type === 'steam_pipe') &&
+      isBuriedInStratum(rows, r, c)) ||
+    isBuriedCollectible(rows, r, c, tile)
+  ) {
+    return stratumEarthKind(r, rows, c);
+  }
+  return null;
+}
+
+function traceOrganicEarthBlock(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
+  x: number,
+  y: number,
+  s: number,
+  n: NeighborMask,
+  hash: number
+): {
+  tl: number;
+  tr: number;
+  br: number;
+  bl: number;
+  rimSegments: Array<() => void>;
+} {
+  const tl = !n.top && !n.left ? 14 : 0;
+  const tr = !n.top && !n.right ? 14 : 0;
+  const br = !n.bottom && !n.right ? 14 : 0;
+  const bl = !n.bottom && !n.left ? 14 : 0;
+
+  const fillet = 13;
+  const waveAmp = (bitShift: number) => (((hash >>> bitShift) % 5) - 2) * 1.15; // -2.3 .. +2.3px
+
+  // Compute organic midpoints for exposed edges so adjacent blocks meet seamlessly at corners
+  const topLeftInset = tl ? tl : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
+  const topRightInset = tr ? tr : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
+  const botLeftInset = bl ? bl : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
+  const botRightInset = br ? br : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
+  const leftTopInset = tl ? tl : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
+  const leftBotInset = bl ? bl : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
+  const rightTopInset = tr ? tr : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
+  const rightBotInset = br ? br : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
+
+  const t1 = waveAmp(2);
+  const t2 = waveAmp(5);
+  const r1 = waveAmp(8);
+  const r2 = waveAmp(11);
+  const b1 = waveAmp(14);
+  const b2 = waveAmp(17);
+  const l1 = waveAmp(20);
+  const l2 = waveAmp(23);
+
+  // Subtle 0.4px bleed on flush shared edges eliminates subpixel hairline seams between blocks
+  const bTop = n.top ? -0.4 : 0;
+  const bRight = n.right ? 0.4 : 0;
+  const bBot = n.bottom ? 0.4 : 0;
+  const bLeft = n.left ? -0.4 : 0;
+
+  const drawTopCurve = (isRim: boolean) => {
+    const startX = x + (isRim ? topLeftInset : tl);
+    const endX = x + s - (isRim ? topRightInset : tr);
+    const baseY = isRim ? y + 1 : y + bTop;
+    const span = Math.max(8, endX - startX);
+    if (n.top) {
+      if (!isRim) ctx.lineTo(endX, baseY);
+      return;
+    }
+    if (isRim) ctx.moveTo(startX, baseY);
+    const m1x = startX + span * 0.25;
+    const midX = startX + span * 0.5;
+    const m2x = startX + span * 0.75;
+    ctx.quadraticCurveTo(m1x, baseY - 2 + t1, midX, baseY + t2 * 0.45);
+    ctx.quadraticCurveTo(m2x, baseY + 2 + t2, endX, baseY);
+  };
+
+  const drawRightCurve = (isRim: boolean) => {
+    const startY = y + (isRim ? rightTopInset : tr);
+    const endY = y + s - (isRim ? rightBotInset : br);
+    const baseX = isRim ? x + s - 1 : x + s + bRight;
+    const span = Math.max(8, endY - startY);
+    if (n.right) {
+      if (!isRim) ctx.lineTo(baseX, endY);
+      return;
+    }
+    if (isRim) ctx.moveTo(baseX, startY);
+    const m1y = startY + span * 0.25;
+    const midY = startY + span * 0.5;
+    const m2y = startY + span * 0.75;
+    ctx.quadraticCurveTo(baseX + 2 + r1, m1y, baseX + r2 * 0.45, midY);
+    ctx.quadraticCurveTo(baseX - 2 + r2, m2y, baseX, endY);
+  };
+
+  const drawBotCurve = (isRim: boolean) => {
+    const startX = x + s - (isRim ? botRightInset : br);
+    const endX = x + (isRim ? botLeftInset : bl);
+    const baseY = isRim ? y + s - 1 : y + s + bBot;
+    const span = Math.max(8, startX - endX);
+    if (n.bottom) {
+      if (!isRim) ctx.lineTo(endX, baseY);
+      return;
+    }
+    if (isRim) ctx.moveTo(startX, baseY);
+    const m1x = startX - span * 0.25;
+    const midX = startX - span * 0.5;
+    const m2x = startX - span * 0.75;
+    ctx.quadraticCurveTo(m1x, baseY + 2 + b1, midX, baseY + b2 * 0.45);
+    ctx.quadraticCurveTo(m2x, baseY - 2 + b2, endX, baseY);
+  };
+
+  const drawLeftCurve = (isRim: boolean) => {
+    const startY = y + s - (isRim ? leftBotInset : bl);
+    const endY = y + (isRim ? leftTopInset : tl);
+    const baseX = isRim ? x + 1 : x + bLeft;
+    const span = Math.max(8, startY - endY);
+    if (n.left) {
+      if (!isRim) ctx.lineTo(baseX, endY);
+      return;
+    }
+    if (isRim) ctx.moveTo(baseX, startY);
+    const m1y = startY - span * 0.25;
+    const midY = startY - span * 0.5;
+    const m2y = startY - span * 0.75;
+    ctx.quadraticCurveTo(baseX - 2 + l1, m1y, baseX + l2 * 0.45, midY);
+    ctx.quadraticCurveTo(baseX + 2 + l2, m2y, baseX, endY);
+  };
+
+  ctx.beginPath();
+  ctx.moveTo(x + tl, y + bTop);
+  drawTopCurve(false);
+  if (tr) ctx.quadraticCurveTo(x + s, y, x + s, y + tr);
+  drawRightCurve(false);
+  if (br) ctx.quadraticCurveTo(x + s, y + s, x + s - br, y + s);
+  drawBotCurve(false);
+  if (bl) ctx.quadraticCurveTo(x, y + s, x, y + s - bl);
+  drawLeftCurve(false);
+  if (tl) ctx.quadraticCurveTo(x, y, x + tl, y);
+  ctx.closePath();
+
+  const rimSegments: Array<() => void> = [
+    () => {
+      if (!n.top) drawTopCurve(true);
+    },
+    () => {
+      if (tr) {
+        ctx.moveTo(x + s - tr, y + 1);
+        ctx.quadraticCurveTo(x + s - 1, y + 1, x + s - 1, y + tr);
+      }
+    },
+    () => {
+      if (!n.right) drawRightCurve(true);
+    },
+    () => {
+      if (br) {
+        ctx.moveTo(x + s - 1, y + s - br);
+        ctx.quadraticCurveTo(x + s - 1, y + s - 1, x + s - br, y + s - 1);
+      }
+    },
+    () => {
+      if (!n.bottom) drawBotCurve(true);
+    },
+    () => {
+      if (bl) {
+        ctx.moveTo(x + bl, y + s - 1);
+        ctx.quadraticCurveTo(x + 1, y + s - 1, x + 1, y + s - bl);
+      }
+    },
+    () => {
+      if (!n.left) drawLeftCurve(true);
+    },
+    () => {
+      if (tl) {
+        ctx.moveTo(x + 1, y + tl);
+        ctx.quadraticCurveTo(x + 1, y + 1, x + tl, y + 1);
+      }
+    },
+  ];
+
+  return { tl, tr, br, bl, rimSegments };
+}
+
 function drawEmbeddedStratumBg(
   ctx: CanvasRenderingContext2D,
   rows: Tile[][],
@@ -825,79 +1053,38 @@ function drawEmbeddedStratumBg(
   forceKind?: 'dirt' | 'clay' | 'rock'
 ): 'dirt' | 'clay' | 'rock' {
   const kind = forceKind ?? stratumEarthKind(r, rows, c);
-  const tl = !n.top && !n.left ? 14 : 0;
-  const tr = !n.top && !n.right ? 14 : 0;
-  const br = !n.bottom && !n.right ? 14 : 0;
-  const bl = !n.bottom && !n.left ? 14 : 0;
+  const tlCorner = !n.top && !n.left;
+  const trCorner = !n.top && !n.right;
+  const brCorner = !n.bottom && !n.right;
+  const blCorner = !n.bottom && !n.left;
 
-  if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
+  if (tlCorner || trCorner || brCorner || blCorner) drawCavernBackdrop(ctx, x, y, s);
 
-  if (kind === 'clay') {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
-    ctx.clip();
-    ctx.fillStyle = variant % 2 === 0 ? '#9c4426' : '#8f3c20';
-    ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = '#b85b38';
-    ctx.fillRect(x, y + 12, s, 5);
-    ctx.fillStyle = '#702b14';
-    ctx.fillRect(x, y + 31, s, 6);
-    ctx.restore();
-    drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#471a0b');
-    drawMaterialBlendSeam(ctx, rows, r, c, { type: 'clay', hp: 2, maxHp: 2, variant }, x, y, s);
-    return 'clay';
-  }
+  const hash = tileVisualHash(r, c, variant);
+  const baseColor = earthToneFor(kind, r, c, variant);
+  const rimColor = kind === 'clay' ? '#471a0b' : kind === 'rock' ? '#1e2430' : '#26160c';
 
-  if (kind === 'rock') {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
-    ctx.clip();
-    ctx.fillStyle = variant % 2 === 0 ? '#4b5565' : '#434d5c';
-    ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = '#6b788c';
-    ctx.beginPath();
-    ctx.moveTo(x + 6, y + 4);
-    ctx.lineTo(x + s - 8, y + 5);
-    ctx.lineTo(x + s * 0.62, y + s * 0.36);
-    ctx.lineTo(x + s * 0.25, y + s * 0.32);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#272e3a';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x + 12, y + 26);
-    ctx.lineTo(x + 27, y + 31);
-    ctx.lineTo(x + 39, y + 22);
-    ctx.stroke();
-    ctx.restore();
-    drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#1e2430');
-    drawMaterialBlendSeam(ctx, rows, r, c, { type: 'rock', hp: 3, maxHp: 3, variant }, x, y, s);
-    return 'rock';
-  }
-
-  // Dirt
-  ctx.fillStyle = variant % 2 === 0 ? '#573722' : '#4e311d';
-  ctx.beginPath();
-  ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+  ctx.save();
+  const { tl, tr, rimSegments } = traceOrganicEarthBlock(ctx, rows, r, c, x, y, s, n, hash);
+  ctx.fillStyle = baseColor;
   ctx.fill();
+  ctx.clip();
 
-  if (!n.top) {
+  if (kind === 'dirt' && !n.top) {
     drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
   }
-  drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#26160c');
+  drawEarthSurfacePattern(ctx, kind, variant, r, c, x, y, s, false);
+  ctx.restore();
 
-  ctx.fillStyle = '#3a2213';
-  for (let i = 0; i < 4; i++) {
-    const cx = x + 12 + ((i * 15 + variant * 13) % (s - 24));
-    const cy = y + 14 + ((i * 17 + variant * 9) % (s - 24));
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  drawMaterialBlendSeam(ctx, rows, r, c, { type: 'dirt', hp: 1, maxHp: 1, variant }, x, y, s);
-  return 'dirt';
+  ctx.strokeStyle = rimColor;
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const seg of rimSegments) seg();
+  ctx.stroke();
+
+  drawMaterialBlendSeam(ctx, rows, r, c, { type: kind, hp: 1, maxHp: 1, variant }, x, y, s);
+  return kind;
 }
 
 function isSolidEarthCell(rows: Tile[][], r: number, c: number): boolean {
@@ -939,22 +1126,26 @@ function drawDirtTopCrust(
   ctx.fill();
 }
 
-function earthColorForTile(tile: Tile | undefined, row: number): string {
-  const type = tile?.type;
-  const even = (tile?.variant ?? 1) % 2 === 0;
-  if (type === 'clay') return even ? '#9c4426' : '#8f3c20';
-  if (type === 'rock') return even ? '#4b5565' : '#434d5c';
-  if (type === 'dirt') return even ? '#573722' : '#4e311d';
+function earthColorForTile(
+  rows: Tile[][],
+  row: number,
+  col: number
+): string {
+  const kind = effectiveEarthKind(rows, row, col);
+  const tile = rows[row]?.[col];
+  if (kind) {
+    return earthToneFor(kind, row, col, tile?.variant ?? 0);
+  }
   if (row >= 150) return '#434d5c';
   if (row >= 60) return '#8f3c20';
   return '#4e311d';
 }
 
-function rimColorForTile(tile: Tile | undefined, row: number): string {
-  const type = tile?.type;
-  if (type === 'clay') return '#471a0b';
-  if (type === 'rock') return '#1e2430';
-  if (type === 'dirt') return '#26160c';
+function rimColorForTile(rows: Tile[][], row: number, col: number): string {
+  const kind = effectiveEarthKind(rows, row, col);
+  if (kind === 'clay') return '#471a0b';
+  if (kind === 'rock') return '#1e2430';
+  if (kind === 'dirt') return '#26160c';
   if (row >= 150) return '#1e2430';
   if (row >= 60) return '#471a0b';
   return '#26160c';
@@ -970,7 +1161,7 @@ function drawTunnelCornerFillets(
   s: number,
   n: NeighborMask
 ): void {
-  const rad = 11;
+  const rad = 13;
   const drawWedge = (
     cx: number,
     cy: number,
@@ -994,7 +1185,7 @@ function drawTunnelCornerFillets(
     ctx.closePath();
     ctx.fill();
 
-    // Smooth curved rim that joins seamlessly with drawExposedEarthRim
+    // Smooth curved rim that joins seamlessly with adjacent exposed rims
     ctx.strokeStyle = rimColor;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -1003,17 +1194,34 @@ function drawTunnelCornerFillets(
     ctx.stroke();
   };
 
-  const topTile = rows[r - 1]?.[c];
-  const botTile = rows[r + 1]?.[c];
-  const leftTile = c > 0 ? rows[r]?.[c - 1] : undefined;
-  const rightTile = c < GRID_COLS - 1 ? rows[r]?.[c + 1] : undefined;
+  const baseSr = r * SUB_RES;
+  const baseSc = c * SUB_RES;
 
-  if (n.top && n.left && isMergeableEarth(n.topType ?? 'empty')) {
-    const src = topTile ?? leftTile;
-    drawWedge(x, y, x + rad, y, x, y + rad, earthColorForTile(src, r), rimColorForTile(src, r));
+  if (
+    n.top &&
+    n.left &&
+    effectiveEarthKind(rows, r - 1, c) !== null &&
+    isVisualSubSolid(rows, baseSr - 1, baseSc) &&
+    isVisualSubSolid(rows, baseSr, baseSc - 1)
+  ) {
+    drawWedge(
+      x,
+      y,
+      x + rad,
+      y,
+      x,
+      y + rad,
+      earthColorForTile(rows, r - 1, c),
+      rimColorForTile(rows, r - 1, c)
+    );
   }
-  if (n.top && n.right && isMergeableEarth(n.topType ?? 'empty')) {
-    const src = topTile ?? rightTile;
+  if (
+    n.top &&
+    n.right &&
+    effectiveEarthKind(rows, r - 1, c) !== null &&
+    isVisualSubSolid(rows, baseSr - 1, baseSc + SUB_RES - 1) &&
+    isVisualSubSolid(rows, baseSr, baseSc + SUB_RES)
+  ) {
     drawWedge(
       x + s,
       y,
@@ -1021,12 +1229,17 @@ function drawTunnelCornerFillets(
       y,
       x + s,
       y + rad,
-      earthColorForTile(src, r),
-      rimColorForTile(src, r)
+      earthColorForTile(rows, r - 1, c),
+      rimColorForTile(rows, r - 1, c)
     );
   }
-  if (n.bottom && n.left && isMergeableEarth(n.bottomType ?? 'empty')) {
-    const src = botTile ?? leftTile;
+  if (
+    n.bottom &&
+    n.left &&
+    effectiveEarthKind(rows, r + 1, c) !== null &&
+    isVisualSubSolid(rows, baseSr + SUB_RES, baseSc) &&
+    isVisualSubSolid(rows, baseSr + SUB_RES - 1, baseSc - 1)
+  ) {
     drawWedge(
       x,
       y + s,
@@ -1034,12 +1247,17 @@ function drawTunnelCornerFillets(
       y + s,
       x,
       y + s - rad,
-      earthColorForTile(src, r),
-      rimColorForTile(src, r)
+      earthColorForTile(rows, r + 1, c),
+      rimColorForTile(rows, r + 1, c)
     );
   }
-  if (n.bottom && n.right && isMergeableEarth(n.bottomType ?? 'empty')) {
-    const src = botTile ?? rightTile;
+  if (
+    n.bottom &&
+    n.right &&
+    effectiveEarthKind(rows, r + 1, c) !== null &&
+    isVisualSubSolid(rows, baseSr + SUB_RES, baseSc + SUB_RES - 1) &&
+    isVisualSubSolid(rows, baseSr + SUB_RES - 1, baseSc + SUB_RES)
+  ) {
     drawWedge(
       x + s,
       y + s,
@@ -1047,52 +1265,10 @@ function drawTunnelCornerFillets(
       y + s,
       x + s,
       y + s - rad,
-      earthColorForTile(src, r),
-      rimColorForTile(src, r)
+      earthColorForTile(rows, r + 1, c),
+      rimColorForTile(rows, r + 1, c)
     );
   }
-}
-
-function drawExposedEarthRim(
-  ctx: CanvasRenderingContext2D,
-  rows: Tile[][],
-  r: number,
-  c: number,
-  x: number,
-  y: number,
-  s: number,
-  n: NeighborMask,
-  rimColor: string
-): void {
-  const fillet = 11;
-  ctx.strokeStyle = rimColor;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  if (!n.top) {
-    const startInset = !n.left ? 12 : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
-    const endInset = !n.right ? 12 : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
-    ctx.moveTo(x + startInset, y + 1);
-    ctx.lineTo(x + s - endInset, y + 1);
-  }
-  if (!n.bottom) {
-    const startInset = !n.left ? 12 : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
-    const endInset = !n.right ? 12 : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
-    ctx.moveTo(x + startInset, y + s - 1);
-    ctx.lineTo(x + s - endInset, y + s - 1);
-  }
-  if (!n.left) {
-    const startInset = !n.top ? 12 : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
-    const endInset = !n.bottom ? 12 : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
-    ctx.moveTo(x + 1, y + startInset);
-    ctx.lineTo(x + 1, y + s - endInset);
-  }
-  if (!n.right) {
-    const startInset = !n.top ? 12 : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
-    const endInset = !n.bottom ? 12 : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
-    ctx.moveTo(x + s - 1, y + startInset);
-    ctx.lineTo(x + s - 1, y + s - endInset);
-  }
-  ctx.stroke();
 }
 
 function drawAimTarget(
@@ -1156,51 +1332,453 @@ function drawAimTarget(
   ctx.restore();
 }
 
-function drawEarthSurfacePattern(
+function tileVisualHash(r: number, c: number, variant: number): number {
+  let h = (r * 374761393 + c * 668265263 + variant * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function drawTerrainInclusion(
   ctx: CanvasRenderingContext2D,
   type: 'dirt' | 'clay' | 'rock',
-  variant: number,
+  r: number,
+  hash: number,
   x: number,
   y: number,
   s: number
 ): void {
+  const roll = (hash >>> 5) % 100;
+  const threshold = type === 'rock' ? 24 : type === 'clay' ? 20 : 21;
+  if (roll >= threshold) return;
+
+  const ox = x + 15 + ((hash >>> 12) % 21);
+  const oy = y + 16 + ((hash >>> 17) % 20);
+  const tilt = ((((hash >>> 22) % 9) - 4) * 0.24);
+  const flip = ((hash >>> 26) & 1) === 1 ? -1 : 1;
+
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.rotate(tilt);
+  ctx.scale(flip, 1);
+
   if (type === 'dirt') {
-    ctx.fillStyle = '#3a2213';
-    for (let i = 0; i < 4; i++) {
-      const cx = x + 12 + ((i * 15 + variant * 13) % (s - 24));
-      const cy = y + 14 + ((i * 17 + variant * 9) % (s - 24));
+    const kind = (hash >>> 8) % 5;
+    if (kind === 0) {
+      // Discarded glass bottle buried in cemetery dirt
+      ctx.fillStyle = '#2d6a4f';
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 4.5, 3, 0.3 * i, 0, Math.PI * 2);
+      ctx.roundRect(-7, -3.5, 9, 7, 2);
       ctx.fill();
+      ctx.fillRect(2, -1.8, 5, 3.6);
+      ctx.strokeStyle = '#1b4332';
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(-7, -3.5, 9, 7);
+      ctx.fillStyle = 'rgba(183, 228, 199, 0.45)';
+      ctx.fillRect(-5, -2.2, 5, 1.4);
+    } else if (kind === 1) {
+      // Crushed rusty tin can
+      ctx.fillStyle = '#7c7f85';
+      ctx.beginPath();
+      ctx.roundRect(-6, -4, 12, 8, 1.5);
+      ctx.fill();
+      ctx.fillStyle = '#9a4c25';
+      ctx.fillRect(-3, -3.5, 5, 3);
+      ctx.strokeStyle = '#3f3f46';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-2, -4);
+      ctx.lineTo(-2, 4);
+      ctx.moveTo(2, -4);
+      ctx.lineTo(2, 4);
+      ctx.stroke();
+    } else if (kind === 2) {
+      // Weathered cemetery femur bone
+      ctx.fillStyle = '#c8bfa8';
+      ctx.strokeStyle = '#5c5243';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-7, -1.8, 14, 3.6, 1.2);
+      ctx.fill();
+      ctx.stroke();
+      for (const [bx, by] of [[-7, -2], [-7, 2], [7, -2], [7, 2]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (kind === 3) {
+      // Partial weathered skull poking from loam
+      ctx.fillStyle = '#bfb69f';
+      ctx.beginPath();
+      ctx.arc(0, -1, 6, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.lineTo(4.5, 4.5);
+      ctx.lineTo(-4.5, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#4a4033';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#33261d';
+      ctx.beginPath();
+      ctx.arc(-2.2, 0.2, 1.4, 0, Math.PI * 2);
+      ctx.arc(2.2, 0.2, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Bent rusted coffin nail / boot-scrap trash
+      ctx.strokeStyle = '#9a4923';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-7, 2);
+      ctx.lineTo(0, -1);
+      ctx.lineTo(7, 1.5);
+      ctx.stroke();
+      ctx.fillStyle = '#6e3216';
+      ctx.fillRect(-8.5, -0.5, 2.5, 5);
+    }
+  } else if (type === 'clay') {
+    const kind = (hash >>> 8) % 4;
+    if (kind === 0) {
+      // Broken terracotta urn / pottery shard
+      ctx.fillStyle = '#c96f4b';
+      ctx.beginPath();
+      ctx.moveTo(-7, -3);
+      ctx.lineTo(6, -5);
+      ctx.lineTo(4, 5);
+      ctx.lineTo(-5, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#5c2411';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.strokeStyle = '#e7b59a';
+      ctx.beginPath();
+      ctx.moveTo(-4, -1);
+      ctx.lineTo(0, 1);
+      ctx.lineTo(3, -1.5);
+      ctx.stroke();
+    } else if (kind === 1) {
+      // Corroded iron wrench / hardware scrap
+      ctx.strokeStyle = '#8b4122';
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6, 0);
+      ctx.lineTo(5, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#573022';
+      ctx.beginPath();
+      ctx.arc(6.5, 0, 3.2, 0.5, Math.PI * 1.75);
+      ctx.fill();
+    } else if (kind === 2) {
+      // Fossilized ammonite whorl in clay
+      ctx.strokeStyle = '#d6bfa9';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0.8, 0.4, 2.6, 0.3, Math.PI * 1.9);
+      ctx.stroke();
+    } else {
+      // Small clay-stained rib bone fragment
+      ctx.strokeStyle = '#d4c3ad';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6, 3);
+      ctx.quadraticCurveTo(0, -5, 7, 2);
+      ctx.stroke();
+    }
+  } else {
+    // Rock & deeper ancient strata relics / fossils
+    const deepZone = r >= 150;
+    const kind = (hash >>> 8) % (deepZone ? 6 : 5);
+    if (kind === 0) {
+      // Skull fossil pressed into stone
+      ctx.fillStyle = '#9aa5b5';
+      ctx.beginPath();
+      ctx.arc(0, -1, 6.2, Math.PI * 0.85, Math.PI * 2.15);
+      ctx.lineTo(4.2, 5);
+      ctx.lineTo(-4.2, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#27303f';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#27303f';
+      ctx.beginPath();
+      ctx.arc(-2.2, 0, 1.5, 0, Math.PI * 2);
+      ctx.arc(2.2, 0, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-2.5, 3, 1, 2);
+      ctx.fillRect(0, 3, 1, 2);
+      ctx.fillRect(2, 3, 1, 2);
+    } else if (kind === 1) {
+      // Ribcage / trilobite fossil imprint
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(0, 6);
+      for (const ry of [-4, -1, 2, 5]) {
+        ctx.moveTo(-5.5, ry + 1.2);
+        ctx.quadraticCurveTo(0, ry - 1.5, 5.5, ry + 1.2);
+      }
+      ctx.stroke();
+    } else if (kind === 2) {
+      // Ancient ammonite fossil spiral
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0.6, 0.4, 2.5, 0.4, Math.PI * 1.9);
+      ctx.stroke();
+    } else if (kind === 3) {
+      // Rusty iron piton / crypt wall spike
+      ctx.fillStyle = '#8b4524';
+      ctx.beginPath();
+      ctx.moveTo(-7, -2);
+      ctx.lineTo(7, 0);
+      ctx.lineTo(-7, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#472110';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(-6, 0.2, 2.6, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (kind === 4) {
+      // Tarnished ancient bronze/verdigris relic (broken skeleton key or idol tablet)
+      ctx.strokeStyle = '#6f8776';
+      ctx.fillStyle = '#6b5f47';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(-4.5, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-1.3, 0);
+      ctx.lineTo(7, 0);
+      ctx.moveTo(4, 0);
+      ctx.lineTo(4, 3);
+      ctx.moveTo(6.5, 0);
+      ctx.lineTo(6.5, 2.5);
+      ctx.stroke();
+    } else {
+      // Muted deep-cavern mineral crystal shards (cool slate-teal so distinct from gold/flares)
+      ctx.fillStyle = '#5b8a99';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      for (const [dx, h, w] of [[-3.5, 7, 3.5], [0, 9.5, 4], [3.5, 6, 3.2]]) {
+        ctx.beginPath();
+        ctx.moveTo(dx - w / 2, 4);
+        ctx.lineTo(dx, 4 - h);
+        ctx.lineTo(dx + w / 2, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  ctx.restore();
+  void s;
+}
+
+function drawEarthSurfacePattern(
+  ctx: CanvasRenderingContext2D,
+  type: 'dirt' | 'clay' | 'rock',
+  variant: number,
+  r: number,
+  c: number,
+  x: number,
+  y: number,
+  s: number,
+  includeRelics = true
+): void {
+  const hash = tileVisualHash(r, c, variant);
+  const style = hash % 4;
+
+  if (type === 'dirt') {
+    if (style === 0) {
+      ctx.fillStyle = '#3a2213';
+      for (let i = 0; i < 4; i++) {
+        const cx = x + 11 + (((hash >>> (i * 4)) + i * 13) % (s - 22));
+        const cy = y + 12 + (((hash >>> (i * 4 + 2)) + i * 17) % (s - 22));
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 4.2, 2.8, 0.35 * i, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (style === 1) {
+      // Diagonal loam strata streaks & pebble pair
+      ctx.fillStyle = 'rgba(46, 26, 14, 0.72)';
+      ctx.fillRect(x + 8, y + 15, 20, 3);
+      ctx.fillRect(x + 22, y + 33, 21, 3);
+      ctx.fillStyle = '#6c472d';
+      ctx.beginPath();
+      ctx.arc(x + 15, y + 36, 2.4, 0, Math.PI * 2);
+      ctx.arc(x + 37, y + 14, 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (style === 2) {
+      // Fine gritty humus speckles & clod pocket
+      ctx.fillStyle = '#341d10';
+      ctx.beginPath();
+      ctx.ellipse(x + 26, y + 26, 6.5, 4, (hash % 3) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6b462c';
+      for (let i = 0; i < 5; i++) {
+        const sx = x + 10 + (((hash >>> (i * 3)) + i * 11) % (s - 20));
+        const sy = y + 10 + (((hash >>> (i * 3 + 5)) + i * 9) % (s - 20));
+        ctx.fillRect(sx, sy, 2.5, 2);
+      }
+    } else {
+      // Soil grit + tiny hair rootlet curl
+      ctx.fillStyle = '#3a2213';
+      ctx.beginPath();
+      ctx.ellipse(x + 16, y + 17, 4, 2.6, 0.5, 0, Math.PI * 2);
+      ctx.ellipse(x + 35, y + 36, 4.5, 2.8, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6b4022';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x + 12, y + 34);
+      ctx.quadraticCurveTo(x + 22, y + 29, x + 28, y + 38);
+      ctx.stroke();
+    }
+
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'dirt', r, hash, x, y, s);
     }
     return;
   }
 
   if (type === 'clay') {
-    ctx.fillStyle = '#b85b38';
-    ctx.fillRect(x, y + 12, s, 5);
-    ctx.fillStyle = '#702b14';
-    ctx.fillRect(x, y + 31, s, 6);
+    if (style === 0) {
+      ctx.fillStyle = '#b85b38';
+      ctx.fillRect(x, y + 12, s, 5);
+      ctx.fillStyle = '#702b14';
+      ctx.fillRect(x, y + 31, s, 6);
+    } else if (style === 1) {
+      // Tilted iron-ochre clay veins
+      ctx.fillStyle = '#b85b38';
+      ctx.beginPath();
+      ctx.moveTo(x, y + 10);
+      ctx.lineTo(x + s, y + 18);
+      ctx.lineTo(x + s, y + 23);
+      ctx.lineTo(x, y + 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#6a2812';
+      ctx.beginPath();
+      ctx.moveTo(x, y + 34);
+      ctx.lineTo(x + s, y + 28);
+      ctx.lineTo(x + s, y + 33);
+      ctx.lineTo(x, y + 39);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 2) {
+      // Thin terraced silt bands + ochre nodules
+      ctx.fillStyle = '#752e16';
+      ctx.fillRect(x, y + 18, s, 4);
+      ctx.fillRect(x, y + 40, s, 4);
+      ctx.fillStyle = '#c46c44';
+      ctx.beginPath();
+      ctx.ellipse(x + 16, y + 11, 5, 2.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 36, y + 30, 6, 2.5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Mottled terracotta pockets
+      ctx.fillStyle = '#ab4d2b';
+      ctx.fillRect(x, y + 24, s, 6);
+      ctx.fillStyle = '#682712';
+      ctx.beginPath();
+      ctx.ellipse(x + 20, y + 13, 8, 3, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(x + 33, y + 40, 9, 3, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'clay', r, hash, x, y, s);
+    }
     return;
   }
 
-  // Chiseled slate facet & cracks for rock
-  ctx.fillStyle = '#6b788c';
-  ctx.beginPath();
-  ctx.moveTo(x + 6, y + 4);
-  ctx.lineTo(x + s - 8, y + 5);
-  ctx.lineTo(x + s * 0.62, y + s * 0.36);
-  ctx.lineTo(x + s * 0.25, y + s * 0.32);
-  ctx.closePath();
-  ctx.fill();
+  // Rock variations: varied slate facets, granite planes & fractures
+  if (style === 0) {
+    ctx.fillStyle = '#6b788c';
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + 4);
+    ctx.lineTo(x + s - 8, y + 5);
+    ctx.lineTo(x + s * 0.62, y + s * 0.36);
+    ctx.lineTo(x + s * 0.25, y + s * 0.32);
+    ctx.closePath();
+    ctx.fill();
 
-  ctx.strokeStyle = '#272e3a';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x + 12, y + 26);
-  ctx.lineTo(x + 27, y + 31);
-  ctx.lineTo(x + 39, y + 22);
-  ctx.stroke();
+    ctx.strokeStyle = '#272e3a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y + 26);
+    ctx.lineTo(x + 27, y + 31);
+    ctx.lineTo(x + 39, y + 22);
+    ctx.stroke();
+  } else if (style === 1) {
+    // Diagonal split granite ledge + Y-fracture
+    ctx.fillStyle = '#5e6b7f';
+    ctx.beginPath();
+    ctx.moveTo(x + s - 6, y + 6);
+    ctx.lineTo(x + s - 4, y + 28);
+    ctx.lineTo(x + 20, y + 24);
+    ctx.lineTo(x + 14, y + 9);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#232935';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(x + 10, y + 14);
+    ctx.lineTo(x + 24, y + 28);
+    ctx.lineTo(x + 20, y + s - 8);
+    ctx.moveTo(x + 24, y + 28);
+    ctx.lineTo(x + 41, y + 38);
+    ctx.stroke();
+  } else if (style === 2) {
+    // Stratified horizontal slate ledges + mica flecks
+    ctx.fillStyle = '#647287';
+    ctx.fillRect(x + 6, y + 9, s - 14, 9);
+    ctx.fillStyle = '#333b48';
+    ctx.fillRect(x + 10, y + 31, s - 16, 8);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(x + 14, y + 22, 3, 2);
+    ctx.fillRect(x + 36, y + 15, 2.5, 2);
+  } else {
+    // Angular lower quarry facet & stepped crack
+    ctx.fillStyle = '#5c687a';
+    ctx.beginPath();
+    ctx.moveTo(x + 10, y + s - 7);
+    ctx.lineTo(x + 18, y + 25);
+    ctx.lineTo(x + 40, y + 30);
+    ctx.lineTo(x + 42, y + s - 6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#272e3a';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x + 14, y + 12);
+    ctx.lineTo(x + 28, y + 16);
+    ctx.lineTo(x + 33, y + 26);
+    ctx.stroke();
+  }
+
+  if (includeRelics) {
+    drawTerrainInclusion(ctx, 'rock', r, hash, x, y, s);
+  }
 }
 
 function drawSubCellEarth(
@@ -1218,24 +1796,15 @@ function drawSubCellEarth(
   }
   const earthType: 'dirt' | 'clay' | 'rock' =
     tile.type === 'clay' ? 'clay' : tile.type === 'rock' ? 'rock' : 'dirt';
-  const baseColor =
-    earthType === 'clay'
-      ? tile.variant % 2 === 0
-        ? '#9c4426'
-        : '#8f3c20'
-      : earthType === 'rock'
-      ? tile.variant % 2 === 0
-        ? '#4b5565'
-        : '#434d5c'
-      : tile.variant % 2 === 0
-      ? '#573722'
-      : '#4e311d';
-
+  const baseColor = earthToneFor(earthType, r, c, tile.variant);
   const rimColor =
     earthType === 'clay' ? '#471a0b' : earthType === 'rock' ? '#1e2430' : '#26160c';
+  const subHash = tileVisualHash(r, c, tile.variant);
 
-  const sz = SUB_SIZE + 0.6;
+  const sz = SUB_SIZE + 0.7;
   const subCells: Array<{
+    sr: number;
+    sc: number;
     sx: number;
     sy: number;
     topS: boolean;
@@ -1248,25 +1817,75 @@ function drawSubCellEarth(
     sbl: number;
   }> = [];
 
+  const innerFillets: Array<{
+    cx: number;
+    cy: number;
+    ax: number;
+    ay: number;
+    bx: number;
+    by: number;
+  }> = [];
+
   for (let sr = 0; sr < SUB_RES; sr++) {
     for (let sc = 0; sc < SUB_RES; sc++) {
-      if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) continue;
-
       const globalSr = r * SUB_RES + sr;
       const globalSc = c * SUB_RES + sc;
       const topS = isVisualSubSolid(rows, globalSr - 1, globalSc);
       const botS = isVisualSubSolid(rows, globalSr + 1, globalSc);
       const leftS = isVisualSubSolid(rows, globalSr, globalSc - 1);
       const rightS = isVisualSubSolid(rows, globalSr, globalSc + 1);
+      const sx = x + sc * SUB_SIZE;
+      const sy = y + sr * SUB_SIZE;
 
-      const stl = !topS && !leftS ? 6 : 0;
-      const str = !topS && !rightS ? 6 : 0;
-      const sbr = !botS && !rightS ? 6 : 0;
-      const sbl = !botS && !leftS ? 6 : 0;
+      if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) {
+        // Concave organic tunnel fillets inside empty sub-cell L-corners
+        const f = 5.5;
+        if (topS && leftS) {
+          innerFillets.push({ cx: sx, cy: sy, ax: sx + f, ay: sy, bx: sx, by: sy + f });
+        }
+        if (topS && rightS) {
+          innerFillets.push({
+            cx: sx + SUB_SIZE,
+            cy: sy,
+            ax: sx + SUB_SIZE - f,
+            ay: sy,
+            bx: sx + SUB_SIZE,
+            by: sy + f,
+          });
+        }
+        if (botS && leftS) {
+          innerFillets.push({
+            cx: sx,
+            cy: sy + SUB_SIZE,
+            ax: sx + f,
+            ay: sy + SUB_SIZE,
+            bx: sx,
+            by: sy + SUB_SIZE - f,
+          });
+        }
+        if (botS && rightS) {
+          innerFillets.push({
+            cx: sx + SUB_SIZE,
+            cy: sy + SUB_SIZE,
+            ax: sx + SUB_SIZE - f,
+            ay: sy + SUB_SIZE,
+            bx: sx + SUB_SIZE,
+            by: sy + SUB_SIZE - f,
+          });
+        }
+        continue;
+      }
+
+      const stl = !topS && !leftS ? 6.5 : 0;
+      const str = !topS && !rightS ? 6.5 : 0;
+      const sbr = !botS && !rightS ? 6.5 : 0;
+      const sbl = !botS && !leftS ? 6.5 : 0;
 
       subCells.push({
-        sx: x + sc * SUB_SIZE,
-        sy: y + sr * SUB_SIZE,
+        sr,
+        sc,
+        sx,
+        sy,
         topS,
         botS,
         leftS,
@@ -1279,13 +1898,65 @@ function drawSubCellEarth(
     }
   }
 
+  // Draw concave corner fillets first so interior L-corners curve smoothly
+  for (const wf of innerFillets) {
+    const ox = wf.cx <= x + SUB_SIZE * 2 ? -0.4 : 0.4;
+    const oy = wf.cy <= y + SUB_SIZE * 2 ? -0.4 : 0.4;
+    ctx.fillStyle = baseColor;
+    ctx.beginPath();
+    ctx.moveTo(wf.cx + ox, wf.cy + oy);
+    ctx.lineTo(wf.ax, wf.ay + oy);
+    ctx.lineTo(wf.ax, wf.ay);
+    ctx.quadraticCurveTo(wf.cx, wf.cy, wf.bx, wf.by);
+    ctx.lineTo(wf.bx + ox, wf.by);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(wf.ax, wf.ay);
+    ctx.quadraticCurveTo(wf.cx, wf.cy, wf.bx, wf.by);
+    ctx.stroke();
+  }
+
   if (subCells.length > 0) {
-    // Build a single union mask of intact sub-cells and clip the tile's real pattern to it
-    // so pebbles, clay strata, and rock facets stay anchored and get carved cleanly instead of vanishing
+    const edgeOut = (sr: number, sc: number, dirBit: number) =>
+      1.6 + (((subHash >>> ((sr * 4 + sc + dirBit) % 16)) & 3) * 0.75);
+
+    // Build union mask of intact sub-cells + organic scalloped edge bumps
     ctx.save();
     ctx.beginPath();
     for (const cell of subCells) {
       ctx.roundRect(cell.sx, cell.sy, sz, sz, [cell.stl, cell.str, cell.sbr, cell.sbl]);
+      if (!cell.topS) {
+        const b = edgeOut(cell.sr, cell.sc, 0);
+        const lx = cell.sx + (cell.stl ? 4 : 0);
+        const rx = cell.sx + SUB_SIZE - (cell.str ? 4 : 0);
+        ctx.moveTo(lx, cell.sy + 0.5);
+        ctx.quadraticCurveTo((lx + rx) * 0.5, cell.sy - b, rx, cell.sy + 0.5);
+      }
+      if (!cell.botS) {
+        const b = edgeOut(cell.sr, cell.sc, 1);
+        const lx = cell.sx + (cell.sbl ? 4 : 0);
+        const rx = cell.sx + SUB_SIZE - (cell.sbr ? 4 : 0);
+        ctx.moveTo(lx, cell.sy + SUB_SIZE - 0.5);
+        ctx.quadraticCurveTo((lx + rx) * 0.5, cell.sy + SUB_SIZE + b, rx, cell.sy + SUB_SIZE - 0.5);
+      }
+      if (!cell.leftS) {
+        const b = edgeOut(cell.sr, cell.sc, 2);
+        const ty = cell.sy + (cell.stl ? 4 : 0);
+        const by = cell.sy + SUB_SIZE - (cell.sbl ? 4 : 0);
+        ctx.moveTo(cell.sx + 0.5, ty);
+        ctx.quadraticCurveTo(cell.sx - b, (ty + by) * 0.5, cell.sx + 0.5, by);
+      }
+      if (!cell.rightS) {
+        const b = edgeOut(cell.sr, cell.sc, 3);
+        const ty = cell.sy + (cell.str ? 4 : 0);
+        const by = cell.sy + SUB_SIZE - (cell.sbr ? 4 : 0);
+        ctx.moveTo(cell.sx + SUB_SIZE - 0.5, ty);
+        ctx.quadraticCurveTo(cell.sx + SUB_SIZE + b, (ty + by) * 0.5, cell.sx + SUB_SIZE - 0.5, by);
+      }
     }
     ctx.fillStyle = baseColor;
     ctx.fill();
@@ -1296,35 +1967,64 @@ function drawSubCellEarth(
       for (const cell of subCells) {
         if (!cell.topS) {
           ctx.beginPath();
-          ctx.roundRect(cell.sx, cell.sy + 1.5, sz, 5, [cell.stl, cell.str, 2, 2]);
+          ctx.roundRect(cell.sx, cell.sy + 0.5, sz, 5.5, [cell.stl, cell.str, 2, 2]);
           ctx.fill();
         }
       }
     }
 
-    drawEarthSurfacePattern(ctx, earthType, tile.variant, x, y, TILE_SIZE);
+    drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
     ctx.restore();
 
-    // Organic carved tunnel rim along exposed sub-cell edges
+    // Organic scalloped rim along exposed sub-cell faces & rounded outer corners
     ctx.strokeStyle = rimColor;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     for (const cell of subCells) {
       if (!cell.topS) {
-        ctx.moveTo(cell.sx + (cell.stl ? 4 : 0), cell.sy + 0.5);
-        ctx.lineTo(cell.sx + SUB_SIZE - (cell.str ? 4 : 0), cell.sy + 0.5);
+        const b = edgeOut(cell.sr, cell.sc, 0);
+        const lx = cell.sx + (cell.stl ? 4 : 0);
+        const rx = cell.sx + SUB_SIZE - (cell.str ? 4 : 0);
+        ctx.moveTo(lx, cell.sy + 0.5);
+        ctx.quadraticCurveTo((lx + rx) * 0.5, cell.sy - b, rx, cell.sy + 0.5);
       }
       if (!cell.botS) {
-        ctx.moveTo(cell.sx + (cell.sbl ? 4 : 0), cell.sy + SUB_SIZE - 0.5);
-        ctx.lineTo(cell.sx + SUB_SIZE - (cell.sbr ? 4 : 0), cell.sy + SUB_SIZE - 0.5);
+        const b = edgeOut(cell.sr, cell.sc, 1);
+        const lx = cell.sx + (cell.sbl ? 4 : 0);
+        const rx = cell.sx + SUB_SIZE - (cell.sbr ? 4 : 0);
+        ctx.moveTo(lx, cell.sy + SUB_SIZE - 0.5);
+        ctx.quadraticCurveTo((lx + rx) * 0.5, cell.sy + SUB_SIZE + b, rx, cell.sy + SUB_SIZE - 0.5);
       }
       if (!cell.leftS) {
-        ctx.moveTo(cell.sx + 0.5, cell.sy + (cell.stl ? 4 : 0));
-        ctx.lineTo(cell.sx + 0.5, cell.sy + SUB_SIZE - (cell.sbl ? 4 : 0));
+        const b = edgeOut(cell.sr, cell.sc, 2);
+        const ty = cell.sy + (cell.stl ? 4 : 0);
+        const by = cell.sy + SUB_SIZE - (cell.sbl ? 4 : 0);
+        ctx.moveTo(cell.sx + 0.5, ty);
+        ctx.quadraticCurveTo(cell.sx - b, (ty + by) * 0.5, cell.sx + 0.5, by);
       }
       if (!cell.rightS) {
-        ctx.moveTo(cell.sx + SUB_SIZE - 0.5, cell.sy + (cell.str ? 4 : 0));
-        ctx.lineTo(cell.sx + SUB_SIZE - 0.5, cell.sy + SUB_SIZE - (cell.sbr ? 4 : 0));
+        const b = edgeOut(cell.sr, cell.sc, 3);
+        const ty = cell.sy + (cell.str ? 4 : 0);
+        const by = cell.sy + SUB_SIZE - (cell.sbr ? 4 : 0);
+        ctx.moveTo(cell.sx + SUB_SIZE - 0.5, ty);
+        ctx.quadraticCurveTo(cell.sx + SUB_SIZE + b, (ty + by) * 0.5, cell.sx + SUB_SIZE - 0.5, by);
+      }
+      if (cell.stl) {
+        ctx.moveTo(cell.sx + 0.5, cell.sy + 4);
+        ctx.quadraticCurveTo(cell.sx + 0.5, cell.sy + 0.5, cell.sx + 4, cell.sy + 0.5);
+      }
+      if (cell.str) {
+        ctx.moveTo(cell.sx + SUB_SIZE - 4, cell.sy + 0.5);
+        ctx.quadraticCurveTo(cell.sx + SUB_SIZE - 0.5, cell.sy + 0.5, cell.sx + SUB_SIZE - 0.5, cell.sy + 4);
+      }
+      if (cell.sbr) {
+        ctx.moveTo(cell.sx + SUB_SIZE - 0.5, cell.sy + SUB_SIZE - 4);
+        ctx.quadraticCurveTo(cell.sx + SUB_SIZE - 0.5, cell.sy + SUB_SIZE - 0.5, cell.sx + SUB_SIZE - 4, cell.sy + SUB_SIZE - 0.5);
+      }
+      if (cell.sbl) {
+        ctx.moveTo(cell.sx + 4, cell.sy + SUB_SIZE - 0.5);
+        ctx.quadraticCurveTo(cell.sx + 0.5, cell.sy + SUB_SIZE - 0.5, cell.sx + 0.5, cell.sy + SUB_SIZE - 4);
       }
     }
     ctx.stroke();
@@ -1333,22 +2033,28 @@ function drawSubCellEarth(
   drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, TILE_SIZE);
 }
 
-function earthBlendPriority(type: Tile['type'] | undefined): number {
+function earthBlendPriority(type: 'dirt' | 'clay' | 'rock' | null): number {
   if (type === 'dirt') return 3;
   if (type === 'clay') return 2;
   if (type === 'rock') return 1;
   return 0;
 }
 
-function earthBlendPalette(type: Tile['type']): { main: string; speck: string } {
-  if (type === 'clay') return { main: '#954023', speck: '#b85b38' };
-  if (type === 'rock') return { main: '#475161', speck: '#6b788c' };
-  return { main: '#533420', speck: '#754c30' };
+function earthBlendPalette(
+  type: 'dirt' | 'clay' | 'rock',
+  r: number,
+  c: number,
+  variant: number
+): { main: string; speck: string } {
+  const main = earthToneFor(type, r, c, variant);
+  if (type === 'clay') return { main, speck: '#b85b38' };
+  if (type === 'rock') return { main, speck: '#6b788c' };
+  return { main, speck: '#754c30' };
 }
 
 /**
  * Terraria-style organic scalloped border blending where two different earth
- * materials (dirt, clay, rock) meet across solid sub-cells.
+ * materials (dirt, clay, rock — including embedded props/boulders/roots) meet.
  */
 function drawMaterialBlendSeam(
   ctx: CanvasRenderingContext2D,
@@ -1360,7 +2066,11 @@ function drawMaterialBlendSeam(
   y: number,
   s: number
 ): void {
-  const myPriority = earthBlendPriority(tile.type);
+  const myKind =
+    tile.type === 'dirt' || tile.type === 'clay' || tile.type === 'rock'
+      ? tile.type
+      : effectiveEarthKind(rows, r, c);
+  const myPriority = earthBlendPriority(myKind);
   if (myPriority === 0) return;
 
   const dirs: Array<{
@@ -1375,12 +2085,15 @@ function drawMaterialBlendSeam(
   ];
 
   for (const { dr, dc, edge } of dirs) {
-    const neighbor = rows[r + dr]?.[c + dc];
-    if (!neighbor || neighbor.type === tile.type) continue;
-    const neighborPriority = earthBlendPriority(neighbor.type);
+    const nr = r + dr;
+    const nc = c + dc;
+    const neighbor = rows[nr]?.[nc];
+    const nbKind = effectiveEarthKind(rows, nr, nc);
+    if (!neighbor || !nbKind || nbKind === myKind) continue;
+    const neighborPriority = earthBlendPriority(nbKind);
     if (neighborPriority <= myPriority) continue;
 
-    const pal = earthBlendPalette(neighbor.type);
+    const pal = earthBlendPalette(nbKind, nr, nc, neighbor.variant);
     const seed = (r * 31 + c * 17 + tile.variant) & 7;
 
     for (let seg = 0; seg < SUB_RES; seg++) {
@@ -1402,39 +2115,39 @@ function drawMaterialBlendSeam(
       }
       if (!mySolid || !nbSolid) continue;
 
-      const depth = 4.5 + ((seg + seed) % 3) * 1.6;
+      const depth = 5.5 + ((seg + seed) % 3) * 1.9;
       const offset = seg * SUB_SIZE;
 
       ctx.fillStyle = pal.main;
       ctx.beginPath();
       if (edge === 'top') {
-        ctx.moveTo(x + offset - 0.5, y);
-        ctx.quadraticCurveTo(x + offset + SUB_SIZE * 0.5, y + depth * 1.6, x + offset + SUB_SIZE + 0.5, y);
+        ctx.moveTo(x + offset - 0.5, y - 0.5);
+        ctx.quadraticCurveTo(x + offset + SUB_SIZE * 0.5, y + depth * 1.65, x + offset + SUB_SIZE + 0.5, y - 0.5);
       } else if (edge === 'bottom') {
-        ctx.moveTo(x + offset - 0.5, y + s);
-        ctx.quadraticCurveTo(x + offset + SUB_SIZE * 0.5, y + s - depth * 1.6, x + offset + SUB_SIZE + 0.5, y + s);
+        ctx.moveTo(x + offset - 0.5, y + s + 0.5);
+        ctx.quadraticCurveTo(x + offset + SUB_SIZE * 0.5, y + s - depth * 1.65, x + offset + SUB_SIZE + 0.5, y + s + 0.5);
       } else if (edge === 'left') {
-        ctx.moveTo(x, y + offset - 0.5);
-        ctx.quadraticCurveTo(x + depth * 1.6, y + offset + SUB_SIZE * 0.5, x, y + offset + SUB_SIZE + 0.5);
+        ctx.moveTo(x - 0.5, y + offset - 0.5);
+        ctx.quadraticCurveTo(x + depth * 1.65, y + offset + SUB_SIZE * 0.5, x - 0.5, y + offset + SUB_SIZE + 0.5);
       } else {
-        ctx.moveTo(x + s, y + offset - 0.5);
-        ctx.quadraticCurveTo(x + s - depth * 1.6, y + offset + SUB_SIZE * 0.5, x + s, y + offset + SUB_SIZE + 0.5);
+        ctx.moveTo(x + s + 0.5, y + offset - 0.5);
+        ctx.quadraticCurveTo(x + s - depth * 1.65, y + offset + SUB_SIZE * 0.5, x + s + 0.5, y + offset + SUB_SIZE + 0.5);
       }
       ctx.closePath();
       ctx.fill();
 
-      // Occasional small transition pebble/clod just past the lobe
+      // Transition pebble/clod just past the overlapping lobe
       if ((seg + seed) % 2 === 0) {
         ctx.fillStyle = pal.speck;
         ctx.beginPath();
         if (edge === 'top') {
-          ctx.arc(x + offset + 6, y + depth + 2.5, 2, 0, Math.PI * 2);
+          ctx.arc(x + offset + 6, y + depth + 2.8, 2.2, 0, Math.PI * 2);
         } else if (edge === 'bottom') {
-          ctx.arc(x + offset + 6, y + s - depth - 2.5, 2, 0, Math.PI * 2);
+          ctx.arc(x + offset + 6, y + s - depth - 2.8, 2.2, 0, Math.PI * 2);
         } else if (edge === 'left') {
-          ctx.arc(x + depth + 2.5, y + offset + 6, 2, 0, Math.PI * 2);
+          ctx.arc(x + depth + 2.8, y + offset + 6, 2.2, 0, Math.PI * 2);
         } else {
-          ctx.arc(x + s - depth - 2.5, y + offset + 6, 2, 0, Math.PI * 2);
+          ctx.arc(x + s - depth - 2.8, y + offset + 6, 2.2, 0, Math.PI * 2);
         }
         ctx.fill();
       }
@@ -1522,96 +2235,155 @@ function drawTile(
       return;
     }
 
-    case 'dirt': {
-      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
-      ctx.fillStyle = tile.variant % 2 === 0 ? '#573722' : '#4e311d';
-      ctx.beginPath();
-      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
-      ctx.fill();
-
-      // Organic cross-section top lip where exposed to air above
-      if (!n.top) {
-        drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
-      }
-      drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#26160c');
-      drawEarthSurfacePattern(ctx, 'dirt', tile.variant, x, y, s);
-      drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
-      break;
-    }
-
-    case 'clay': {
-      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
-      ctx.clip();
-
-      ctx.fillStyle = tile.variant % 2 === 0 ? '#9c4426' : '#8f3c20';
-      ctx.fillRect(x, y, s, s);
-      drawEarthSurfacePattern(ctx, 'clay', tile.variant, x, y, s);
-      ctx.restore();
-
-      drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#471a0b');
-      drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
-      break;
-    }
-
+    case 'dirt':
+    case 'clay':
     case 'rock': {
       if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
+      const kind = tile.type;
+      const hash = tileVisualHash(r, c, tile.variant);
+      const baseColor = earthToneFor(kind, r, c, tile.variant);
+      const rimColor = kind === 'clay' ? '#471a0b' : kind === 'rock' ? '#1e2430' : '#26160c';
+
       ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
+      const { rimSegments } = traceOrganicEarthBlock(ctx, rows, r, c, x, y, s, n, hash);
+      ctx.fillStyle = baseColor;
+      ctx.fill();
       ctx.clip();
 
-      ctx.fillStyle = tile.variant % 2 === 0 ? '#4b5565' : '#434d5c';
-      ctx.fillRect(x, y, s, s);
-      drawEarthSurfacePattern(ctx, 'rock', tile.variant, x, y, s);
+      if (kind === 'dirt' && !n.top) {
+        drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
+      }
+      drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
       ctx.restore();
 
-      drawExposedEarthRim(ctx, rows, r, c, x, y, s, n, '#1e2430');
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (const seg of rimSegments) seg();
+      ctx.stroke();
+
       drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
 
     case 'boulder': {
-      // Heavy round unbreakable bedrock boulder lodged in the stratum,
-      // textured with high-contrast jagged grey & black bedrock striping
+      // Unbreakable bedrock boulder with varied jagged/angular rock silhouettes (never uniform spheres)
       drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       const cx = x + s / 2;
       const cy = y + s / 2;
-      const radius = s * 0.41;
+      const hash = tileVisualHash(r, c, tile.variant);
+      const shapeKind = hash % 5;
 
-      // Dark earthen socket shadow around the circular boulder
-      ctx.fillStyle = 'rgba(8, 7, 7, 0.6)';
-      ctx.beginPath();
-      ctx.arc(cx, cy + 1.5, radius + 2.5, 0, Math.PI * 2);
+      const buildBoulderPath = (ox: number, oy: number, scale: number) => {
+        // 5 distinct rocky shapes: flat slab, angular monolith, cleft wedge, craggy outcrop, stepped block
+        const polygons: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+          // 0: Broad craggy slab-stone
+          [
+            [-17, -14],
+            [-4, -20],
+            [11, -18],
+            [21, -7],
+            [22, 8],
+            [15, 19],
+            [-3, 21],
+            [-19, 17],
+            [-23, 3],
+          ],
+          // 1: Jagged faceted monolith
+          [
+            [-11, -21],
+            [5, -22],
+            [19, -11],
+            [21, 5],
+            [11, 20],
+            [-6, 22],
+            [-19, 12],
+            [-21, -6],
+          ],
+          // 2: Tilted cleft boulder with notched flank
+          [
+            [-19, -16],
+            [-2, -21],
+            [16, -15],
+            [22, -2],
+            [14, 5],
+            [20, 14],
+            [4, 21],
+            [-16, 18],
+            [-22, 4],
+          ],
+          // 3: Heavy asymmetric cave outcrop
+          [
+            [-21, -10],
+            [-10, -20],
+            [7, -17],
+            [16, -21],
+            [22, -5],
+            [18, 13],
+            [6, 21],
+            [-12, 19],
+            [-22, 9],
+          ],
+          // 4: Stepped basalt quarry chunk
+          [
+            [-18, -19],
+            [2, -20],
+            [9, -14],
+            [21, -13],
+            [22, 7],
+            [13, 20],
+            [-9, 21],
+            [-21, 12],
+            [-21, -4],
+          ],
+        ];
+        const basePts = polygons[shapeKind];
+        const mirrorX = ((hash >>> 3) & 1) === 1 ? -1 : 1;
+        const pts = basePts.map(([px, py], idx) => {
+          const jx = ((((hash >>> (idx % 12)) & 3) - 1.5) * 1.4);
+          const jy = ((((hash >>> ((idx + 5) % 12)) & 3) - 1.5) * 1.4);
+          return [ox + (px * mirrorX + jx) * scale, oy + (py + jy) * scale] as const;
+        });
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
+        }
+        ctx.closePath();
+      };
+
+      // Dark earthen socket shadow beneath the irregular boulder
+      ctx.fillStyle = 'rgba(8, 7, 7, 0.62)';
+      buildBoulderPath(cx + 1, cy + 2.5, 1.04);
       ctx.fill();
 
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      buildBoulderPath(cx, cy, 1);
       ctx.clip();
 
       // Deep dark charcoal base
       ctx.fillStyle = '#14171f';
-      ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+      ctx.fillRect(x, y, s, s);
 
-      // Rotate striping slightly per variant so neighboring boulders feel organic
+      // Rotate striping per tile hash so neighboring boulders vary naturally
       ctx.save();
       ctx.translate(cx, cy);
-      const tilt = ((tile.variant % 3) - 1) * 0.16;
+      const tilt = (((hash >>> 6) % 5) - 2) * 0.14;
       ctx.rotate(tilt);
 
+      const radius = s * 0.48;
       // Jagged, high-contrast grey & black bedrock stripes sweeping across the boulder
       const bands: Array<{ y: number; h: number; color: string; jag: number }> = [
-        { y: -22, h: 6, color: '#586478', jag: 2.2 },
-        { y: -16, h: 5.5, color: '#07080c', jag: 2.6 },
-        { y: -10.5, h: 5, color: '#94a3b8', jag: 2.0 },
-        { y: -5.5, h: 6, color: '#1b202b', jag: 2.8 },
-        { y: 0.5, h: 5.5, color: '#64748b', jag: 2.4 },
-        { y: 6, h: 6.5, color: '#06070a', jag: 2.6 },
-        { y: 12.5, h: 5, color: '#7c8ba1', jag: 2.0 },
-        { y: 17.5, h: 6, color: '#141821', jag: 2.2 },
+        { y: -24, h: 6, color: '#586478', jag: 2.2 },
+        { y: -18, h: 5.5, color: '#07080c', jag: 2.6 },
+        { y: -12.5, h: 5, color: '#94a3b8', jag: 2.0 },
+        { y: -7.5, h: 6, color: '#1b202b', jag: 2.8 },
+        { y: -1.5, h: 5.5, color: '#64748b', jag: 2.4 },
+        { y: 4, h: 6.5, color: '#06070a', jag: 2.6 },
+        { y: 10.5, h: 5, color: '#7c8ba1', jag: 2.0 },
+        { y: 15.5, h: 8, color: '#141821', jag: 2.2 },
       ];
 
       const seed = (tile.variant * 31 + r * 17 + c * 13) >>> 0;
@@ -1632,77 +2404,79 @@ function drawTile(
         ctx.fill();
       }
 
-      // Dark cross-fissures breaking up the stripes for a tough bedrock look
+      // Dark cross-fissures breaking up the stripes
       ctx.strokeStyle = '#050609';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.moveTo(-12, -8);
+      ctx.moveTo(-14, -9);
       ctx.lineTo(-3, -2);
       ctx.lineTo(6, -5);
-      ctx.lineTo(13, 2);
-      ctx.moveTo(-10, 8);
+      ctx.lineTo(15, 3);
+      ctx.moveTo(-11, 9);
       ctx.lineTo(1, 5);
-      ctx.lineTo(11, 10);
+      ctx.lineTo(12, 11);
       ctx.stroke();
 
       // Subtle bright ash highlights along upper stripe crests
       ctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(-13, -10);
-      ctx.lineTo(-2, -9.5);
-      ctx.moveTo(-8, 1);
-      ctx.lineTo(5, 0.5);
+      ctx.moveTo(-13, -11);
+      ctx.lineTo(-2, -10.5);
+      ctx.moveTo(-8, 0);
+      ctx.lineTo(6, -0.5);
       ctx.stroke();
       ctx.restore();
 
-      // Spherical shading overlay so the striped texture wraps around the 3D round stone
-      const shadeGrad = ctx.createRadialGradient(
-        cx - radius * 0.35,
-        cy - radius * 0.35,
-        radius * 0.15,
-        cx,
-        cy,
-        radius * 1.05
-      );
-      shadeGrad.addColorStop(0, 'rgba(241, 245, 249, 0.18)');
-      shadeGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0)');
-      shadeGrad.addColorStop(1, 'rgba(2, 4, 8, 0.62)');
-      ctx.fillStyle = shadeGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fill();
+      // Angled 3D directional rock shading (top-left lit, bottom-right deep shadow)
+      const rockGrad = ctx.createLinearGradient(x + 4, y + 4, x + s - 4, y + s - 4);
+      rockGrad.addColorStop(0, 'rgba(241, 245, 249, 0.2)');
+      rockGrad.addColorStop(0.45, 'rgba(15, 23, 42, 0)');
+      rockGrad.addColorStop(1, 'rgba(2, 4, 8, 0.62)');
+      ctx.fillStyle = rockGrad;
+      ctx.fillRect(x, y, s, s);
 
-      // Specular rim arc along the upper-left curve
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.34)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius - 3, Math.PI * 1.08, Math.PI * 1.62);
-      ctx.stroke();
+      // Occasional tiny embedded crystal fleck in deep bedrock boulders
+      if ((hash >>> 9) % 4 === 0) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(cx + 6, cy - 6);
+        ctx.lineTo(cx + 10, cy - 9);
+        ctx.lineTo(cx + 11, cy - 3);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       ctx.restore();
 
-      // Crisp pitch-black outer border
+      // Crisp pitch-black chiseled outer border
       ctx.strokeStyle = '#050609';
       ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.lineJoin = 'round';
+      buildBoulderPath(cx, cy, 1);
       ctx.stroke();
       break;
     }
 
     case 'root': {
-      // Branching underground taproot & gnarled rootlets woven through the dirt/clay
+      // Varied underground roots (4 organic patterns woven through the dirt/clay)
       const rootSoilKind = r >= 60 && r < 150 ? 'clay' : 'dirt';
       drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n, rootSoilKind);
+
+      const rootHash = tileVisualHash(r, c, tile.variant);
+      const rootStyle = rootHash % 4;
+      const rootWoodTones = ['#995923', '#84481b', '#a8652c', '#763e15'];
+      const rootMidTones = ['#8d5120', '#774018', '#995b27', '#6a3712'];
+      const rootWood = rootWoodTones[(rootHash >>> 2) % rootWoodTones.length];
+      const rootBranchWood = rootMidTones[(rootHash >>> 2) % rootMidTones.length];
 
       ctx.save();
       ctx.beginPath();
       ctx.roundRect(x, y, s, s, [tl, tr, br, bl]);
       ctx.clip();
 
-      // Mirror horizontally on odd variants so neighboring root tiles feel organic
-      if (tile.variant % 2 === 1) {
+      // Mirror horizontally based on hash/variant so adjacent roots stay varied
+      if ((rootHash & 1) === 1) {
         ctx.translate(x + s, y);
         ctx.scale(-1, 1);
         ctx.translate(-x, -y);
@@ -1711,21 +2485,6 @@ function drawTile(
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Fine curling hair-rootlets spreading out into the soil
-      ctx.strokeStyle = '#6b3b16';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(x + 17, y + 18);
-      ctx.quadraticCurveTo(x + 8, y + 21, x + 5, y + 29);
-      ctx.moveTo(x + 31, y + 23);
-      ctx.quadraticCurveTo(x + 41, y + 26, x + 46, y + 34);
-      ctx.moveTo(x + 22, y + 36);
-      ctx.quadraticCurveTo(x + 15, y + 43, x + 11, y + s - 3);
-      ctx.moveTo(x + 32, y + 39);
-      ctx.quadraticCurveTo(x + 39, y + 45, x + 44, y + s - 4);
-      ctx.stroke();
-
-      // Secondary branching roots (dark bark outline -> warm root wood)
       const drawRootBranch = (
         x0: number,
         y0: number,
@@ -1742,7 +2501,7 @@ function drawTile(
         ctx.quadraticCurveTo(cx1, cy1, x1, y1);
         ctx.stroke();
 
-        ctx.strokeStyle = '#8d5120';
+        ctx.strokeStyle = rootBranchWood;
         ctx.lineWidth = w;
         ctx.beginPath();
         ctx.moveTo(x0, y0);
@@ -1750,32 +2509,151 @@ function drawTile(
         ctx.stroke();
       };
 
-      drawRootBranch(x + 25, y + 15, x + 13, y + 24, x + 6, y + 42, 4.2);
-      drawRootBranch(x + 28, y + 20, x + 39, y + 28, x + 47, y + 45, 3.6);
-      drawRootBranch(x + 24, y + 29, x + 28, y + 40, x + 23, y + s - 2, 3.2);
+      if (rootStyle === 1) {
+        // 1: Sweeping horizontal crawling rhizome with feeder tendrils
+        ctx.strokeStyle = '#6b3b16';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + 12, y + 21);
+        ctx.quadraticCurveTo(x + 9, y + 10, x + 5, y + 6);
+        ctx.moveTo(x + 34, y + 25);
+        ctx.quadraticCurveTo(x + 41, y + 14, x + 46, y + 9);
+        ctx.moveTo(x + 25, y + 29);
+        ctx.quadraticCurveTo(x + 29, y + 40, x + 36, y + s - 4);
+        ctx.stroke();
 
-      // Main crooked taproot descending from the top edge
-      ctx.strokeStyle = '#3f200a';
-      ctx.lineWidth = 11;
-      ctx.beginPath();
-      ctx.moveTo(x + 23, y - 1);
-      ctx.bezierCurveTo(x + 30, y + 11, x + 19, y + 20, x + 27, y + 33);
-      ctx.stroke();
+        drawRootBranch(x + 18, y + 24, x + 13, y + 36, x + 7, y + s - 4, 3.8);
+        drawRootBranch(x + 33, y + 25, x + 38, y + 34, x + 45, y + 44, 3.2);
 
-      ctx.strokeStyle = '#995923';
-      ctx.lineWidth = 7.2;
-      ctx.beginPath();
-      ctx.moveTo(x + 23, y - 1);
-      ctx.bezierCurveTo(x + 30, y + 11, x + 19, y + 20, x + 27, y + 33);
-      ctx.stroke();
+        // Thick gnarled horizontal root snake across the block
+        ctx.strokeStyle = '#3f200a';
+        ctx.lineWidth = 10.5;
+        ctx.beginPath();
+        ctx.moveTo(x - 2, y + 22);
+        ctx.bezierCurveTo(x + 16, y + 31, x + 32, y + 15, x + s + 2, y + 26);
+        ctx.stroke();
 
-      // Bark ridge highlight along the main taproot
-      ctx.strokeStyle = '#c47d3d';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(x + 21, y + 2);
-      ctx.bezierCurveTo(x + 27, y + 12, x + 17, y + 20, x + 24, y + 30);
-      ctx.stroke();
+        ctx.strokeStyle = rootWood;
+        ctx.lineWidth = 6.8;
+        ctx.beginPath();
+        ctx.moveTo(x - 2, y + 22);
+        ctx.bezierCurveTo(x + 16, y + 31, x + 32, y + 15, x + s + 2, y + 26);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#c47d3d';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + 21);
+        ctx.bezierCurveTo(x + 16, y + 29, x + 32, y + 14, x + s - 3, y + 24);
+        ctx.stroke();
+      } else if (rootStyle === 2) {
+        // 2: Tangled knotty root nest radiating from center knot
+        ctx.strokeStyle = '#6b3b16';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x + 16, y + 22);
+        ctx.quadraticCurveTo(x + 7, y + 17, x + 4, y + 11);
+        ctx.moveTo(x + 37, y + 24);
+        ctx.quadraticCurveTo(x + 44, y + 18, x + 48, y + 12);
+        ctx.moveTo(x + 14, y + 35);
+        ctx.quadraticCurveTo(x + 7, y + 42, x + 4, y + s - 3);
+        ctx.stroke();
+
+        drawRootBranch(x + 6, y + 14, x + 21, y + 20, x + 45, y + 40, 4.4);
+        drawRootBranch(x + 45, y + 12, x + 28, y + 24, x + 9, y + 44, 4.6);
+        drawRootBranch(x + 26, y + 26, x + 33, y + 37, x + 30, y + s - 2, 3.6);
+
+        // Central woody root knot highlight
+        ctx.fillStyle = '#3f200a';
+        ctx.beginPath();
+        ctx.ellipse(x + 26, y + 25, 7.5, 6, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = rootWood;
+        ctx.beginPath();
+        ctx.ellipse(x + 26, y + 25, 5.2, 4, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#c47d3d';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(x + 25, y + 24, 3, Math.PI * 0.9, Math.PI * 1.9);
+        ctx.stroke();
+      } else if (rootStyle === 3) {
+        // 3: Heavy diagonal creeping tree-root & twin forks
+        ctx.strokeStyle = '#6b3b16';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + 19, y + 20);
+        ctx.quadraticCurveTo(x + 9, y + 24, x + 5, y + 33);
+        ctx.moveTo(x + 34, y + 24);
+        ctx.quadraticCurveTo(x + 44, y + 20, x + 48, y + 14);
+        ctx.stroke();
+
+        drawRootBranch(x + 26, y + 26, x + 15, y + 33, x + 8, y + s - 3, 3.8);
+        drawRootBranch(x + 28, y + 25, x + 35, y + 35, x + 42, y + s - 2, 4.2);
+
+        // Heavy diagonal main root plunging from upper-left
+        ctx.strokeStyle = '#3f200a';
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.moveTo(x + 7, y - 2);
+        ctx.bezierCurveTo(x + 15, y + 14, x + 23, y + 19, x + 32, y + 31);
+        ctx.stroke();
+
+        ctx.strokeStyle = rootWood;
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(x + 7, y - 2);
+        ctx.bezierCurveTo(x + 15, y + 14, x + 23, y + 19, x + 32, y + 31);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#c47d3d';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + 1);
+        ctx.bezierCurveTo(x + 14, y + 14, x + 21, y + 18, x + 29, y + 29);
+        ctx.stroke();
+      } else {
+        // 0: Classic branching vertical taproot & gnarled rootlets
+        ctx.strokeStyle = '#6b3b16';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + 17, y + 18);
+        ctx.quadraticCurveTo(x + 8, y + 21, x + 5, y + 29);
+        ctx.moveTo(x + 31, y + 23);
+        ctx.quadraticCurveTo(x + 41, y + 26, x + 46, y + 34);
+        ctx.moveTo(x + 22, y + 36);
+        ctx.quadraticCurveTo(x + 15, y + 43, x + 11, y + s - 3);
+        ctx.moveTo(x + 32, y + 39);
+        ctx.quadraticCurveTo(x + 39, y + 45, x + 44, y + s - 4);
+        ctx.stroke();
+
+        drawRootBranch(x + 25, y + 15, x + 13, y + 24, x + 6, y + 42, 4.2);
+        drawRootBranch(x + 28, y + 20, x + 39, y + 28, x + 47, y + 45, 3.6);
+        drawRootBranch(x + 24, y + 29, x + 28, y + 40, x + 23, y + s - 2, 3.2);
+
+        // Main crooked taproot descending from the top edge
+        ctx.strokeStyle = '#3f200a';
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.moveTo(x + 23, y - 1);
+        ctx.bezierCurveTo(x + 30, y + 11, x + 19, y + 20, x + 27, y + 33);
+        ctx.stroke();
+
+        ctx.strokeStyle = rootWood;
+        ctx.lineWidth = 7.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 23, y - 1);
+        ctx.bezierCurveTo(x + 30, y + 11, x + 19, y + 20, x + 27, y + 33);
+        ctx.stroke();
+
+        // Bark ridge highlight along the main taproot
+        ctx.strokeStyle = '#c47d3d';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x + 21, y + 2);
+        ctx.bezierCurveTo(x + 27, y + 12, x + 17, y + 20, x + 24, y + 30);
+        ctx.stroke();
+      }
 
       // Soil clods overlapping root bends so it weaves naturally through dirt
       ctx.fillStyle = rootSoilKind === 'clay' ? '#8f3c20' : '#4e311d';
@@ -1788,7 +2666,7 @@ function drawTile(
     }
 
     case 'coffin': {
-      // Classic tapered hexagonal coffin buried in earth (or free-standing in crypts)
+      // Varied wood & stone coffins (basic & ornate) buried in earth or set in crypts
       const buried = isBuriedInStratum(rows, r, c);
       if (buried) {
         drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
@@ -1797,66 +2675,260 @@ function drawTile(
       }
 
       const cx = x + s / 2;
+      const cHash = tileVisualHash(r, c, tile.variant);
+      // Skew slightly toward stone/ornate coffins in deeper crypts & bedrock
+      const pool: ReadonlyArray<number> =
+        r >= 150 ? [0, 2, 3, 3, 4, 4] : r >= 60 ? [0, 1, 2, 3, 4] : [0, 0, 1, 1, 2, 3];
+      const coffinStyle = pool[cHash % pool.length];
+
+      const traceCoffinBody = (pad = 0) => {
+        ctx.beginPath();
+        ctx.moveTo(cx - (10 + pad), y + 5 - pad);
+        ctx.lineTo(cx + (10 + pad), y + 5 - pad);
+        ctx.lineTo(cx + (17 + pad), y + 18);
+        ctx.lineTo(cx + (12 + pad), y + s - 5 + pad);
+        ctx.lineTo(cx - (12 + pad), y + s - 5 + pad);
+        ctx.lineTo(cx - (17 + pad), y + 18);
+        ctx.closePath();
+      };
+
       // Recessed grave pocket shadow
-      ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
-      ctx.beginPath();
-      ctx.moveTo(cx - 12, y + 3);
-      ctx.lineTo(cx + 12, y + 3);
-      ctx.lineTo(cx + 19.5, y + 18);
-      ctx.lineTo(cx + 14.5, y + s - 3);
-      ctx.lineTo(cx - 14.5, y + s - 3);
-      ctx.lineTo(cx - 19.5, y + 18);
-      ctx.closePath();
+      ctx.fillStyle = 'rgba(10, 7, 6, 0.6)';
+      traceCoffinBody(2.2);
       ctx.fill();
 
-      ctx.fillStyle = '#73411f';
-      ctx.beginPath();
-      ctx.moveTo(cx - 10, y + 5);
-      ctx.lineTo(cx + 10, y + 5);
-      ctx.lineTo(cx + 17, y + 18);
-      ctx.lineTo(cx + 12, y + s - 5);
-      ctx.lineTo(cx - 12, y + s - 5);
-      ctx.lineTo(cx - 17, y + 18);
-      ctx.closePath();
-      ctx.fill();
+      if (coffinStyle === 0) {
+        // 0: Basic pine/oak wooden coffin with brass cross
+        ctx.fillStyle = '#73411f';
+        traceCoffinBody(0);
+        ctx.fill();
+        ctx.strokeStyle = '#381e0c';
+        ctx.lineWidth = 2;
+        ctx.stroke();
 
-      ctx.strokeStyle = '#381e0c';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+        // Subtle vertical wood plank seams
+        ctx.strokeStyle = 'rgba(42, 20, 8, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - 4.5, y + 6);
+        ctx.lineTo(cx - 5.5, y + s - 6);
+        ctx.moveTo(cx + 4.5, y + 6);
+        ctx.lineTo(cx + 5.5, y + s - 6);
+        ctx.stroke();
 
-      // Brass cross trim
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(cx - 2, y + 11, 4, s - 22);
-      ctx.fillRect(cx - 7, y + 17, 14, 3.5);
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(cx - 2, y + 11, 4, s - 22);
+        ctx.fillRect(cx - 7, y + 17, 14, 3.5);
+      } else if (coffinStyle === 1) {
+        // 1: Weathered dark walnut coffin with riveted iron straps
+        ctx.fillStyle = '#54301b';
+        traceCoffinBody(0);
+        ctx.fill();
+        ctx.strokeStyle = '#29150a';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Iron horizontal binding bands & corner nails
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(cx - 12.5, y + 14, 25, 3.5);
+        ctx.fillRect(cx - 12, y + s - 16, 24, 3.5);
+        ctx.fillStyle = '#94a3b8';
+        for (const rx of [cx - 9, cx, cx + 9]) {
+          ctx.fillRect(rx - 0.8, y + 15, 1.6, 1.6);
+          ctx.fillRect(rx - 0.8, y + s - 15, 1.6, 1.6);
+        }
+
+        // Small tarnished bronze cross
+        ctx.fillStyle = '#a16207';
+        ctx.fillRect(cx - 1.5, y + 20, 3, 12);
+        ctx.fillRect(cx - 4.5, y + 23, 9, 2.6);
+      } else if (coffinStyle === 2) {
+        // 2: Ornate mahogany & velvet inlaid gilded coffin
+        ctx.fillStyle = '#6b261b';
+        traceCoffinBody(0);
+        ctx.fill();
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2.1;
+        ctx.stroke();
+
+        // Crimson velvet inner lid panel
+        ctx.fillStyle = '#451218';
+        traceCoffinBody(-3.5);
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Ornate flared gold cross & medallion rivets
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(cx - 1.8, y + 12, 3.6, s - 24);
+        ctx.fillRect(cx - 6.5, y + 17.5, 13, 3.2);
+        ctx.beginPath();
+        ctx.arc(cx, y + 19, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(cx - 6, y + 7.5, 2, 2);
+        ctx.fillRect(cx + 4, y + 7.5, 2, 2);
+      } else if (coffinStyle === 3) {
+        // 3: Carved rough-hewn limestone casket (basic stone coffin)
+        ctx.fillStyle = '#64748b';
+        traceCoffinBody(0);
+        ctx.fill();
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Recessed stone lid slab + weathered crack
+        ctx.fillStyle = '#7c8ba1';
+        traceCoffinBody(-3.2);
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(cx - 2, y + 12, 4, s - 24);
+        ctx.fillRect(cx - 6.5, y + 18, 13, 3.5);
+
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, y + 32);
+        ctx.lineTo(cx - 2, y + 35);
+        ctx.lineTo(cx + 5, y + 41);
+        ctx.stroke();
+      } else {
+        // 4: Elaborate ancient crypt sarcophagus (dark carved granite + gold trim)
+        ctx.fillStyle = '#3b4658';
+        traceCoffinBody(0);
+        ctx.fill();
+        ctx.strokeStyle = '#ca8a04';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Stepped inner marble lid panel
+        ctx.fillStyle = '#526075';
+        traceCoffinBody(-3.5);
+        ctx.fill();
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Gilded emblem crest & corner studs
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath();
+        ctx.arc(cx, y + 18, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(cx - 1.6, y + 22, 3.2, 16);
+        ctx.fillRect(cx - 7, y + 26, 14, 2.8);
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(cx, y + 18, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 
     case 'gravel': {
-      // Loose rounded pebble pocket embedded in surrounding earth
+      // Loose pebble/rubble pocket embedded in surrounding earth (4 geological styles)
       drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
-      ctx.fillStyle = 'rgba(14, 11, 10, 0.55)';
+      ctx.fillStyle = 'rgba(14, 11, 10, 0.56)';
       ctx.beginPath();
       ctx.roundRect(x + 4, y + 4, s - 8, s - 8, 10);
       ctx.fill();
 
       const shakeX = tile.fuseTimer !== undefined ? Math.sin(time * 48) * 2.5 : 0;
-      const pebbles = [
-        { px: 15, py: 15, r: 7.5, c: '#a8a29e' },
-        { px: 31, py: 14, r: 8.5, c: '#78716c' },
-        { px: 39, py: 24, r: 6.5, c: '#d6d3d1' },
-        { px: 13, py: 32, r: 8, c: '#78716c' },
-        { px: 26, py: 27, r: 9, c: '#a8a29e' },
-        { px: 20, py: 40, r: 7, c: '#d6d3d1' },
-        { px: 35, py: 38, r: 7.5, c: '#8c857e' },
-      ];
-      for (const p of pebbles) {
-        ctx.fillStyle = p.c;
-        ctx.beginPath();
-        ctx.arc(x + p.px + shakeX, y + p.py, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#292524';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+      const gHash = tileVisualHash(r, c, tile.variant);
+      const gStyle = gHash % 4;
+      const flipG = ((gHash >>> 2) & 1) === 1;
+
+      if (gStyle === 1) {
+        // Jagged angular crushed slate scree
+        const shards = [
+          { px: 16, py: 15, rx: 8, ry: 6, rot: 0.3, c: '#64748b' },
+          { px: 34, py: 14, rx: 9, ry: 5.5, rot: -0.4, c: '#94a3b8' },
+          { px: 25, py: 25, rx: 8.5, ry: 6.5, rot: 0.7, c: '#475569' },
+          { px: 14, py: 32, rx: 7.5, ry: 6, rot: -0.2, c: '#cbd5e1' },
+          { px: 38, py: 31, rx: 7.5, ry: 6.5, rot: 0.5, c: '#64748b' },
+          { px: 24, py: 39, rx: 9, ry: 5.5, rot: -0.15, c: '#78716c' },
+        ];
+        shards.forEach((sh, idx) => {
+          const sx = x + (flipG ? s - sh.px : sh.px) + shakeX;
+          const sy = y + sh.py;
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(sh.rot + ((gHash >>> (idx * 2)) & 1) * 0.25);
+          ctx.fillStyle = sh.c;
+          ctx.beginPath();
+          ctx.moveTo(-sh.rx, -sh.ry * 0.4);
+          ctx.lineTo(-sh.rx * 0.2, -sh.ry);
+          ctx.lineTo(sh.rx, -sh.ry * 0.3);
+          ctx.lineTo(sh.rx * 0.65, sh.ry);
+          ctx.lineTo(-sh.rx * 0.6, sh.ry * 0.8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.restore();
+        });
+      } else if (gStyle === 2) {
+        // Fine sandstone & clay-stained pea gravel cluster
+        const peaPebbles = [
+          { px: 13, py: 13, r: 5.5, c: '#c29b7a' },
+          { px: 25, py: 12, r: 6.2, c: '#a8a29e' },
+          { px: 37, py: 15, r: 5.5, c: '#d6bfa9' },
+          { px: 18, py: 23, r: 6, c: '#8c7a6b' },
+          { px: 31, py: 24, r: 6.4, c: '#c29b7a' },
+          { px: 40, py: 27, r: 5, c: '#a8a29e' },
+          { px: 12, py: 34, r: 6, c: '#d6d3d1' },
+          { px: 24, py: 35, r: 6.5, c: '#9e8977' },
+          { px: 36, py: 38, r: 5.8, c: '#a8a29e' },
+        ];
+        peaPebbles.forEach((p, idx) => {
+          const gx = flipG ? s - p.px : p.px;
+          const jx = (((gHash >>> (idx % 10)) & 3) - 1.5) * 0.9;
+          const jy = (((gHash >>> ((idx + 3) % 10)) & 3) - 1.5) * 0.9;
+          ctx.fillStyle = p.c;
+          ctx.beginPath();
+          ctx.arc(x + gx + jx + shakeX, y + p.py + jy, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#382c24';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        });
+      } else {
+        // Coarse river pebbles (0) or cobble + pale flint mix (3)
+        const pebbles =
+          gStyle === 3
+            ? [
+                { px: 16, py: 16, r: 9, c: '#78716c' },
+                { px: 34, py: 15, r: 8.5, c: '#a8a29e' },
+                { px: 26, py: 28, r: 9.5, c: '#57534e' },
+                { px: 14, py: 36, r: 7.5, c: '#d6d3d1' },
+                { px: 37, py: 36, r: 8, c: '#8c857e' },
+              ]
+            : [
+                { px: 15, py: 15, r: 7.5, c: '#a8a29e' },
+                { px: 31, py: 14, r: 8.5, c: '#78716c' },
+                { px: 39, py: 24, r: 6.5, c: '#d6d3d1' },
+                { px: 13, py: 32, r: 8, c: '#78716c' },
+                { px: 26, py: 27, r: 9, c: '#a8a29e' },
+                { px: 20, py: 40, r: 7, c: '#d6d3d1' },
+                { px: 35, py: 38, r: 7.5, c: '#8c857e' },
+              ];
+        for (let idx = 0; idx < pebbles.length; idx++) {
+          const p = pebbles[idx];
+          const gx = flipG ? s - p.px : p.px;
+          const jx = (((gHash >>> (idx * 2)) & 3) - 1.5) * 1.1;
+          const jy = (((gHash >>> (idx * 2 + 1)) & 3) - 1.5) * 1.1;
+          ctx.fillStyle = p.c;
+          ctx.beginPath();
+          ctx.arc(x + gx + jx + shakeX, y + p.py + jy, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#292524';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
       }
       break;
     }
@@ -1864,10 +2936,25 @@ function drawTile(
     case 'crypt_brick': {
       ctx.fillStyle = '#202736';
       ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = '#2b3447';
+      const bHash = tileVisualHash(r, c, tile.variant);
+      ctx.fillStyle = bHash % 2 === 0 ? '#2b3447' : '#263042';
       ctx.fillRect(x + 2, y + 2, s - 4, s / 2 - 3);
       ctx.fillRect(x + 2, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
       ctx.fillRect(x + s / 2 + 1, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+      if ((bHash >>> 3) % 3 === 0) {
+        // Weathered crypt stone crack
+        ctx.strokeStyle = '#141924';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x + 12, y + 6);
+        ctx.lineTo(x + 19, y + 16);
+        ctx.lineTo(x + 15, y + 22);
+        ctx.stroke();
+      } else if ((bHash >>> 3) % 4 === 1) {
+        // Subtle damp crypt moss along mortar line
+        ctx.fillStyle = 'rgba(52, 92, 68, 0.55)';
+        ctx.fillRect(x + 6, y + s / 2 - 2, 13, 3);
+      }
       break;
     }
 
@@ -1888,6 +2975,58 @@ function drawTile(
       const connectsLeft = wallLeft || isPipeLike(leftType);
       const connectsRight = wallRight || isPipeLike(rightType);
 
+      // Share one cohesive material across the whole connected pipe run (iron, rusty, copper, verdigris brass)
+      let runStartCol = c;
+      while (runStartCol > 0 && isPipeLike(rows[r]?.[runStartCol - 1]?.type)) {
+        runStartCol--;
+      }
+      const pipeRunHash = tileVisualHash(r, runStartCol, 7);
+      const pipeLocalHash = tileVisualHash(r, c, tile.variant);
+      const pipeMatIdx = pipeRunHash % 4;
+      const pipePalettes = [
+        // 0: Brushed industrial steel
+        {
+          stop0: '#334155',
+          stop1: '#94a3b8',
+          stop2: '#475569',
+          stop3: '#1e293b',
+          flange: '#64748b',
+          endCap: '#475569',
+          outline: '#0f172a',
+        },
+        // 1: Heavily rusted iron
+        {
+          stop0: '#4a2a1d',
+          stop1: '#945232',
+          stop2: '#5c2e1b',
+          stop3: '#29150d',
+          flange: '#7c3d21',
+          endCap: '#5c2b16',
+          outline: '#1c0f0a',
+        },
+        // 2: Burnished copper
+        {
+          stop0: '#7c2d12',
+          stop1: '#ea8c55',
+          stop2: '#b4532a',
+          stop3: '#4a1d0b',
+          flange: '#c26538',
+          endCap: '#9a3412',
+          outline: '#2b1006',
+        },
+        // 3: Oxidized verdigris brass
+        {
+          stop0: '#2f4a43',
+          stop1: '#689485',
+          stop2: '#3e6358',
+          stop3: '#1d2e29',
+          flange: '#8c6b32',
+          endCap: '#6b5125',
+          outline: '#0f1d19',
+        },
+      ] as const;
+      const pPal = pipePalettes[pipeMatIdx];
+
       const midY = y + s / 2;
       const midX = x + s / 2;
       const pipeHalfH = 7; // Sleek 14px cylindrical pipe embedded cleanly in the soil
@@ -1899,17 +3038,32 @@ function drawTile(
       ctx.fillStyle = 'rgba(6, 8, 12, 0.5)';
       ctx.fillRect(pipeLeft, midY + pipeHalfH - 1, pipeRight - pipeLeft, 3.5);
 
-      // Sleek horizontal brushed-iron pipe barrel
+      // Sleek horizontal pipe barrel in the run's metal material
       const pipeGrad = ctx.createLinearGradient(0, midY - pipeHalfH, 0, midY + pipeHalfH);
-      pipeGrad.addColorStop(0, '#334155');
-      pipeGrad.addColorStop(0.28, '#94a3b8');
-      pipeGrad.addColorStop(0.68, '#475569');
-      pipeGrad.addColorStop(1, '#1e293b');
+      pipeGrad.addColorStop(0, pPal.stop0);
+      pipeGrad.addColorStop(0.28, pPal.stop1);
+      pipeGrad.addColorStop(0.68, pPal.stop2);
+      pipeGrad.addColorStop(1, pPal.stop3);
       ctx.fillStyle = pipeGrad;
       ctx.fillRect(pipeLeft, midY - pipeHalfH, pipeRight - pipeLeft, pipeHalfH * 2);
 
+      // Material-specific surface wear (rust crusts on rusty iron, verdigris patina on copper/brass)
+      if (pipeMatIdx === 1) {
+        ctx.fillStyle = '#9a3412';
+        ctx.fillRect(pipeLeft + 6 + (pipeLocalHash % 10), midY - 4, 9, 4);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(pipeLeft + 18 + ((pipeLocalHash >>> 3) % 8), midY + 1, 7, 3.5);
+      } else if (pipeMatIdx === 2 && (pipeLocalHash % 3 === 0)) {
+        // Subtle green patina drip on copper joint
+        ctx.fillStyle = 'rgba(74, 155, 132, 0.72)';
+        ctx.fillRect(pipeLeft + 4, midY - 6, 4, 7);
+      } else if (pipeMatIdx === 3) {
+        ctx.fillStyle = 'rgba(180, 140, 72, 0.45)';
+        ctx.fillRect(pipeLeft + 10 + (pipeLocalHash % 12), midY - 3, 10, 3);
+      }
+
       // Subtle dark outline along top & bottom edges of the horizontal pipe
-      ctx.strokeStyle = '#0f172a';
+      ctx.strokeStyle = pPal.outline;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(pipeLeft, midY - pipeHalfH);
@@ -1919,28 +3073,28 @@ function drawTile(
       ctx.stroke();
 
       // Compact bolted flange collars at pipe joints, wall mounts, or capped ends
-      const drawVerticalFlange = (fx: number, color = '#64748b', width = 4, extraH = 2.5) => {
+      const drawVerticalFlange = (fx: number, color: string = pPal.flange, width = 4, extraH = 2.5) => {
         ctx.fillStyle = color;
         ctx.fillRect(fx, midY - pipeHalfH - extraH, width, pipeHalfH * 2 + extraH * 2);
-        ctx.strokeStyle = '#0f172a';
+        ctx.strokeStyle = pPal.outline;
         ctx.lineWidth = 1;
         ctx.strokeRect(fx, midY - pipeHalfH - extraH, width, pipeHalfH * 2 + extraH * 2);
       };
 
       if (wallLeft) {
-        drawVerticalFlange(x - 1, '#475569', 5, 4);
+        drawVerticalFlange(x - 1, pPal.endCap, 5, 4);
       } else if (connectsLeft) {
         drawVerticalFlange(x + 0.5);
       } else if (tile.type === 'pipe') {
-        drawVerticalFlange(pipeLeft - 1.5, '#475569');
+        drawVerticalFlange(pipeLeft - 1.5, pPal.endCap);
       }
 
       if (wallRight) {
-        drawVerticalFlange(x + s - 4, '#475569', 5, 4);
+        drawVerticalFlange(x + s - 4, pPal.endCap, 5, 4);
       } else if (connectsRight) {
         drawVerticalFlange(x + s - 4.5);
       } else if (tile.type === 'pipe') {
-        drawVerticalFlange(pipeRight - 2.5, '#475569');
+        drawVerticalFlange(pipeRight - 2.5, pPal.endCap);
       }
 
       if (tile.type === 'steam_pipe') {
@@ -1957,13 +3111,13 @@ function drawTile(
           const by = toTop ? y + 4 : midY;
           const bh = toTop ? midY - (y + 4) : y + s - 4 - midY;
           const vGrad = ctx.createLinearGradient(midX - branchHalfW, 0, midX + branchHalfW, 0);
-          vGrad.addColorStop(0, '#334155');
-          vGrad.addColorStop(0.32, '#94a3b8');
-          vGrad.addColorStop(0.72, '#475569');
-          vGrad.addColorStop(1, '#1e293b');
+          vGrad.addColorStop(0, pPal.stop0);
+          vGrad.addColorStop(0.32, pPal.stop1);
+          vGrad.addColorStop(0.72, pPal.stop2);
+          vGrad.addColorStop(1, pPal.stop3);
           ctx.fillStyle = vGrad;
           ctx.fillRect(midX - branchHalfW, by, branchHalfW * 2, bh);
-          ctx.strokeStyle = '#0f172a';
+          ctx.strokeStyle = pPal.outline;
           ctx.lineWidth = 1.2;
           ctx.strokeRect(midX - branchHalfW, by, branchHalfW * 2, bh);
 
@@ -1992,7 +3146,7 @@ function drawTile(
             ctx.fillStyle = nozzleHi;
             ctx.fillRect(pipeLeft - 1, midY - pipeHalfH - 1.5, 2.5, 3.5);
           } else {
-            drawVerticalFlange(pipeLeft - 1.5, '#475569');
+            drawVerticalFlange(pipeLeft - 1.5, pPal.endCap);
           }
         }
         if (!connectsRight) {
@@ -2001,16 +3155,16 @@ function drawTile(
             ctx.fillStyle = nozzleHi;
             ctx.fillRect(pipeRight - 1.5, midY - pipeHalfH - 1.5, 2.5, 3.5);
           } else {
-            drawVerticalFlange(pipeRight - 2.5, '#475569');
+            drawVerticalFlange(pipeRight - 2.5, pPal.endCap);
           }
         }
 
         // Central T-junction collar & color-changing pressure valve wheel (grey -> amber warning -> red erupting)
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = pPal.stop0;
         ctx.beginPath();
         ctx.roundRect(midX - 8, midY - 8, 16, 16, 3);
         ctx.fill();
-        ctx.strokeStyle = '#0f172a';
+        ctx.strokeStyle = pPal.outline;
         ctx.lineWidth = 1.3;
         ctx.stroke();
 
@@ -2383,6 +3537,12 @@ function drawPlayer(
       // Surrender with arms raised
       handsUp = true;
       drawShovel = false;
+    } else if (death.cause === 'tommy_gun') {
+      // Shot down by surface Tommy-gunner: shocked flail, hat knocked off
+      ctx.rotate(-0.35 * Math.min(1, t / 0.25));
+      handsUp = true;
+      drawHat = false;
+      drawShovel = false;
     } else if (death.cause === 'escaped') {
       // Shrinking cleanly into the exit hatch
       const shrink = Math.max(0.15, 1 - t / death.duration);
@@ -2637,8 +3797,8 @@ function drawPlayer(
 
   ctx.restore();
 
-  // Flying flat cap during dynamite blast
-  if (death && death.cause === 'dynamite') {
+  // Flying flat cap during dynamite or tommy_gun death
+  if (death && (death.cause === 'dynamite' || death.cause === 'tommy_gun')) {
     ctx.save();
     ctx.translate(
       death.originX + PLAYER_WIDTH / 2 + death.hatVx * death.timer - cameraX,
@@ -2710,6 +3870,25 @@ function drawDeathOverlayEffects(
       ctx.beginPath();
       ctx.arc(px + Math.cos(angle) * dist, py + Math.sin(angle) * dist, 13, 0, Math.PI * 2);
       ctx.fill();
+    }
+  } else if (death.cause === 'tommy_gun') {
+    // Muzzle flash & tracers straight from the surface Tommy-gunner
+    const gx = (death.impactX ?? PLAYFIELD_WIDTH / 2 + 122) - cameraX;
+    const gy = (death.impactY ?? SURFACE_GROUND_ROW * TILE_SIZE - 26) - cameraY;
+    if (t < 0.8 && Math.sin(t * 42) > -0.2) {
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.92)';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 7 + Math.sin(t * 60) * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.92)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(px + Math.sin(t * 31) * 5, py - 4);
+      ctx.moveTo(gx, gy + 2);
+      ctx.lineTo(px - 6, py + 5);
+      ctx.stroke();
     }
   } else if (death.cause === 'spotlight') {
     // Muzzle flash streaks from above

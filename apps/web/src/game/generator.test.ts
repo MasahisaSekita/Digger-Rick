@@ -397,4 +397,27 @@ describe('WorldGenerator', () => {
       }
     }
   });
+
+  it('preserves full checkpoint chambers and crypt rooms across mid-chamber chunk boundaries', () => {
+    const gen = new WorldGenerator(createSeededRng(42));
+    // First chunk ends right after row 152 (the ceiling row r0 of the 150m checkpoint chamber)
+    const rows = [
+      ...gen.generateRows(0, 153),
+      ...gen.generateRows(153, 177), // ends right after row 176 (r0 of depthRow=174 crypt room)
+      ...gen.generateRows(177, 190),
+    ];
+
+    expect(rows).toHaveLength(190);
+    // Row 153 (r1 of checkpoint chamber) must still contain escape hatches and flares
+    expect(rows[153].some((t) => t.type === 'escape_hatch')).toBe(true);
+    expect(rows[153].some((t) => t.type === 'lantern_flare')).toBe(true);
+    // Row 154 (r2 floor) must still contain crypt_brick anchors
+    expect(rows[154].some((t) => t.type === 'crypt_brick')).toBe(true);
+
+    // Row 177 (r1 of depthRow=174 crypt room) must still contain coffins & loot
+    expect(rows[177].some((t) => t.type === 'coffin')).toBe(true);
+    expect(rows[177].some((t) => t.type === 'loot')).toBe(true);
+    // Row 178 (r2 floor) must still contain steam pipes
+    expect(rows[178].some((t) => t.type === 'steam_pipe')).toBe(true);
+  });
 });

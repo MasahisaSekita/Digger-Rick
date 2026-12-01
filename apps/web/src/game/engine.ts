@@ -32,6 +32,8 @@ import {
   SUB_RES,
   SUB_SIZE,
   SURFACE_GROUND_ROW,
+  SURFACE_LOITER_GRACE_SECONDS,
+  SURFACE_LOITER_LIMIT_SECONDS,
   SWEEP_RADIUS,
   TILE_SIZE,
   getStratumForDepth,
@@ -150,6 +152,7 @@ export class DiggerGameEngine {
   private cameraY = 0;
   private cameraCreepOffset = 0;
   private stallTimer = 0;
+  private surfaceLoiterTimer = 0;
   private stallRefY = SURFACE_GROUND_ROW * TILE_SIZE;
   private collapseY = -140;
   private spotlightX = PLAYFIELD_WIDTH / 2;
@@ -403,6 +406,7 @@ export class DiggerGameEngine {
     this.cameraY = 0;
     this.cameraCreepOffset = 0;
     this.stallTimer = 0;
+    this.surfaceLoiterTimer = 0;
     this.stallRefY = this.player.y;
     this.collapseY = (SURFACE_GROUND_ROW - 2) * TILE_SIZE;
     this.spotlightX = PLAYFIELD_WIDTH / 2;
@@ -690,6 +694,7 @@ export class DiggerGameEngine {
       const gained = currentRow - this.maxDepthRow;
       this.maxDepthRow = currentRow;
       this.score += gained * 5;
+      this.surfaceLoiterTimer = Math.max(0, this.surfaceLoiterTimer - gained * 2.5);
 
       const depthRow = Math.max(0, currentRow - (SURFACE_GROUND_ROW - 1));
       const checkpointIndex = Math.floor(depthRow / CHECKPOINT_INTERVAL_ROWS);
@@ -903,13 +908,13 @@ export class DiggerGameEngine {
 
   private handleDigging(_dt: number): void {
     const aimTarget = this.computeAimTarget();
+    if (this.digCooldown > 0) return;
+
     const isMousePower = this.controlMode === 'mouse_keyboard' && this.pointer.powerQueued;
     const isKeyPower = this.powerQueued || this.controls.powerDig;
     const isPower = isMousePower || isKeyPower;
     this.powerQueued = false;
     this.pointer.powerQueued = false;
-
-    if (this.digCooldown > 0) return;
 
     const damage = this.sharpEdgeTimer > 0 ? 3 : isPower ? 2 : 1;
     const cooldown = this.sharpEdgeTimer > 0 ? 0.09 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
@@ -981,6 +986,9 @@ export class DiggerGameEngine {
     let primaryColor = '#6b4c35';
 
     const maxPropReach = SHOVEL_REACH + TILE_SIZE * 0.7;
+    const maxBrushPropDist = radius + TILE_SIZE * 0.45;
+    const aimCos = Math.cos(aimAngle);
+    const aimSin = Math.sin(aimAngle);
 
     for (let r = minRow; r <= maxRow; r++) {
       const row = this.rows[r];
@@ -1061,8 +1069,16 @@ export class DiggerGameEngine {
         } else if (this.canDigTile(tile.type)) {
           const propCx = c * TILE_SIZE + TILE_SIZE / 2;
           const propCy = r * TILE_SIZE + TILE_SIZE / 2;
-          if (Math.hypot(propCx - px, propCy - py) <= maxPropReach) {
-            const dSq = (propCx - brushX) ** 2 + (propCy - brushY) ** 2;
+          const relX = propCx - px;
+          const relY = propCy - py;
+          const brushDist = Math.hypot(propCx - brushX, propCy - brushY);
+          const forwardDot = relX * aimCos + relY * aimSin;
+          if (
+            Math.hypot(relX, relY) <= maxPropReach &&
+            brushDist <= maxBrushPropDist &&
+            forwardDot >= -8
+          ) {
+            const dSq = brushDist * brushDist;
             if (!hitDiscreteProp || dSq < hitDiscreteProp.distSq) {
               hitDiscreteProp = { row: r, col: c, distSq: dSq };
             }
@@ -1078,29 +1094,35 @@ export class DiggerGameEngine {
       }
     }
 
-    if (
-      hitDiscreteProp &&
+    const shouldSwingDiscrete =
+      hitDiscreteProp !== null &&
       (totalCarvedSubCells === 0 ||
         (this.goldRushTimer > 0 &&
-          Math.sqrt(hitDiscreteProp.distSq) <= radius + TILE_SIZE * 0.4))
-    ) {
-      this.swingAtTile(hitDiscreteProp.row, hitDiscreteProp.col, damage, isPower, cooldown);
-      return true;
-    }
+          Math.sqrt(hitDiscreteProp.distSq) <= radius + TILE_SIZE * 0.4));
 
     if (hitAnything) {
       this.digCooldown = cooldown;
       this.player.digSwingTimer = 0.17;
-      if (this.sharpEdgeTimer > 0) {
-        soundFx.playJackhammer();
-        this.shakeAmount = Math.max(this.shakeAmount, 2.4);
-      } else if (isPower) {
-        soundFx.playPowerStrike();
-        this.shakeAmount = Math.max(this.shakeAmount, 4.2);
-      } else {
-        soundFx.playDig(primaryMaterial);
+      if (!shouldSwingDiscrete) {
+        if (this.sharpEdgeTimer > 0) {
+          soundFx.playJackhammer();
+          this.shakeAmount = Math.max(this.shakeAmount, 2.4);
+        } else if (isPower) {
+          soundFx.playPowerStrike();
+          this.shakeAmount = Math.max(this.shakeAmount, 4.2);
+        } else {
+          soundFx.playDig(primaryMaterial);
+        }
       }
       this.spawnParticles(brushX, brushY, primaryColor, totalCarvedSubCells > 0 ? 7 : 4);
+      if (shouldSwingDiscrete && hitDiscreteProp) {
+        this.swingAtTile(hitDiscreteProp.row, hitDiscreteProp.col, damage, isPower, cooldown);
+      }
+      return true;
+    }
+
+    if (shouldSwingDiscrete && hitDiscreteProp) {
+      this.swingAtTile(hitDiscreteProp.row, hitDiscreteProp.col, damage, isPower, cooldown);
       return true;
     }
 
@@ -1368,6 +1390,38 @@ export class DiggerGameEngine {
     }
   }
 
+  private triggerUnsupportedGravelInRegion(
+    minRow: number,
+    maxRow: number,
+    minCol: number,
+    maxCol: number,
+    fuseSeconds = 0.42
+  ): void {
+    const rStart = Math.max(SURFACE_GROUND_ROW, minRow);
+    const rEnd = Math.min(this.rows.length - 2, maxRow);
+    const cStart = Math.max(0, minCol);
+    const cEnd = Math.min(GRID_COLS - 1, maxCol);
+
+    for (let r = rEnd; r >= rStart; r--) {
+      const row = this.rows[r];
+      if (!row) continue;
+
+      for (let c = cStart; c <= cEnd; c++) {
+        const tile = row[c];
+        if (!tile || tile.type !== 'gravel' || tile.fuseTimer !== undefined) continue;
+
+        const baseSr = (r + 1) * SUB_RES;
+        const baseSc = c * SUB_RES;
+        const hasSupportBelow =
+          isSubCellSolid(this.rows, baseSr, baseSc + 1) ||
+          isSubCellSolid(this.rows, baseSr, baseSc + 2);
+        if (!hasSupportBelow) {
+          tile.fuseTimer = fuseSeconds;
+        }
+      }
+    }
+  }
+
   private checkTileOverlaps(): void {
     const leftCol = Math.floor((this.player.x + 4) / TILE_SIZE);
     const rightCol = Math.floor((this.player.x + PLAYER_WIDTH - 4) / TILE_SIZE);
@@ -1465,6 +1519,12 @@ export class DiggerGameEngine {
               y: r * TILE_SIZE + TILE_SIZE / 2,
               vy: 90,
             });
+            const above = this.rows[r - 1]?.[c];
+            if (above && above.type === 'gravel' && above.fuseTimer === undefined) {
+              above.fuseTimer = 0.25;
+            } else if (above && isPickupTileType(above.type)) {
+              this.releaseUnsupportedPickupsInRegion(r - 1, r - 1, c, c, false);
+            }
           }
         }
 
@@ -1862,13 +1922,19 @@ export class DiggerGameEngine {
       chainDepth > 0 ? `CHAIN BLAST! x${chainDepth + 1}` : `BORE BLAST! ${dirArrow}`;
     this.addFloatingText(bx, by - 12, label, golden ? '#67e8f9' : '#38bdf8');
 
-    // Drop any pickups blown free inside or directly above the blast column
+    // Drop any pickups & loose gravel blown unsupported inside or directly above the blast column
     this.releaseUnsupportedPickupsInRegion(
       minBlastRow - 1,
       maxBlastRow,
       minBlastCol,
       maxBlastCol,
       true
+    );
+    this.triggerUnsupportedGravelInRegion(
+      minBlastRow - 1,
+      maxBlastRow,
+      minBlastCol,
+      maxBlastCol
     );
   }
 
@@ -1969,13 +2035,19 @@ export class DiggerGameEngine {
       this.addFloatingText(ex, ey - 12, `CHAIN BOOM! x${chainDepth + 1}`, '#f87171');
     }
 
-    // Drop any pickups blown free inside or right above the TNT blast crater
+    // Drop any pickups & loose gravel blown unsupported inside or right above the TNT blast crater
     this.releaseUnsupportedPickupsInRegion(
       centerRow - 3,
       centerRow + 3,
       centerCol - 3,
       centerCol + 3,
       true
+    );
+    this.triggerUnsupportedGravelInRegion(
+      centerRow - 4,
+      centerRow + 3,
+      centerCol - 3,
+      centerCol + 3
     );
 
     const px = this.player.x + PLAYER_WIDTH / 2;
@@ -1998,9 +2070,12 @@ export class DiggerGameEngine {
     const depth = this.getDepthMeters();
 
     // Mobsters watch casually from the surface until Rick descends past MOB_ALERT_DEPTH_METERS
+    // (if Rick lingers/hops around at the top too long, they lose patience and open fire)
     if (!this.mobAlerted) {
       if (depth >= MOB_ALERT_DEPTH_METERS) {
         this.mobAlerted = true;
+        this.suspicion = 0;
+        this.surfaceLoiterTimer = 0;
         this.stallTimer = 0;
         this.stallRefY = this.player.y;
         this.collapseY = Math.min(this.player.y - TILE_SIZE * 2.5, (SURFACE_GROUND_ROW - 0.6) * TILE_SIZE);
@@ -2013,6 +2088,24 @@ export class DiggerGameEngine {
           '#ef4444'
         );
       } else {
+        const hopMultiplier = this.player.grounded ? 1 : 1.5;
+        this.surfaceLoiterTimer += dt * hopMultiplier;
+        if (this.surfaceLoiterTimer > SURFACE_LOITER_GRACE_SECONDS) {
+          const span = Math.max(1, SURFACE_LOITER_LIMIT_SECONDS - SURFACE_LOITER_GRACE_SECONDS);
+          const ratio = (this.surfaceLoiterTimer - SURFACE_LOITER_GRACE_SECONDS) / span;
+          this.suspicion = Math.min(100, ratio * 100);
+          if (this.suspicion > 50) {
+            soundFx.playWarning();
+          }
+          if (this.suspicion >= 100) {
+            const shooterX = PLAYFIELD_WIDTH / 2 + 122;
+            const shooterY = SURFACE_GROUND_ROW * TILE_SIZE - 26;
+            soundFx.playTommyBurst();
+            this.finishRun('tommy_gun', shooterX, shooterY);
+          }
+        } else {
+          this.suspicion = 0;
+        }
         return;
       }
     }
@@ -2398,6 +2491,12 @@ export class DiggerGameEngine {
       this.player.vy = 0;
       this.shakeAmount = 8;
       this.addFloatingText(px, py - 28, 'FREEZE!', '#ef4444');
+    } else if (cause === 'tommy_gun') {
+      this.player.vx = -65;
+      this.player.vy = -170;
+      this.shakeAmount = 10;
+      this.spawnParticles(px, py, '#fde047', 12);
+      this.addFloatingText(px, py - 28, 'RAT-A-TAT!!', '#fb7185');
     } else if (cause === 'escaped') {
       this.spawnParticles(px, py, '#34d399', 22);
       this.addFloatingText(px, py - 24, 'SEE YA!', '#34d399');
@@ -2440,6 +2539,17 @@ export class DiggerGameEngine {
       }
     } else if (death.cause === 'spotlight') {
       this.spotlightX += (px - this.spotlightX) * Math.min(1, dt * 14);
+    } else if (death.cause === 'tommy_gun') {
+      this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy + GRAVITY * 0.75 * dt);
+      this.player.x = Math.max(
+        0,
+        Math.min(PLAYFIELD_WIDTH - PLAYER_WIDTH, this.player.x + this.player.vx * dt)
+      );
+      this.player.y += this.player.vy * dt;
+      this.resolveVerticalCollisions();
+      death.hatVy += 720 * dt;
+      death.hatOffsetY += death.hatVy * dt;
+      death.hatRot += 9 * dt;
     }
 
     if (death.timer >= death.duration) {

@@ -53,6 +53,7 @@ export interface Tile {
 
 export type CauseOfEnd =
   | 'spotlight'
+  | 'tommy_gun'
   | 'cave_in'
   | 'steam_pipe'
   | 'dynamite'

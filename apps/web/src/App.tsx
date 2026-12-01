@@ -122,32 +122,36 @@ export default function App() {
       }
 
       if (key === 'p' || key === 'escape') {
-        engine.togglePause();
+        if (!e.repeat) engine.togglePause();
         return;
       }
 
       if (key === 'm') {
-        engine.toggleMute();
+        if (!e.repeat) engine.toggleMute();
         return;
       }
 
       if (hud.phase === 'title' && (key === 'enter' || key === ' ')) {
-        engine.startIntro();
+        if (key === 'enter') e.preventDefault();
+        if (!e.repeat) engine.startIntro();
         return;
       }
 
       if (hud.phase === 'intro' && (key === 'enter' || key === ' ')) {
-        engine.advanceIntroOrStart();
+        if (key === 'enter') e.preventDefault();
+        if (!e.repeat) engine.advanceIntroOrStart();
         return;
       }
 
       if (hud.phase === 'dying' && (key === 'enter' || key === 'r' || key === ' ')) {
-        engine.skipDeathToGameOver();
+        if (key === 'enter') e.preventDefault();
+        if (!e.repeat) engine.skipDeathToGameOver();
         return;
       }
 
       if (hud.phase === 'gameover' && (key === 'enter' || key === 'r' || key === ' ')) {
-        engine.skipIntroToPlay();
+        if (key === 'enter') e.preventDefault();
+        if (!e.repeat) engine.skipIntroToPlay();
         return;
       }
 
@@ -511,22 +515,28 @@ export default function App() {
                   justifyContent: 'space-between',
                   fontSize: 12,
                   color: !hud.mobAlerted
-                    ? '#fbbf24'
+                    ? hud.suspicion > 50
+                      ? '#f87171'
+                      : '#fbbf24'
                     : hud.suspicion > 60
                     ? '#f87171'
                     : '#cbd5e1',
                 }}
               >
                 <span>
-                  {hud.mobAlerted ? 'Gangster Spotlight Suspicion' : 'Mobsters Watching (Surface)'}
+                  {hud.mobAlerted
+                    ? 'Gangster Spotlight Suspicion'
+                    : hud.suspicion > 0
+                    ? 'Mobsters Losing Patience'
+                    : 'Mobsters Watching (Surface)'}
                 </span>
-                <strong>{hud.mobAlerted ? `${hud.suspicion}%` : 'Calm'}</strong>
+                <strong>{hud.mobAlerted || hud.suspicion > 0 ? `${hud.suspicion}%` : 'Calm'}</strong>
               </div>
               <div className="meter-track">
                 <div
                   className="meter-fill"
                   style={{
-                    width: `${hud.mobAlerted ? hud.suspicion : 0}%`,
+                    width: `${hud.mobAlerted || hud.suspicion > 0 ? hud.suspicion : 0}%`,
                     background:
                       hud.suspicion > 65
                         ? '#ef4444'

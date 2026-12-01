@@ -9,6 +9,7 @@ const MAX_DEATH_LOG = 200;
 const ALL_CAUSES: readonly CauseOfEnd[] = [
   'dynamite',
   'spotlight',
+  'tommy_gun',
   'cave_in',
   'steam_pipe',
   'falling_rubble',
@@ -25,6 +26,7 @@ export const DEATH_CAUSE_META: ReadonlyArray<{
 }> = [
   { cause: 'dynamite', label: 'TNT Blast', shortLabel: 'TNT', color: '#ef4444' },
   { cause: 'spotlight', label: 'Spotlight', shortLabel: 'Spotlight', color: '#facc15' },
+  { cause: 'tommy_gun', label: 'Tommy Gun (Lawn)', shortLabel: 'Tommy Gun', color: '#fb7185' },
   { cause: 'cave_in', label: 'Cave-In', shortLabel: 'Cave-In', color: '#f97316' },
   { cause: 'steam_pipe', label: 'Steam Pipe', shortLabel: 'Steam', color: '#38bdf8' },
   { cause: 'falling_rubble', label: 'Falling Gravel', shortLabel: 'Gravel', color: '#94a3b8' },
@@ -46,6 +48,7 @@ export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
   return {
     dynamite: 0,
     spotlight: 0,
+    tommy_gun: 0,
     cave_in: 0,
     steam_pipe: 0,
     falling_rubble: 0,
@@ -109,6 +112,7 @@ function isDeathCause(cause: unknown): cause is Exclude<CauseOfEnd, 'escaped'> {
   return (
     cause === 'dynamite' ||
     cause === 'spotlight' ||
+    cause === 'tommy_gun' ||
     cause === 'cave_in' ||
     cause === 'steam_pipe' ||
     cause === 'falling_rubble'

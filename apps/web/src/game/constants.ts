@@ -38,6 +38,8 @@ export const GOLD_RUSH_COFFIN_CHARGE = 0;
 export const STALL_GRACE_SECONDS = 2.75;
 export const STALL_CREEP_BASE_SPEED = 36;
 export const STALL_CREEP_MAX_SPEED = 86;
+export const SURFACE_LOITER_GRACE_SECONDS = 4.5;
+export const SURFACE_LOITER_LIMIT_SECONDS = 10.5;
 
 export const STRATA_CONFIG: Record<
   StratumId,
@@ -99,6 +101,15 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       'Note to self: next time, dig under a shady oak tree first.',
       'Turns out 40-watt flashlights beat thirty years on the shovel.',
       'Should have kept your head down when the boys peeked into the hole.',
+    ],
+  },
+  tommy_gun: {
+    title: 'Gunned Down on the Lawn',
+    quips: [
+      "Turns out hopping around upstairs wasn't part of the digging plan.",
+      '"I said dig six feet, gramps—not tap-dance on the turf!"',
+      'Note to self: the mobsters brought drum magazines for a reason.',
+      'Pro tip: start digging BEFORE the Tommy gun starts singing.',
     ],
   },
   cave_in: {

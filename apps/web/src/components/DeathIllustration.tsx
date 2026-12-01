@@ -51,6 +51,47 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
+        {cause === 'tommy_gun' && (
+          <g>
+            {/* Midnight moonlit cemetery lawn */}
+            <circle cx="40" cy="24" r="12" fill="rgba(241, 245, 249, 0.8)" />
+            <rect x="0" y="88" width="240" height="28" fill="#1d3522" />
+            <rect x="0" y="93" width="240" height="23" fill="#4e311d" />
+            {/* Mobster firing Tommy gun from the right */}
+            <g transform="translate(182, 88)">
+              <rect x="-12" y="-36" width="24" height="36" rx="5" fill="#05070c" />
+              <circle cx="0" cy="-44" r="8" fill="#05070c" />
+              <rect x="-13" y="-50" width="26" height="3" fill="#05070c" />
+              <rect x="-8" y="-57" width="16" height="8" fill="#05070c" />
+              {/* Tommy gun & drum magazine */}
+              <rect x="-32" y="-26" width="26" height="4.5" fill="#1e293b" />
+              <circle cx="-18" cy="-19" r="5" fill="#0f172a" />
+              {/* Muzzle flash */}
+              <polygon
+                points="-33,-24 -44,-31 -40,-24 -48,-22 -40,-19 -44,-13 -33,-21"
+                fill="#fde047"
+              />
+            </g>
+            {/* Tracer streaks & brass shell casings */}
+            <path
+              d="M134 64 L78 72 M136 68 L84 82 M132 61 L70 58"
+              stroke="#fef08a"
+              strokeWidth="2"
+              strokeDasharray="6 4"
+              strokeLinecap="round"
+            />
+            <rect x="150" y="54" width="4" height="2" rx="0.5" fill="#fbbf24" transform="rotate(-25 150 54)" />
+            <rect x="158" y="48" width="4" height="2" rx="0.5" fill="#fbbf24" transform="rotate(35 158 48)" />
+            {/* Rick's dropped flat cap & shovel by the untouched turf */}
+            <ellipse cx="64" cy="84" rx="13" ry="5" fill="#475569" transform="rotate(-14 64 84)" />
+            <path d="M24 94 L52 80" stroke="#92400e" strokeWidth="3.5" strokeLinecap="round" />
+            <polygon points="50,76 61,77 54,85" fill="#cbd5e1" />
+            <text x="96" y="34" textAnchor="middle" fill="#fb7185" fontSize="11.5" fontWeight="900">
+              RAT-A-TAT!!
+            </text>
+          </g>
+        )}
+
         {(cause === 'cave_in' || cause === 'falling_rubble') && (
           <g>
             {/* Mound of dirt and boulders */}
