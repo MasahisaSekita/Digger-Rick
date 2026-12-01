@@ -330,6 +330,63 @@ class SoundFX {
     }
   }
 
+  playMoonshine(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Cork pop + rising sparkling invincibility glug
+    [330, 440, 587, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.15, t + 0.14);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
+  }
+
+  playMushroomNausea(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Woozy warbling pitch-bent drone
+    [310, 235].forEach((baseFreq, idx) => {
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      const t = now + idx * 0.08;
+      osc.frequency.setValueAtTime(baseFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, t + 0.36);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(9, t);
+      lfoGain.gain.setValueAtTime(28, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.1, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      lfo.start(t);
+      osc.start(t);
+      lfo.stop(t + 0.39);
+      osc.stop(t + 0.39);
+    });
+  }
+
   playCheckpoint(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

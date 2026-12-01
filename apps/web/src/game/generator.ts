@@ -18,7 +18,9 @@ export function isSolidTile(type: TileType): boolean {
     type !== 'loot' &&
     type !== 'sharp_edge' &&
     type !== 'lantern_flare' &&
-    type !== 'bore_bomb'
+    type !== 'bore_bomb' &&
+    type !== 'moonshine' &&
+    type !== 'mushroom'
   );
 }
 
@@ -400,6 +402,8 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'sharp_edge':
     case 'lantern_flare':
     case 'bore_bomb':
+    case 'moonshine':
+    case 'mushroom':
       return { type, hp: 0, maxHp: 0, variant };
     case 'dirt':
       return { type, hp: 1, maxHp: 1, variant, subMask: SUB_FULL_MASK };
@@ -491,6 +495,7 @@ interface LanePickupState {
   rowsSinceSharp: number;
   rowsSinceFlare: number;
   rowsSinceBore: number;
+  rowsSinceMoon: number;
   rowsSinceAny: number;
 }
 
@@ -516,6 +521,7 @@ export class WorldGenerator {
   private rowsSinceRushSharp = 1;
   private rowsSinceRushFlare = 1;
   private rowsSinceRushBore = 1;
+  private rowsSinceRushMoon = 1;
   private prevRow: Tile[] | null = null;
   private queuedRows: Tile[][] = [];
 
@@ -523,17 +529,18 @@ export class WorldGenerator {
     this.rng = rng;
     // Stagger initial counters across horizontal lanes so Left / Center / Right
     // don't all trigger on the same depth row (center starts slightly primed since Rick starts mid-cavern)
-    const initialOffsets: Array<[number, number, number]> = [
-      [10, 4, 7],
-      [15, 9, 12],
-      [7, 13, 5],
+    const initialOffsets: Array<[number, number, number, number]> = [
+      [10, 4, 7, 10],
+      [15, 9, 12, 18],
+      [7, 13, 5, 4],
     ];
     this.laneStates = PICKUP_LANES.map((_, idx) => {
-      const [sharp, flare, bore] = initialOffsets[idx % initialOffsets.length];
+      const [sharp, flare, bore, moon] = initialOffsets[idx % initialOffsets.length];
       return {
         rowsSinceSharp: sharp,
         rowsSinceFlare: flare,
         rowsSinceBore: bore,
+        rowsSinceMoon: moon,
         rowsSinceAny: 4,
       };
     });
@@ -841,6 +848,8 @@ export class WorldGenerator {
       const flareMax = 32;
       const boreMin = 23;
       const boreMax = 34;
+      const moonMin = 30;
+      const moonMax = 44;
       const minGapBetweenLanePickups = 4;
 
       const normalPickupCols: number[] = [];
@@ -876,6 +885,9 @@ export class WorldGenerator {
         state.rowsSinceFlare++;
         if (depthMeters >= 14) {
           state.rowsSinceBore++;
+        }
+        if (depthMeters >= 18) {
+          state.rowsSinceMoon++;
         }
         state.rowsSinceAny++;
 
@@ -939,6 +951,28 @@ export class WorldGenerator {
               state.rowsSinceBore = 0;
               state.rowsSinceAny = 0;
               normalPickupCols.push(col);
+              spawnedInLane = true;
+            }
+          }
+        }
+
+        if (
+          !spawnedInLane &&
+          depthMeters >= 18 &&
+          state.rowsSinceMoon >= moonMin &&
+          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceMoon >= moonMax)
+        ) {
+          const chance =
+            state.rowsSinceMoon >= moonMax
+              ? 1
+              : (state.rowsSinceMoon - (moonMin - 1)) * 0.09;
+          if (this.rng() < chance) {
+            const col = pickLaneCol(lane, normalPickupCols);
+            if (col !== -1) {
+              row[col] = createTile('moonshine', this.rng);
+              state.rowsSinceMoon = 0;
+              state.rowsSinceAny = 0;
+              normalPickupCols.push(col);
             }
           }
         }
@@ -949,6 +983,7 @@ export class WorldGenerator {
         this.rowsSinceRushSharp++;
         this.rowsSinceRushFlare++;
         this.rowsSinceRushBore++;
+        this.rowsSinceRushMoon++;
 
         const toEarthType = (t: TileType): 'dirt' | 'clay' | 'rock' => {
           if (t === 'dirt' || t === 'clay' || t === 'rock') return t;
@@ -1067,10 +1102,27 @@ export class WorldGenerator {
             placeRushLoot((firstLootLane + offset) % PICKUP_LANES.length);
           }
         }
+
+        if (this.rowsSinceRushMoon >= 5) {
+          const chance = this.rowsSinceRushMoon >= 7 ? 1 : 0.45;
+          if (this.rng() < chance) {
+            const { col } = pickNextRushLaneCol();
+            if (col !== -1) {
+              const origType = toEarthType(row[col].type);
+              row[col] = {
+                ...createTile('moonshine', this.rng),
+                goldRushBonus: true,
+                goldRushOriginalType: origType,
+              };
+              this.rowsSinceRushMoon = 0;
+            }
+          }
+        }
       } else {
         this.rowsSinceRushSharp = 1;
         this.rowsSinceRushFlare = 1;
         this.rowsSinceRushBore = 1;
+        this.rowsSinceRushMoon = 1;
       }
     }
 
@@ -1105,6 +1157,7 @@ export class WorldGenerator {
       if (roll < 0.27 && rowIndex > 12) return createTile('boulder', this.rng);
       if (roll < 0.31 && rowIndex > 18) return createTile('gravel', this.rng);
       if (roll < 0.345) return createTile('loot', this.rng);
+      if (depthMeters >= 18 && roll >= 0.995) return createTile('mushroom', this.rng);
       // Natural clay bleed near 54m-59m boundary
       if (depthMeters >= 54 && this.rng() < 0.35) return createTile('clay', this.rng);
       return createTile('dirt', this.rng);
@@ -1118,6 +1171,7 @@ export class WorldGenerator {
       if (roll < 0.36) return createTile('boulder', this.rng);
       if (roll < 0.392) return createTile('dynamite', this.rng);
       if (roll < 0.427) return createTile('loot', this.rng);
+      if (roll >= 0.993) return createTile('mushroom', this.rng);
       if (depthMeters >= 142 && this.rng() < 0.32) return createTile('rock', this.rng);
       if (roll < 0.62) return createTile('dirt', this.rng);
       return createTile('clay', this.rng);
@@ -1133,6 +1187,7 @@ export class WorldGenerator {
       if (roll < 0.37) return createTile('boulder', this.rng);
       if (roll < 0.405) return createTile('dynamite', this.rng);
       if (roll < 0.45) return createTile('loot', this.rng);
+      if (roll >= 0.992) return createTile('mushroom', this.rng);
       if (roll < 0.72) return createTile('clay', this.rng);
       return createTile('rock', this.rng);
     }
@@ -1144,6 +1199,7 @@ export class WorldGenerator {
     if (roll < 0.34) return createTile('coffin', this.rng);
     if (roll < 0.382) return createTile('dynamite', this.rng);
     if (roll < 0.427) return createTile('loot', this.rng);
+    if (roll >= 0.993) return createTile('mushroom', this.rng);
     if (roll < 0.62) return createTile('clay', this.rng);
     return createTile('rock', this.rng);
   }

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DeathIllustration } from './components/DeathIllustration';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS, GOLD_RUSH_DURATION } from './game/constants';
+import { FloatingHudBar, LiveRunPanel } from './components/LiveHud';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
 import {
   DEATH_CAUSE_META,
@@ -25,6 +26,8 @@ const INITIAL_HUD: HudSnapshot = {
   stratumLabel: 'Graveyard Loam',
   sharpEdgeTimer: 0,
   flareBlindTimer: 0,
+  moonshineTimer: 0,
+  nauseaTimer: 0,
   goldRushCharge: 0,
   goldRushTimer: 0,
   nearEscapeHatch: false,
@@ -46,6 +49,16 @@ export default function App() {
     ...INITIAL_HUD,
     controlMode: loadControlMode(),
   }));
+  const liveHudRef = useRef<HudSnapshot>(hud);
+  const hudListenersRef = useRef(new Set<() => void>());
+  const subscribeHud = useCallback((listener: () => void) => {
+    hudListenersRef.current.add(listener);
+    return () => {
+      hudListenersRef.current.delete(listener);
+    };
+  }, []);
+  const getLiveHud = useCallback(() => liveHudRef.current, []);
+
   const [guest, setGuest] = useState<GuestProfile>(() => loadGuestProfile());
   const [copiedStats, setCopiedStats] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -86,17 +99,38 @@ export default function App() {
       : { label: cause, color: '#94a3b8' };
   };
 
-  const totalDeaths = DEATH_CAUSE_META.reduce(
-    (sum, item) => sum + (guest.causeCounts[item.cause] ?? 0),
-    0
+  const totalDeaths = useMemo(
+    () =>
+      DEATH_CAUSE_META.reduce((sum, item) => sum + (guest.causeCounts[item.cause] ?? 0), 0),
+    [guest]
   );
-  const sortedDeathStats = [...DEATH_CAUSE_META].sort(
-    (a, b) => (guest.causeCounts[b.cause] ?? 0) - (guest.causeCounts[a.cause] ?? 0)
+  const sortedDeathStats = useMemo(
+    () =>
+      [...DEATH_CAUSE_META].sort(
+        (a, b) => (guest.causeCounts[b.cause] ?? 0) - (guest.causeCounts[a.cause] ?? 0)
+      ),
+    [guest]
   );
 
   useEffect(() => {
     const engine = new DiggerGameEngine(
-      (nextHud) => setHud(nextHud),
+      (nextHud) => {
+        liveHudRef.current = nextHud;
+        for (const listener of hudListenersRef.current) {
+          listener();
+        }
+        setHud((prev) => {
+          const shellChanged =
+            prev.phase !== nextHud.phase ||
+            prev.introBeat !== nextHud.introBeat ||
+            prev.controlMode !== nextHud.controlMode ||
+            prev.muted !== nextHud.muted ||
+            prev.lastRun !== nextHud.lastRun ||
+            (nextHud.phase === 'paused' &&
+              (prev.depthMeters !== nextHud.depthMeters || prev.score !== nextHud.score));
+          return shellChanged ? nextHud : prev;
+        });
+      },
       () => setGuest(loadGuestProfile())
     );
     engineRef.current = engine;
@@ -266,56 +300,14 @@ export default function App() {
           />
 
           {/* Top Floating HUD */}
-          {hud.phase !== 'title' && (
-            <div className="hud-bar">
-              <div className="hud-pill">
-                <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
-                <span style={{ color: '#94a3b8', marginLeft: 8 }}>{hud.stratumLabel}</span>
-              </div>
-
-              <div className="hud-actions">
-                {hud.nearEscapeHatch && hud.phase === 'playing' && (
-                  <button
-                    className="icon-btn"
-                    style={{ background: '#059669', color: '#ecfdf5', borderColor: '#34d399' }}
-                    onClick={() => engineRef.current?.triggerEscape()}
-                  >
-                    Escape [E]
-                  </button>
-                )}
-                <button
-                  className="icon-btn"
-                  title="Switch between Mouse + Keyboard and Keyboard Only controls"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    engineRef.current?.toggleControlMode();
-                  }}
-                >
-                  {hud.controlMode === 'keyboard' ? 'Keys Only' : 'Mouse+Keys'}
-                </button>
-                <button
-                  className="icon-btn"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    engineRef.current?.toggleMute();
-                  }}
-                >
-                  {hud.muted ? 'Unmute' : 'Sound'}
-                </button>
-                {(hud.phase === 'playing' || hud.phase === 'paused') && (
-                  <button
-                    className="icon-btn"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      engineRef.current?.togglePause();
-                    }}
-                  >
-                    {hud.phase === 'paused' ? 'Resume' : 'Pause'}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          <FloatingHudBar
+            subscribe={subscribeHud}
+            getSnapshot={getLiveHud}
+            onEscape={() => engineRef.current?.triggerEscape()}
+            onToggleControlMode={() => engineRef.current?.toggleControlMode()}
+            onToggleMute={() => engineRef.current?.toggleMute()}
+            onTogglePause={() => engineRef.current?.togglePause()}
+          />
 
           {/* Title Overlay */}
           {hud.phase === 'title' && (
@@ -491,143 +483,7 @@ export default function App() {
 
         {/* Right Sidebar: Live Telemetry, Controls & Guest Stats */}
         <aside className="sidebar">
-          <div className="panel">
-            <h3 className="panel-heading">
-              <span>Live Run</span>
-              {hud.combo > 1 && <span style={{ color: '#fbbf24' }}>{hud.combo}x Combo</span>}
-            </h3>
-
-            <div className="stat-grid">
-              <div className="stat-box">
-                <div className="stat-label">Depth</div>
-                <div className="stat-value">{hud.depthMeters}m</div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-label">Score</div>
-                <div className="stat-value">{hud.score.toLocaleString()}</div>
-              </div>
-            </div>
-
-            <div style={{ marginTop: 12 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 12,
-                  color: !hud.mobAlerted
-                    ? hud.suspicion > 50
-                      ? '#f87171'
-                      : '#fbbf24'
-                    : hud.suspicion > 60
-                    ? '#f87171'
-                    : '#cbd5e1',
-                }}
-              >
-                <span>
-                  {hud.mobAlerted
-                    ? 'Gangster Spotlight Suspicion'
-                    : hud.suspicion > 0
-                    ? 'Mobsters Losing Patience'
-                    : 'Mobsters Watching (Surface)'}
-                </span>
-                <strong>{hud.mobAlerted || hud.suspicion > 0 ? `${hud.suspicion}%` : 'Calm'}</strong>
-              </div>
-              <div className="meter-track">
-                <div
-                  className="meter-fill"
-                  style={{
-                    width: `${hud.mobAlerted || hud.suspicion > 0 ? hud.suspicion : 0}%`,
-                    background:
-                      hud.suspicion > 65
-                        ? '#ef4444'
-                        : hud.suspicion > 35
-                        ? '#f59e0b'
-                        : '#38bdf8',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="meter-wrap" style={{ marginTop: 10 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 12,
-                  color: hud.goldRushTimer > 0 ? '#fde047' : '#fcd34d',
-                }}
-              >
-                <span>
-                  {hud.goldRushTimer > 0 ? 'GOLD RUSH ACTIVE!' : 'Gold Rush Bar'}
-                </span>
-                <strong>
-                  {hud.goldRushTimer > 0
-                    ? `${hud.goldRushTimer.toFixed(1)}s`
-                    : `${hud.goldRushCharge}%`}
-                </strong>
-              </div>
-              <div className="meter-track">
-                <div
-                  className={`meter-fill ${
-                    hud.goldRushTimer > 0 && hud.goldRushTimer <= 3.5 ? 'gold-rush-ending' : ''
-                  }`}
-                  style={{
-                    width: `${
-                      hud.goldRushTimer > 0
-                        ? Math.min(100, Math.round((hud.goldRushTimer / GOLD_RUSH_DURATION) * 100))
-                        : hud.goldRushCharge
-                    }%`,
-                    background:
-                      hud.goldRushTimer > 0
-                        ? 'linear-gradient(90deg, #facc15, #f97316)'
-                        : '#eab308',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                marginTop: 10,
-                fontSize: 12,
-                color: '#94a3b8',
-              }}
-            >
-              <span>
-                {hud.mobAlerted
-                  ? `Cave-In Lead: ${hud.heatDistanceMeters}m`
-                  : `Chase starts at: ${hud.depthMeters + hud.heatDistanceMeters}m`}
-              </span>
-              <span>Checkpoints: {hud.checkpointsReached}</span>
-            </div>
-
-            {(hud.sharpEdgeTimer > 0 || hud.flareBlindTimer > 0 || hud.goldRushTimer > 0) && (
-              <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                {hud.goldRushTimer > 0 && (
-                  <span
-                    className={`title-badge ${
-                      hud.goldRushTimer <= 3.5 ? 'gold-rush-ending' : ''
-                    }`}
-                    style={{ marginBottom: 0, color: '#fde047' }}
-                  >
-                    Gold Rush {hud.goldRushTimer.toFixed(1)}s
-                  </span>
-                )}
-                {hud.sharpEdgeTimer > 0 && (
-                  <span className="title-badge" style={{ marginBottom: 0, color: '#facc15' }}>
-                    Jackhammer {hud.sharpEdgeTimer.toFixed(1)}s
-                  </span>
-                )}
-                {hud.flareBlindTimer > 0 && (
-                  <span className="title-badge" style={{ marginBottom: 0, color: '#fb923c' }}>
-                    Mob Blinded {hud.flareBlindTimer.toFixed(1)}s
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+          <LiveRunPanel subscribe={subscribeHud} getSnapshot={getLiveHud} />
 
           <div className="panel">
             <h3 className="panel-heading">Controls</h3>

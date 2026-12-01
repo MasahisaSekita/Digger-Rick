@@ -70,7 +70,9 @@ function isBuriedCollectible(rows: Tile[][], r: number, c: number, tile: Tile | 
     tile.type !== 'loot' &&
     tile.type !== 'sharp_edge' &&
     tile.type !== 'lantern_flare' &&
-    tile.type !== 'bore_bomb'
+    tile.type !== 'bore_bomb' &&
+    tile.type !== 'moonshine' &&
+    tile.type !== 'mushroom'
   ) {
     return false;
   }
@@ -130,9 +132,52 @@ function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
   };
 }
 
+let cachedNauseaBuffer: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+
+function getNauseaWorldBuffer(): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} | null {
+  if (typeof document === 'undefined') return null;
+  if (!cachedNauseaBuffer) {
+    const canvas = document.createElement('canvas');
+    canvas.width = CANVAS_WIDTH;
+    canvas.height = CANVAS_HEIGHT;
+    const bufferCtx = canvas.getContext('2d');
+    if (!bufferCtx) return null;
+    cachedNauseaBuffer = { canvas, ctx: bufferCtx };
+  }
+  return cachedNauseaBuffer;
+}
+
 export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): void {
   const stratumId = getStratumForDepth(state.depthMeters);
   const stratum = STRATA_CONFIG[stratumId];
+
+  const goldRushActive = state.goldRushTimer > 0 && state.phase === 'playing';
+  let goldRushIntensity = goldRushActive ? 1 : 0;
+
+  if (goldRushActive && state.goldRushTimer <= 3.5) {
+    const urgency = 1 - state.goldRushTimer / 3.5; // 0 -> 1 as timer nears 0
+    const freq = 9 + urgency * 20;
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * freq + urgency * 10);
+    // Never fully disappears: smoothly dims down and pulses back up faster as it ends
+    const minDim = 0.36 - urgency * 0.12;
+    const maxBright = 1 - urgency * 0.12;
+    goldRushIntensity = minDim + pulse * (maxBright - minDim);
+  }
+
+  const moonshineIntensity =
+    state.phase === 'playing' && state.moonshineTimer > 0
+      ? Math.min(1, state.moonshineTimer / 1.5)
+      : 0;
+  const nauseaIntensity =
+    state.phase === 'playing' && state.nauseaTimer > 0
+      ? Math.min(1, state.nauseaTimer / 1.5)
+      : 0;
+  const isSuperTrip = moonshineIntensity > 0 && nauseaIntensity > 0;
+  const tipsyOnlyIntensity = nauseaIntensity === 0 ? moonshineIntensity : 0;
+  const warpActive = moonshineIntensity > 0 || nauseaIntensity > 0;
 
   ctx.save();
 
@@ -143,6 +188,128 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.translate(sx, sy);
   }
 
+  const nauseaBuffer = warpActive ? getNauseaWorldBuffer() : null;
+  if (warpActive && nauseaBuffer) {
+    // Render the entire tile world untransformed into an offscreen buffer so all fillRects
+    // and clips stay on the fast axis-aligned path, then warp it in a single GPU drawImage call.
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+    bgGrad.addColorStop(0, stratum.bgTop);
+    bgGrad.addColorStop(1, stratum.bgBottom);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    nauseaBuffer.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    nauseaBuffer.ctx.globalAlpha = 1;
+    renderWorldScene(nauseaBuffer.ctx, state, stratum, goldRushIntensity, nauseaIntensity);
+
+    ctx.save();
+    const cx = CANVAS_WIDTH / 2;
+    const cy = CANVAS_HEIGHT / 2;
+    const t = state.time;
+
+    let zoom = 1;
+    let sx = 1;
+    let sy = 1;
+    let tilt = 0;
+    let skewX = 0;
+    let skewY = 0;
+    let panX = 0;
+    let panY = 0;
+
+    if (isSuperTrip) {
+      // Nausea III (Moonshine + Shrooms): stronger rolling sway & pulse
+      const k = Math.max(nauseaIntensity, moonshineIntensity);
+      zoom = 1.11 + k * (0.055 * Math.sin(t * 3.1));
+      sx = zoom + k * 0.042 * Math.sin(t * 3.9);
+      sy = zoom + k * 0.042 * Math.cos(t * 3.3);
+      tilt = Math.sin(t * 2.2) * 0.085 * k;
+      skewX = Math.cos(t * 1.75) * 0.068 * k;
+      skewY = Math.sin(t * 2.55) * 0.058 * k;
+      panX = Math.sin(t * 2.8) * 10 * k;
+      panY = Math.cos(t * 2.2) * 9 * k;
+    } else if (nauseaIntensity > 0) {
+      // Nausea II (Shrooms only)
+      const k = nauseaIntensity;
+      zoom = 1.07 + k * (0.045 * Math.sin(t * 2.7));
+      sx = zoom + k * 0.03 * Math.sin(t * 3.4);
+      sy = zoom + k * 0.03 * Math.cos(t * 2.9);
+      tilt = Math.sin(t * 1.85) * 0.055 * k;
+      skewX = Math.cos(t * 1.45) * 0.042 * k;
+      skewY = Math.sin(t * 2.15) * 0.038 * k;
+      panX = Math.sin(t * 2.4) * 7 * k;
+      panY = Math.cos(t * 1.9) * 6 * k;
+    } else {
+      // Nausea I (Moonshine only): gentle tipsy sway
+      const k = tipsyOnlyIntensity;
+      zoom = 1.026 + k * (0.014 * Math.sin(t * 1.85));
+      sx = zoom + k * 0.01 * Math.sin(t * 2.1);
+      sy = zoom + k * 0.01 * Math.cos(t * 1.7);
+      tilt = Math.sin(t * 1.35) * 0.02 * k;
+      skewX = Math.cos(t * 1.05) * 0.012 * k;
+      skewY = Math.sin(t * 1.4) * 0.01 * k;
+      panX = Math.sin(t * 1.6) * 3 * k;
+      panY = Math.cos(t * 1.2) * 2.5 * k;
+    }
+
+    ctx.translate(cx + panX, cy + panY);
+    ctx.rotate(tilt);
+    ctx.transform(1, skewY, skewX, 1, 0, 0);
+    ctx.scale(sx, sy);
+    ctx.translate(-cx, -cy);
+    ctx.drawImage(nauseaBuffer.canvas, 0, 0);
+
+    // Subtle double-vision afterimage during Nausea III
+    if (isSuperTrip) {
+      const echoAlpha = 0.24 * Math.max(nauseaIntensity, moonshineIntensity);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = echoAlpha;
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.sin(t * 3.7) * 0.025);
+      ctx.translate(-cx + Math.cos(t * 4.4) * 7, -cy + Math.sin(t * 3.8) * 5);
+      ctx.drawImage(nauseaBuffer.canvas, 0, 0);
+    }
+    ctx.restore();
+  } else {
+    renderWorldScene(ctx, state, stratum, goldRushIntensity, nauseaIntensity);
+  }
+
+  // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain)
+  drawDepthGaugeFixture(ctx, state);
+
+  // 12. Gold Rush shimmer border, Moonshine/Nausea overlays & Suspicion edge danger pulse
+  if (isSuperTrip) {
+    drawSuperTripOverlay(ctx, state.time, Math.max(nauseaIntensity, moonshineIntensity));
+  } else if (nauseaIntensity > 0) {
+    drawNauseaOverlay(ctx, state.time, nauseaIntensity);
+  } else if (tipsyOnlyIntensity > 0) {
+    drawTipsyLightingOverlay(ctx, state.time, tipsyOnlyIntensity);
+  }
+
+  if (goldRushIntensity > 0) {
+    const shimmer = 0.6 + 0.3 * Math.sin(state.time * 10);
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.42 * shimmer * goldRushIntensity).toFixed(3)})`;
+    ctx.lineWidth = 6 + 4 * goldRushIntensity;
+    ctx.strokeRect(5, 5, CANVAS_WIDTH - 10, CANVAS_HEIGHT - 10);
+  }
+
+  if (state.suspicion > 35 && state.phase === 'playing') {
+    const intensity = Math.min(0.45, ((state.suspicion - 35) / 65) * 0.45);
+    const pulse = 0.7 + 0.3 * Math.sin(state.time * 12);
+    ctx.strokeStyle = `rgba(239, 68, 68, ${intensity * pulse})`;
+    ctx.lineWidth = 18;
+    ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  }
+
+  ctx.restore();
+}
+
+function renderWorldScene(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  stratum: (typeof STRATA_CONFIG)[keyof typeof STRATA_CONFIG],
+  goldRushIntensity: number,
+  nauseaIntensity: number
+): void {
   // 1. Background gradient
   const bgGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
   bgGrad.addColorStop(0, stratum.bgTop);
@@ -169,19 +336,6 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     GRID_COLS - 1,
     Math.ceil((state.cameraX + CANVAS_WIDTH) / TILE_SIZE) + 1
   );
-
-  const goldRushActive = state.goldRushTimer > 0 && state.phase === 'playing';
-  let goldRushIntensity = goldRushActive ? 1 : 0;
-
-  if (goldRushActive && state.goldRushTimer <= 3.5) {
-    const urgency = 1 - state.goldRushTimer / 3.5; // 0 -> 1 as timer nears 0
-    const freq = 9 + urgency * 20;
-    const pulse = 0.5 + 0.5 * Math.sin(state.time * freq + urgency * 10);
-    // Never fully disappears: smoothly dims down and pulses back up faster as it ends
-    const minDim = 0.36 - urgency * 0.12;
-    const maxBright = 1 - urgency * 0.12;
-    goldRushIntensity = minDim + pulse * (maxBright - minDim);
-  }
 
   for (let r = firstRow; r <= lastRow; r++) {
     const row = state.rows[r];
@@ -252,6 +406,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     state.cameraY,
     state.sharpEdgeTimer > 0,
     goldRushIntensity,
+    state.moonshineTimer > 0 && state.phase === 'playing'
+      ? Math.min(1, state.moonshineTimer / 1.5)
+      : 0,
+    nauseaIntensity,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
@@ -357,27 +515,6 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.fillText('PRESS [E] TO ESCAPE!', px, py - 1);
     ctx.restore();
   }
-
-  // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain)
-  drawDepthGaugeFixture(ctx, state);
-
-  // 12. Gold Rush shimmer border & Suspicion edge danger pulse
-  if (goldRushIntensity > 0) {
-    const shimmer = 0.6 + 0.3 * Math.sin(state.time * 10);
-    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.42 * shimmer * goldRushIntensity).toFixed(3)})`;
-    ctx.lineWidth = 6 + 4 * goldRushIntensity;
-    ctx.strokeRect(5, 5, CANVAS_WIDTH - 10, CANVAS_HEIGHT - 10);
-  }
-
-  if (state.suspicion > 35 && state.phase === 'playing') {
-    const intensity = Math.min(0.45, ((state.suspicion - 35) / 65) * 0.45);
-    const pulse = 0.7 + 0.3 * Math.sin(state.time * 12);
-    ctx.strokeStyle = `rgba(239, 68, 68, ${intensity * pulse})`;
-    ctx.lineWidth = 18;
-    ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  }
-
-  ctx.restore();
 }
 
 function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState): void {
@@ -870,9 +1007,6 @@ function effectiveEarthKind(rows: Tile[][], r: number, c: number): 'dirt' | 'cla
 
 function traceOrganicEarthBlock(
   ctx: CanvasRenderingContext2D,
-  rows: Tile[][],
-  r: number,
-  c: number,
   x: number,
   y: number,
   s: number,
@@ -883,26 +1017,13 @@ function traceOrganicEarthBlock(
   tr: number;
   br: number;
   bl: number;
-  rimSegments: Array<() => void>;
 } {
   const tl = !n.top && !n.left ? 14 : 0;
   const tr = !n.top && !n.right ? 14 : 0;
   const br = !n.bottom && !n.right ? 14 : 0;
   const bl = !n.bottom && !n.left ? 14 : 0;
 
-  const fillet = 13;
   const waveAmp = (bitShift: number) => (((hash >>> bitShift) % 5) - 2) * 1.15; // -2.3 .. +2.3px
-
-  // Compute organic midpoints for exposed edges so adjacent blocks meet seamlessly at corners
-  const topLeftInset = tl ? tl : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
-  const topRightInset = tr ? tr : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
-  const botLeftInset = bl ? bl : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
-  const botRightInset = br ? br : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
-  const leftTopInset = tl ? tl : isSolidEarthCell(rows, r - 1, c - 1) ? fillet : 0;
-  const leftBotInset = bl ? bl : isSolidEarthCell(rows, r + 1, c - 1) ? fillet : 0;
-  const rightTopInset = tr ? tr : isSolidEarthCell(rows, r - 1, c + 1) ? fillet : 0;
-  const rightBotInset = br ? br : isSolidEarthCell(rows, r + 1, c + 1) ? fillet : 0;
-
   const t1 = waveAmp(2);
   const t2 = waveAmp(5);
   const r1 = waveAmp(8);
@@ -912,132 +1033,177 @@ function traceOrganicEarthBlock(
   const l1 = waveAmp(20);
   const l2 = waveAmp(23);
 
-  // Subtle 0.4px bleed on flush shared edges eliminates subpixel hairline seams between blocks
   const bTop = n.top ? -0.4 : 0;
   const bRight = n.right ? 0.4 : 0;
   const bBot = n.bottom ? 0.4 : 0;
   const bLeft = n.left ? -0.4 : 0;
 
-  const drawTopCurve = (isRim: boolean) => {
-    const startX = x + (isRim ? topLeftInset : tl);
-    const endX = x + s - (isRim ? topRightInset : tr);
-    const baseY = isRim ? y + 1 : y + bTop;
-    const span = Math.max(8, endX - startX);
-    if (n.top) {
-      if (!isRim) ctx.lineTo(endX, baseY);
-      return;
-    }
-    if (isRim) ctx.moveTo(startX, baseY);
-    const m1x = startX + span * 0.25;
-    const midX = startX + span * 0.5;
-    const m2x = startX + span * 0.75;
-    ctx.quadraticCurveTo(m1x, baseY - 2 + t1, midX, baseY + t2 * 0.45);
-    ctx.quadraticCurveTo(m2x, baseY + 2 + t2, endX, baseY);
-  };
-
-  const drawRightCurve = (isRim: boolean) => {
-    const startY = y + (isRim ? rightTopInset : tr);
-    const endY = y + s - (isRim ? rightBotInset : br);
-    const baseX = isRim ? x + s - 1 : x + s + bRight;
-    const span = Math.max(8, endY - startY);
-    if (n.right) {
-      if (!isRim) ctx.lineTo(baseX, endY);
-      return;
-    }
-    if (isRim) ctx.moveTo(baseX, startY);
-    const m1y = startY + span * 0.25;
-    const midY = startY + span * 0.5;
-    const m2y = startY + span * 0.75;
-    ctx.quadraticCurveTo(baseX + 2 + r1, m1y, baseX + r2 * 0.45, midY);
-    ctx.quadraticCurveTo(baseX - 2 + r2, m2y, baseX, endY);
-  };
-
-  const drawBotCurve = (isRim: boolean) => {
-    const startX = x + s - (isRim ? botRightInset : br);
-    const endX = x + (isRim ? botLeftInset : bl);
-    const baseY = isRim ? y + s - 1 : y + s + bBot;
-    const span = Math.max(8, startX - endX);
-    if (n.bottom) {
-      if (!isRim) ctx.lineTo(endX, baseY);
-      return;
-    }
-    if (isRim) ctx.moveTo(startX, baseY);
-    const m1x = startX - span * 0.25;
-    const midX = startX - span * 0.5;
-    const m2x = startX - span * 0.75;
-    ctx.quadraticCurveTo(m1x, baseY + 2 + b1, midX, baseY + b2 * 0.45);
-    ctx.quadraticCurveTo(m2x, baseY - 2 + b2, endX, baseY);
-  };
-
-  const drawLeftCurve = (isRim: boolean) => {
-    const startY = y + s - (isRim ? leftBotInset : bl);
-    const endY = y + (isRim ? leftTopInset : tl);
-    const baseX = isRim ? x + 1 : x + bLeft;
-    const span = Math.max(8, startY - endY);
-    if (n.left) {
-      if (!isRim) ctx.lineTo(baseX, endY);
-      return;
-    }
-    if (isRim) ctx.moveTo(baseX, startY);
-    const m1y = startY - span * 0.25;
-    const midY = startY - span * 0.5;
-    const m2y = startY - span * 0.75;
-    ctx.quadraticCurveTo(baseX - 2 + l1, m1y, baseX + l2 * 0.45, midY);
-    ctx.quadraticCurveTo(baseX + 2 + l2, m2y, baseX, endY);
-  };
-
   ctx.beginPath();
   ctx.moveTo(x + tl, y + bTop);
-  drawTopCurve(false);
+
+  // Top edge fill path
+  {
+    const endX = x + s - tr;
+    const baseY = y + bTop;
+    if (n.top) {
+      ctx.lineTo(endX, baseY);
+    } else {
+      const startX = x + tl;
+      const span = Math.max(8, endX - startX);
+      ctx.quadraticCurveTo(startX + span * 0.25, baseY - 2 + t1, startX + span * 0.5, baseY + t2 * 0.45);
+      ctx.quadraticCurveTo(startX + span * 0.75, baseY + 2 + t2, endX, baseY);
+    }
+  }
   if (tr) ctx.quadraticCurveTo(x + s, y, x + s, y + tr);
-  drawRightCurve(false);
+
+  // Right edge fill path
+  {
+    const endY = y + s - br;
+    const baseX = x + s + bRight;
+    if (n.right) {
+      ctx.lineTo(baseX, endY);
+    } else {
+      const startY = y + tr;
+      const span = Math.max(8, endY - startY);
+      ctx.quadraticCurveTo(baseX + 2 + r1, startY + span * 0.25, baseX + r2 * 0.45, startY + span * 0.5);
+      ctx.quadraticCurveTo(baseX - 2 + r2, startY + span * 0.75, baseX, endY);
+    }
+  }
   if (br) ctx.quadraticCurveTo(x + s, y + s, x + s - br, y + s);
-  drawBotCurve(false);
+
+  // Bottom edge fill path
+  {
+    const endX = x + bl;
+    const baseY = y + s + bBot;
+    if (n.bottom) {
+      ctx.lineTo(endX, baseY);
+    } else {
+      const startX = x + s - br;
+      const span = Math.max(8, startX - endX);
+      ctx.quadraticCurveTo(startX - span * 0.25, baseY + 2 + b1, startX - span * 0.5, baseY + b2 * 0.45);
+      ctx.quadraticCurveTo(startX - span * 0.75, baseY - 2 + b2, endX, baseY);
+    }
+  }
   if (bl) ctx.quadraticCurveTo(x, y + s, x, y + s - bl);
-  drawLeftCurve(false);
+
+  // Left edge fill path
+  {
+    const endY = y + tl;
+    const baseX = x + bLeft;
+    if (n.left) {
+      ctx.lineTo(baseX, endY);
+    } else {
+      const startY = y + s - bl;
+      const span = Math.max(8, startY - endY);
+      ctx.quadraticCurveTo(baseX - 2 + l1, startY - span * 0.25, baseX + l2 * 0.45, startY - span * 0.5);
+      ctx.quadraticCurveTo(baseX + 2 + l2, startY - span * 0.75, baseX, endY);
+    }
+  }
   if (tl) ctx.quadraticCurveTo(x, y, x + tl, y);
   ctx.closePath();
 
-  const rimSegments: Array<() => void> = [
-    () => {
-      if (!n.top) drawTopCurve(true);
-    },
-    () => {
-      if (tr) {
-        ctx.moveTo(x + s - tr, y + 1);
-        ctx.quadraticCurveTo(x + s - 1, y + 1, x + s - 1, y + tr);
-      }
-    },
-    () => {
-      if (!n.right) drawRightCurve(true);
-    },
-    () => {
-      if (br) {
-        ctx.moveTo(x + s - 1, y + s - br);
-        ctx.quadraticCurveTo(x + s - 1, y + s - 1, x + s - br, y + s - 1);
-      }
-    },
-    () => {
-      if (!n.bottom) drawBotCurve(true);
-    },
-    () => {
-      if (bl) {
-        ctx.moveTo(x + bl, y + s - 1);
-        ctx.quadraticCurveTo(x + 1, y + s - 1, x + 1, y + s - bl);
-      }
-    },
-    () => {
-      if (!n.left) drawLeftCurve(true);
-    },
-    () => {
-      if (tl) {
-        ctx.moveTo(x + 1, y + tl);
-        ctx.quadraticCurveTo(x + 1, y + 1, x + tl, y + 1);
-      }
-    },
-  ];
+  return { tl, tr, br, bl };
+}
 
-  return { tl, tr, br, bl, rimSegments };
+function strokeOrganicEarthRim(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  r: number,
+  c: number,
+  x: number,
+  y: number,
+  s: number,
+  n: NeighborMask,
+  hash: number,
+  tl: number,
+  tr: number,
+  br: number,
+  bl: number
+): void {
+  const fillet = 13;
+  const waveAmp = (bitShift: number) => (((hash >>> bitShift) % 5) - 2) * 1.15;
+
+  const tlSolid = isSolidEarthCell(rows, r - 1, c - 1);
+  const trSolid = isSolidEarthCell(rows, r - 1, c + 1);
+  const blSolid = isSolidEarthCell(rows, r + 1, c - 1);
+  const brSolid = isSolidEarthCell(rows, r + 1, c + 1);
+
+  const topLeftInset = tl ? tl : tlSolid ? fillet : 0;
+  const topRightInset = tr ? tr : trSolid ? fillet : 0;
+  const botLeftInset = bl ? bl : blSolid ? fillet : 0;
+  const botRightInset = br ? br : brSolid ? fillet : 0;
+  const leftTopInset = tl ? tl : tlSolid ? fillet : 0;
+  const leftBotInset = bl ? bl : blSolid ? fillet : 0;
+  const rightTopInset = tr ? tr : trSolid ? fillet : 0;
+  const rightBotInset = br ? br : brSolid ? fillet : 0;
+
+  ctx.beginPath();
+
+  if (!n.top) {
+    const startX = x + topLeftInset;
+    const endX = x + s - topRightInset;
+    const baseY = y + 1;
+    const span = Math.max(8, endX - startX);
+    const t1 = waveAmp(2);
+    const t2 = waveAmp(5);
+    ctx.moveTo(startX, baseY);
+    ctx.quadraticCurveTo(startX + span * 0.25, baseY - 2 + t1, startX + span * 0.5, baseY + t2 * 0.45);
+    ctx.quadraticCurveTo(startX + span * 0.75, baseY + 2 + t2, endX, baseY);
+  }
+  if (tr) {
+    ctx.moveTo(x + s - tr, y + 1);
+    ctx.quadraticCurveTo(x + s - 1, y + 1, x + s - 1, y + tr);
+  }
+
+  if (!n.right) {
+    const startY = y + rightTopInset;
+    const endY = y + s - rightBotInset;
+    const baseX = x + s - 1;
+    const span = Math.max(8, endY - startY);
+    const r1 = waveAmp(8);
+    const r2 = waveAmp(11);
+    ctx.moveTo(baseX, startY);
+    ctx.quadraticCurveTo(baseX + 2 + r1, startY + span * 0.25, baseX + r2 * 0.45, startY + span * 0.5);
+    ctx.quadraticCurveTo(baseX - 2 + r2, startY + span * 0.75, baseX, endY);
+  }
+  if (br) {
+    ctx.moveTo(x + s - 1, y + s - br);
+    ctx.quadraticCurveTo(x + s - 1, y + s - 1, x + s - br, y + s - 1);
+  }
+
+  if (!n.bottom) {
+    const startX = x + s - botRightInset;
+    const endX = x + botLeftInset;
+    const baseY = y + s - 1;
+    const span = Math.max(8, startX - endX);
+    const b1 = waveAmp(14);
+    const b2 = waveAmp(17);
+    ctx.moveTo(startX, baseY);
+    ctx.quadraticCurveTo(startX - span * 0.25, baseY + 2 + b1, startX - span * 0.5, baseY + b2 * 0.45);
+    ctx.quadraticCurveTo(startX - span * 0.75, baseY - 2 + b2, endX, baseY);
+  }
+  if (bl) {
+    ctx.moveTo(x + bl, y + s - 1);
+    ctx.quadraticCurveTo(x + 1, y + s - 1, x + 1, y + s - bl);
+  }
+
+  if (!n.left) {
+    const startY = y + s - leftBotInset;
+    const endY = y + leftTopInset;
+    const baseX = x + 1;
+    const span = Math.max(8, startY - endY);
+    const l1 = waveAmp(20);
+    const l2 = waveAmp(23);
+    ctx.moveTo(baseX, startY);
+    ctx.quadraticCurveTo(baseX - 2 + l1, startY - span * 0.25, baseX + l2 * 0.45, startY - span * 0.5);
+    ctx.quadraticCurveTo(baseX + 2 + l2, startY - span * 0.75, baseX, endY);
+  }
+  if (tl) {
+    ctx.moveTo(x + 1, y + tl);
+    ctx.quadraticCurveTo(x + 1, y + 1, x + tl, y + 1);
+  }
+
+  ctx.stroke();
 }
 
 function drawEmbeddedStratumBg(
@@ -1053,6 +1219,18 @@ function drawEmbeddedStratumBg(
   forceKind?: 'dirt' | 'clay' | 'rock'
 ): 'dirt' | 'clay' | 'rock' {
   const kind = forceKind ?? stratumEarthKind(r, rows, c);
+  const hash = tileVisualHash(r, c, variant);
+  const baseColor = earthToneFor(kind, r, c, variant);
+
+  if (n.top && n.bottom && n.left && n.right) {
+    // Fast path for flush interior blocks: zero clip() or curve work needed
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(x - 0.4, y - 0.4, s + 0.8, s + 0.8);
+    drawEarthSurfacePattern(ctx, kind, variant, r, c, x, y, s, false);
+    drawMaterialBlendSeam(ctx, rows, r, c, { type: kind, hp: 1, maxHp: 1, variant }, x, y, s);
+    return kind;
+  }
+
   const tlCorner = !n.top && !n.left;
   const trCorner = !n.top && !n.right;
   const brCorner = !n.bottom && !n.right;
@@ -1060,12 +1238,10 @@ function drawEmbeddedStratumBg(
 
   if (tlCorner || trCorner || brCorner || blCorner) drawCavernBackdrop(ctx, x, y, s);
 
-  const hash = tileVisualHash(r, c, variant);
-  const baseColor = earthToneFor(kind, r, c, variant);
   const rimColor = kind === 'clay' ? '#471a0b' : kind === 'rock' ? '#1e2430' : '#26160c';
 
   ctx.save();
-  const { tl, tr, rimSegments } = traceOrganicEarthBlock(ctx, rows, r, c, x, y, s, n, hash);
+  const { tl, tr, br, bl } = traceOrganicEarthBlock(ctx, x, y, s, n, hash);
   ctx.fillStyle = baseColor;
   ctx.fill();
   ctx.clip();
@@ -1079,9 +1255,7 @@ function drawEmbeddedStratumBg(
   ctx.strokeStyle = rimColor;
   ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (const seg of rimSegments) seg();
-  ctx.stroke();
+  strokeOrganicEarthRim(ctx, rows, r, c, x, y, s, n, hash, tl, tr, br, bl);
 
   drawMaterialBlendSeam(ctx, rows, r, c, { type: kind, hp: 1, maxHp: 1, variant }, x, y, s);
   return kind;
@@ -1781,6 +1955,56 @@ function drawEarthSurfacePattern(
   }
 }
 
+interface SubCellScratch {
+  sr: number;
+  sc: number;
+  sx: number;
+  sy: number;
+  topS: boolean;
+  botS: boolean;
+  leftS: boolean;
+  rightS: boolean;
+  stl: number;
+  str: number;
+  sbr: number;
+  sbl: number;
+}
+
+interface FilletScratch {
+  cx: number;
+  cy: number;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
+const SUB_CELL_POOL: SubCellScratch[] = Array.from({ length: SUB_RES * SUB_RES }, () => ({
+  sr: 0,
+  sc: 0,
+  sx: 0,
+  sy: 0,
+  topS: false,
+  botS: false,
+  leftS: false,
+  rightS: false,
+  stl: 0,
+  str: 0,
+  sbr: 0,
+  sbl: 0,
+}));
+
+const FILLET_POOL: FilletScratch[] = Array.from({ length: SUB_RES * SUB_RES * 2 }, () => ({
+  cx: 0,
+  cy: 0,
+  ax: 0,
+  ay: 0,
+  bx: 0,
+  by: 0,
+}));
+
+const ROUND_RADII_SCRATCH: [number, number, number, number] = [0, 0, 0, 0];
+
 function drawSubCellEarth(
   ctx: CanvasRenderingContext2D,
   rows: Tile[][],
@@ -1802,29 +2026,27 @@ function drawSubCellEarth(
   const subHash = tileVisualHash(r, c, tile.variant);
 
   const sz = SUB_SIZE + 0.7;
-  const subCells: Array<{
-    sr: number;
-    sc: number;
-    sx: number;
-    sy: number;
-    topS: boolean;
-    botS: boolean;
-    leftS: boolean;
-    rightS: boolean;
-    stl: number;
-    str: number;
-    sbr: number;
-    sbl: number;
-  }> = [];
+  let subCellCount = 0;
+  let filletCount = 0;
+  let allSolidAndFlush = mask === SUB_FULL_MASK;
 
-  const innerFillets: Array<{
-    cx: number;
-    cy: number;
-    ax: number;
-    ay: number;
-    bx: number;
-    by: number;
-  }> = [];
+  const pushFillet = (
+    cx: number,
+    cy: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number
+  ) => {
+    if (filletCount >= FILLET_POOL.length) return;
+    const f = FILLET_POOL[filletCount++];
+    f.cx = cx;
+    f.cy = cy;
+    f.ax = ax;
+    f.ay = ay;
+    f.bx = bx;
+    f.by = by;
+  };
 
   for (let sr = 0; sr < SUB_RES; sr++) {
     for (let sc = 0; sc < SUB_RES; sc++) {
@@ -1838,97 +2060,98 @@ function drawSubCellEarth(
       const sy = y + sr * SUB_SIZE;
 
       if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) {
-        // Concave organic tunnel fillets inside empty sub-cell L-corners
+        allSolidAndFlush = false;
         const f = 5.5;
-        if (topS && leftS) {
-          innerFillets.push({ cx: sx, cy: sy, ax: sx + f, ay: sy, bx: sx, by: sy + f });
-        }
+        if (topS && leftS) pushFillet(sx, sy, sx + f, sy, sx, sy + f);
         if (topS && rightS) {
-          innerFillets.push({
-            cx: sx + SUB_SIZE,
-            cy: sy,
-            ax: sx + SUB_SIZE - f,
-            ay: sy,
-            bx: sx + SUB_SIZE,
-            by: sy + f,
-          });
+          pushFillet(sx + SUB_SIZE, sy, sx + SUB_SIZE - f, sy, sx + SUB_SIZE, sy + f);
         }
         if (botS && leftS) {
-          innerFillets.push({
-            cx: sx,
-            cy: sy + SUB_SIZE,
-            ax: sx + f,
-            ay: sy + SUB_SIZE,
-            bx: sx,
-            by: sy + SUB_SIZE - f,
-          });
+          pushFillet(sx, sy + SUB_SIZE, sx + f, sy + SUB_SIZE, sx, sy + SUB_SIZE - f);
         }
         if (botS && rightS) {
-          innerFillets.push({
-            cx: sx + SUB_SIZE,
-            cy: sy + SUB_SIZE,
-            ax: sx + SUB_SIZE - f,
-            ay: sy + SUB_SIZE,
-            bx: sx + SUB_SIZE,
-            by: sy + SUB_SIZE - f,
-          });
+          pushFillet(
+            sx + SUB_SIZE,
+            sy + SUB_SIZE,
+            sx + SUB_SIZE - f,
+            sy + SUB_SIZE,
+            sx + SUB_SIZE,
+            sy + SUB_SIZE - f
+          );
         }
         continue;
       }
 
-      const stl = !topS && !leftS ? 6.5 : 0;
-      const str = !topS && !rightS ? 6.5 : 0;
-      const sbr = !botS && !rightS ? 6.5 : 0;
-      const sbl = !botS && !leftS ? 6.5 : 0;
+      if (!topS || !botS || !leftS || !rightS) {
+        allSolidAndFlush = false;
+      }
 
-      subCells.push({
-        sr,
-        sc,
-        sx,
-        sy,
-        topS,
-        botS,
-        leftS,
-        rightS,
-        stl,
-        str,
-        sbr,
-        sbl,
-      });
+      const cell = SUB_CELL_POOL[subCellCount++];
+      cell.sr = sr;
+      cell.sc = sc;
+      cell.sx = sx;
+      cell.sy = sy;
+      cell.topS = topS;
+      cell.botS = botS;
+      cell.leftS = leftS;
+      cell.rightS = rightS;
+      cell.stl = !topS && !leftS ? 6.5 : 0;
+      cell.str = !topS && !rightS ? 6.5 : 0;
+      cell.sbr = !botS && !rightS ? 6.5 : 0;
+      cell.sbl = !botS && !leftS ? 6.5 : 0;
     }
   }
 
-  // Draw concave corner fillets first so interior L-corners curve smoothly
-  for (const wf of innerFillets) {
-    const ox = wf.cx <= x + SUB_SIZE * 2 ? -0.4 : 0.4;
-    const oy = wf.cy <= y + SUB_SIZE * 2 ? -0.4 : 0.4;
+  // Draw batched concave corner fillets (one fill path + one stroke path)
+  if (filletCount > 0) {
     ctx.fillStyle = baseColor;
     ctx.beginPath();
-    ctx.moveTo(wf.cx + ox, wf.cy + oy);
-    ctx.lineTo(wf.ax, wf.ay + oy);
-    ctx.lineTo(wf.ax, wf.ay);
-    ctx.quadraticCurveTo(wf.cx, wf.cy, wf.bx, wf.by);
-    ctx.lineTo(wf.bx + ox, wf.by);
-    ctx.closePath();
+    for (let i = 0; i < filletCount; i++) {
+      const wf = FILLET_POOL[i];
+      const ox = wf.cx <= x + SUB_SIZE * 2 ? -0.4 : 0.4;
+      const oy = wf.cy <= y + SUB_SIZE * 2 ? -0.4 : 0.4;
+      ctx.moveTo(wf.cx + ox, wf.cy + oy);
+      ctx.lineTo(wf.ax, wf.ay + oy);
+      ctx.lineTo(wf.ax, wf.ay);
+      ctx.quadraticCurveTo(wf.cx, wf.cy, wf.bx, wf.by);
+      ctx.lineTo(wf.bx + ox, wf.by);
+      ctx.closePath();
+    }
     ctx.fill();
 
     ctx.strokeStyle = rimColor;
     ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.moveTo(wf.ax, wf.ay);
-    ctx.quadraticCurveTo(wf.cx, wf.cy, wf.bx, wf.by);
+    for (let i = 0; i < filletCount; i++) {
+      const wf = FILLET_POOL[i];
+      ctx.moveTo(wf.ax, wf.ay);
+      ctx.quadraticCurveTo(wf.cx, wf.cy, wf.bx, wf.by);
+    }
     ctx.stroke();
   }
 
-  if (subCells.length > 0) {
+  if (subCellCount > 0) {
+    if (allSolidAndFlush) {
+      // Fast path when all 16 sub-cells are solid and touching solid neighbors
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(x - 0.4, y - 0.4, TILE_SIZE + 0.8, TILE_SIZE + 0.8);
+      drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
+      drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, TILE_SIZE);
+      return;
+    }
+
     const edgeOut = (sr: number, sc: number, dirBit: number) =>
       1.6 + (((subHash >>> ((sr * 4 + sc + dirBit) % 16)) & 3) * 0.75);
 
-    // Build union mask of intact sub-cells + organic scalloped edge bumps
     ctx.save();
     ctx.beginPath();
-    for (const cell of subCells) {
-      ctx.roundRect(cell.sx, cell.sy, sz, sz, [cell.stl, cell.str, cell.sbr, cell.sbl]);
+    for (let i = 0; i < subCellCount; i++) {
+      const cell = SUB_CELL_POOL[i];
+      ROUND_RADII_SCRATCH[0] = cell.stl;
+      ROUND_RADII_SCRATCH[1] = cell.str;
+      ROUND_RADII_SCRATCH[2] = cell.sbr;
+      ROUND_RADII_SCRATCH[3] = cell.sbl;
+      ctx.roundRect(cell.sx, cell.sy, sz, sz, ROUND_RADII_SCRATCH);
       if (!cell.topS) {
         const b = edgeOut(cell.sr, cell.sc, 0);
         const lx = cell.sx + (cell.stl ? 4 : 0);
@@ -1964,24 +2187,29 @@ function drawSubCellEarth(
 
     if (earthType === 'dirt') {
       ctx.fillStyle = 'rgba(124, 81, 52, 0.52)';
-      for (const cell of subCells) {
+      ctx.beginPath();
+      for (let i = 0; i < subCellCount; i++) {
+        const cell = SUB_CELL_POOL[i];
         if (!cell.topS) {
-          ctx.beginPath();
-          ctx.roundRect(cell.sx, cell.sy + 0.5, sz, 5.5, [cell.stl, cell.str, 2, 2]);
-          ctx.fill();
+          ROUND_RADII_SCRATCH[0] = cell.stl;
+          ROUND_RADII_SCRATCH[1] = cell.str;
+          ROUND_RADII_SCRATCH[2] = 2;
+          ROUND_RADII_SCRATCH[3] = 2;
+          ctx.roundRect(cell.sx, cell.sy + 0.5, sz, 5.5, ROUND_RADII_SCRATCH);
         }
       }
+      ctx.fill();
     }
 
     drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
     ctx.restore();
 
-    // Organic scalloped rim along exposed sub-cell faces & rounded outer corners
     ctx.strokeStyle = rimColor;
     ctx.lineWidth = 1.9;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    for (const cell of subCells) {
+    for (let i = 0; i < subCellCount; i++) {
+      const cell = SUB_CELL_POOL[i];
       if (!cell.topS) {
         const b = edgeOut(cell.sr, cell.sc, 0);
         const lx = cell.sx + (cell.stl ? 4 : 0);
@@ -2056,6 +2284,15 @@ function earthBlendPalette(
  * Terraria-style organic scalloped border blending where two different earth
  * materials (dirt, clay, rock — including embedded props/boulders/roots) meet.
  */
+const BLEND_DIRS = [
+  { dr: -1, dc: 0, edge: 'top' as const },
+  { dr: 1, dc: 0, edge: 'bottom' as const },
+  { dr: 0, dc: -1, edge: 'left' as const },
+  { dr: 0, dc: 1, edge: 'right' as const },
+] as const;
+
+const TONE_RANK = [2, 1, 3, 0] as const;
+
 function drawMaterialBlendSeam(
   ctx: CanvasRenderingContext2D,
   rows: Tile[][],
@@ -2073,25 +2310,25 @@ function drawMaterialBlendSeam(
   const myPriority = earthBlendPriority(myKind);
   if (myPriority === 0) return;
 
-  const dirs: Array<{
-    dr: number;
-    dc: number;
-    edge: 'top' | 'bottom' | 'left' | 'right';
-  }> = [
-    { dr: -1, dc: 0, edge: 'top' },
-    { dr: 1, dc: 0, edge: 'bottom' },
-    { dr: 0, dc: -1, edge: 'left' },
-    { dr: 0, dc: 1, edge: 'right' },
-  ];
-
-  for (const { dr, dc, edge } of dirs) {
+  for (const { dr, dc, edge } of BLEND_DIRS) {
     const nr = r + dr;
     const nc = c + dc;
     const neighbor = rows[nr]?.[nc];
     const nbKind = effectiveEarthKind(rows, nr, nc);
-    if (!neighbor || !nbKind || nbKind === myKind) continue;
-    const neighborPriority = earthBlendPriority(nbKind);
-    if (neighborPriority <= myPriority) continue;
+    if (!neighbor || !nbKind) continue;
+
+    if (nbKind !== myKind) {
+      const neighborPriority = earthBlendPriority(nbKind);
+      if (neighborPriority <= myPriority) continue;
+    } else {
+      // Also blend adjacent same-material blocks that have different color tones (e.g. lighter vs darker dirt)
+      const myTone = earthToneFor(myKind, r, c, tile.variant);
+      const nbTone = earthToneFor(nbKind, nr, nc, neighbor.variant);
+      if (myTone === nbTone) continue;
+      const myIdx = tileVisualHash(r, c, tile.variant) % 4;
+      const nbIdx = tileVisualHash(nr, nc, neighbor.variant) % 4;
+      if (TONE_RANK[nbIdx] <= TONE_RANK[myIdx]) continue;
+    }
 
     const pal = earthBlendPalette(nbKind, nr, nc, neighbor.variant);
     const seed = (r * 31 + c * 17 + tile.variant) & 7;
@@ -2184,20 +2421,340 @@ function drawGoldSparkle(
   cx: number,
   cy: number,
   size: number,
-  alpha: number
+  alpha: number,
+  color = '#fef9c3'
 ): void {
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.strokeStyle = '#fef9c3';
-  ctx.lineWidth = 1.5;
+  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(cx, cy - size);
-  ctx.lineTo(cx, cy + size);
-  ctx.moveTo(cx - size, cy);
-  ctx.lineTo(cx + size, cy);
-  ctx.stroke();
+  ctx.quadraticCurveTo(cx + size * 0.18, cy - size * 0.18, cx + size, cy);
+  ctx.quadraticCurveTo(cx + size * 0.18, cy + size * 0.18, cx, cy + size);
+  ctx.quadraticCurveTo(cx - size * 0.18, cy + size * 0.18, cx - size, cy);
+  ctx.quadraticCurveTo(cx - size * 0.18, cy - size * 0.18, cx, cy - size);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
+
+const POSITIVE_GLOW_CACHE = new Map<string, HTMLCanvasElement>();
+
+function getPositiveGlowSprite(auraRgb: string, radius: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${auraRgb}|${radius}`;
+  const existing = POSITIVE_GLOW_CACHE.get(key);
+  if (existing) return existing;
+
+  const size = Math.ceil(radius * 2 + 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const gctx = canvas.getContext('2d');
+  if (!gctx) return null;
+
+  const center = size / 2;
+  const grad = gctx.createRadialGradient(center, center, 2, center, center, radius);
+  grad.addColorStop(0, `rgba(${auraRgb}, 0.24)`);
+  grad.addColorStop(0.65, `rgba(${auraRgb}, 0.1)`);
+  grad.addColorStop(1, `rgba(${auraRgb}, 0)`);
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, size, size);
+
+  if (POSITIVE_GLOW_CACHE.size < 32) {
+    POSITIVE_GLOW_CACHE.set(key, canvas);
+  }
+  return canvas;
+}
+
+function drawPositiveItemGlint(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  time: number,
+  phase: number,
+  auraRgb: string,
+  sparkleColor: string,
+  radius = 19
+): void {
+  const pulse = 0.55 + 0.45 * Math.sin(time * 4.5 + phase * 0.05);
+  const glowSprite = getPositiveGlowSprite(auraRgb, radius);
+  if (glowSprite) {
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = prevAlpha * pulse;
+    ctx.drawImage(glowSprite, cx - glowSprite.width / 2, cy - glowSprite.height / 2);
+    ctx.globalAlpha = prevAlpha;
+  } else {
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, radius);
+    grad.addColorStop(0, `rgba(${auraRgb}, ${(0.24 * pulse).toFixed(3)})`);
+    grad.addColorStop(0.65, `rgba(${auraRgb}, ${(0.1 * pulse).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${auraRgb}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Periodic traveling 4-point star glint marking positive collectibles
+  const cycle = ((time * 0.95 + Math.abs(phase) * 0.017) % 1 + 1) % 1;
+  if (cycle < 0.52) {
+    const p = cycle / 0.52;
+    const alpha = Math.sin(p * Math.PI) * 0.92;
+    const gx = cx - 8 + p * 16;
+    const gy = cy - 9 + Math.sin(p * Math.PI) * -2;
+    drawGoldSparkle(ctx, gx, gy, 4.2 + Math.sin(p * Math.PI) * 2.2, alpha, sparkleColor);
+  }
+}
+
+const BOULDER_POLYGONS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+  // 0: Broad craggy slab-stone
+  [
+    [-17, -14],
+    [-4, -20],
+    [11, -18],
+    [21, -7],
+    [22, 8],
+    [15, 19],
+    [-3, 21],
+    [-19, 17],
+    [-23, 3],
+  ],
+  // 1: Jagged faceted monolith
+  [
+    [-11, -21],
+    [5, -22],
+    [19, -11],
+    [21, 5],
+    [11, 20],
+    [-6, 22],
+    [-19, 12],
+    [-21, -6],
+  ],
+  // 2: Tilted cleft boulder with notched flank
+  [
+    [-19, -16],
+    [-2, -21],
+    [16, -15],
+    [22, -2],
+    [14, 5],
+    [20, 14],
+    [4, 21],
+    [-16, 18],
+    [-22, 4],
+  ],
+  // 3: Heavy asymmetric cave outcrop
+  [
+    [-21, -10],
+    [-10, -20],
+    [7, -17],
+    [16, -21],
+    [22, -5],
+    [18, 13],
+    [6, 21],
+    [-12, 19],
+    [-22, 9],
+  ],
+  // 4: Stepped basalt quarry chunk
+  [
+    [-18, -19],
+    [2, -20],
+    [9, -14],
+    [21, -13],
+    [22, 7],
+    [13, 20],
+    [-9, 21],
+    [-21, 12],
+    [-21, -4],
+  ],
+];
+
+const BOULDER_BANDS: ReadonlyArray<{ y: number; h: number; color: string; jag: number }> = [
+  { y: -24, h: 6, color: '#586478', jag: 2.2 },
+  { y: -18, h: 5.5, color: '#07080c', jag: 2.6 },
+  { y: -12.5, h: 5, color: '#94a3b8', jag: 2.0 },
+  { y: -7.5, h: 6, color: '#1b202b', jag: 2.8 },
+  { y: -1.5, h: 5.5, color: '#64748b', jag: 2.4 },
+  { y: 4, h: 6.5, color: '#06070a', jag: 2.6 },
+  { y: 10.5, h: 5, color: '#7c8ba1', jag: 2.0 },
+  { y: 15.5, h: 8, color: '#141821', jag: 2.2 },
+];
+
+const BOULDER_SPRITE_PAD = 4;
+const BOULDER_SPRITE_SIZE = TILE_SIZE + BOULDER_SPRITE_PAD * 2;
+const BOULDER_SPRITE_CACHE = new Map<number, HTMLCanvasElement>();
+
+function getBoulderSprite(hash: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const shapeKind = hash % 5;
+  const mirrorBit = (hash >>> 3) & 1;
+  const tiltIdx = (hash >>> 6) % 5;
+  const hasCrystal = (hash >>> 9) % 4 === 0 ? 1 : 0;
+  const jitterSeed = hash & 0xf;
+  const cacheKey =
+    shapeKind | (mirrorBit << 3) | (tiltIdx << 4) | (hasCrystal << 7) | (jitterSeed << 8);
+
+  const cached = BOULDER_SPRITE_CACHE.get(cacheKey);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = BOULDER_SPRITE_SIZE;
+  canvas.height = BOULDER_SPRITE_SIZE;
+  const bctx = canvas.getContext('2d');
+  if (!bctx) return null;
+
+  const s = TILE_SIZE;
+  const cx = BOULDER_SPRITE_PAD + s / 2;
+  const cy = BOULDER_SPRITE_PAD + s / 2;
+  const basePts = BOULDER_POLYGONS[shapeKind];
+  const mirrorX = mirrorBit === 1 ? -1 : 1;
+
+  const tracePath = (ox: number, oy: number, scale: number) => {
+    bctx.beginPath();
+    for (let i = 0; i < basePts.length; i++) {
+      const [px, py] = basePts[i];
+      const jx = (((jitterSeed >>> (i % 4)) & 3) - 1.5) * 1.4;
+      const jy = (((jitterSeed >>> ((i + 2) % 4)) & 3) - 1.5) * 1.4;
+      const vx = ox + (px * mirrorX + jx) * scale;
+      const vy = oy + (py + jy) * scale;
+      if (i === 0) bctx.moveTo(vx, vy);
+      else bctx.lineTo(vx, vy);
+    }
+    bctx.closePath();
+  };
+
+  // Shadow
+  bctx.fillStyle = 'rgba(8, 7, 7, 0.62)';
+  tracePath(cx + 1, cy + 2.5, 1.04);
+  bctx.fill();
+
+  bctx.save();
+  tracePath(cx, cy, 1);
+  bctx.clip();
+
+  bctx.fillStyle = '#14171f';
+  bctx.fillRect(BOULDER_SPRITE_PAD, BOULDER_SPRITE_PAD, s, s);
+
+  bctx.save();
+  bctx.translate(cx, cy);
+  bctx.rotate((tiltIdx - 2) * 0.14);
+
+  const radius = s * 0.48;
+  for (let b = 0; b < BOULDER_BANDS.length; b++) {
+    const band = BOULDER_BANDS[b];
+    bctx.fillStyle = band.color;
+    bctx.beginPath();
+    bctx.moveTo(-radius - 4, band.y);
+    for (let sx = -radius - 4; sx <= radius + 4; sx += 7) {
+      const j = (((jitterSeed + b * 19 + Math.round(sx) * 7) % 5) - 2) * (band.jag * 0.45);
+      bctx.lineTo(sx, band.y + j);
+    }
+    for (let sx = radius + 4; sx >= -radius - 4; sx -= 7) {
+      const j = (((jitterSeed + b * 29 + Math.round(sx) * 11) % 5) - 2) * (band.jag * 0.45);
+      bctx.lineTo(sx, band.y + band.h + j);
+    }
+    bctx.closePath();
+    bctx.fill();
+  }
+
+  bctx.strokeStyle = '#050609';
+  bctx.lineWidth = 1.9;
+  bctx.beginPath();
+  bctx.moveTo(-14, -9);
+  bctx.lineTo(-3, -2);
+  bctx.lineTo(6, -5);
+  bctx.lineTo(15, 3);
+  bctx.moveTo(-11, 9);
+  bctx.lineTo(1, 5);
+  bctx.lineTo(12, 11);
+  bctx.stroke();
+
+  bctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
+  bctx.lineWidth = 1.3;
+  bctx.beginPath();
+  bctx.moveTo(-13, -11);
+  bctx.lineTo(-2, -10.5);
+  bctx.moveTo(-8, 0);
+  bctx.lineTo(6, -0.5);
+  bctx.stroke();
+  bctx.restore();
+
+  const rockGrad = bctx.createLinearGradient(
+    BOULDER_SPRITE_PAD + 4,
+    BOULDER_SPRITE_PAD + 4,
+    BOULDER_SPRITE_PAD + s - 4,
+    BOULDER_SPRITE_PAD + s - 4
+  );
+  rockGrad.addColorStop(0, 'rgba(241, 245, 249, 0.2)');
+  rockGrad.addColorStop(0.45, 'rgba(15, 23, 42, 0)');
+  rockGrad.addColorStop(1, 'rgba(2, 4, 8, 0.62)');
+  bctx.fillStyle = rockGrad;
+  bctx.fillRect(BOULDER_SPRITE_PAD, BOULDER_SPRITE_PAD, s, s);
+
+  if (hasCrystal) {
+    bctx.fillStyle = '#94a3b8';
+    bctx.beginPath();
+    bctx.moveTo(cx + 6, cy - 6);
+    bctx.lineTo(cx + 10, cy - 9);
+    bctx.lineTo(cx + 11, cy - 3);
+    bctx.closePath();
+    bctx.fill();
+  }
+  bctx.restore();
+
+  bctx.strokeStyle = '#050609';
+  bctx.lineWidth = 2.4;
+  bctx.lineJoin = 'round';
+  tracePath(cx, cy, 1);
+  bctx.stroke();
+
+  if (BOULDER_SPRITE_CACHE.size < 160) {
+    BOULDER_SPRITE_CACHE.set(cacheKey, canvas);
+  }
+  return canvas;
+}
+
+const PIPE_PALETTES = [
+  // 0: Brushed industrial steel
+  {
+    stop0: '#334155',
+    stop1: '#94a3b8',
+    stop2: '#475569',
+    stop3: '#1e293b',
+    flange: '#64748b',
+    endCap: '#475569',
+    outline: '#0f172a',
+  },
+  // 1: Heavily rusted iron
+  {
+    stop0: '#4a2a1d',
+    stop1: '#945232',
+    stop2: '#5c2e1b',
+    stop3: '#29150d',
+    flange: '#7c3d21',
+    endCap: '#5c2b16',
+    outline: '#1c0f0a',
+  },
+  // 2: Burnished copper
+  {
+    stop0: '#7c2d12',
+    stop1: '#ea8c55',
+    stop2: '#b4532a',
+    stop3: '#4a1d0b',
+    flange: '#c26538',
+    endCap: '#9a3412',
+    outline: '#2b1006',
+  },
+  // 3: Oxidized verdigris brass
+  {
+    stop0: '#2f4a43',
+    stop1: '#689485',
+    stop2: '#3e6358',
+    stop3: '#1d2e29',
+    flange: '#8c6b32',
+    endCap: '#6b5125',
+    outline: '#0f1d19',
+  },
+] as const;
 
 function drawTile(
   ctx: CanvasRenderingContext2D,
@@ -2238,14 +2795,24 @@ function drawTile(
     case 'dirt':
     case 'clay':
     case 'rock': {
-      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
       const kind = tile.type;
       const hash = tileVisualHash(r, c, tile.variant);
       const baseColor = earthToneFor(kind, r, c, tile.variant);
+
+      if (n.top && n.bottom && n.left && n.right) {
+        // Fast path for flush interior blocks: zero clip() or rim curve work
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(x - 0.4, y - 0.4, s + 0.8, s + 0.8);
+        drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
+        drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
+        break;
+      }
+
+      if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
       const rimColor = kind === 'clay' ? '#471a0b' : kind === 'rock' ? '#1e2430' : '#26160c';
 
       ctx.save();
-      const { rimSegments } = traceOrganicEarthBlock(ctx, rows, r, c, x, y, s, n, hash);
+      traceOrganicEarthBlock(ctx, x, y, s, n, hash);
       ctx.fillStyle = baseColor;
       ctx.fill();
       ctx.clip();
@@ -2259,202 +2826,37 @@ function drawTile(
       ctx.strokeStyle = rimColor;
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (const seg of rimSegments) seg();
-      ctx.stroke();
+      strokeOrganicEarthRim(ctx, rows, r, c, x, y, s, n, hash, tl, tr, br, bl);
 
       drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
       break;
     }
 
     case 'boulder': {
-      // Unbreakable bedrock boulder with varied jagged/angular rock silhouettes (never uniform spheres)
+      // Unbreakable bedrock boulder with pre-baked jagged silhouette sprites
       drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      const hash = tileVisualHash(r, c, tile.variant);
+      const sprite = getBoulderSprite(hash);
+      if (sprite) {
+        ctx.drawImage(sprite, x - BOULDER_SPRITE_PAD, y - BOULDER_SPRITE_PAD);
+        break;
+      }
+
+      // Fallback for non-DOM environments
       const cx = x + s / 2;
       const cy = y + s / 2;
-      const hash = tileVisualHash(r, c, tile.variant);
-      const shapeKind = hash % 5;
-
-      const buildBoulderPath = (ox: number, oy: number, scale: number) => {
-        // 5 distinct rocky shapes: flat slab, angular monolith, cleft wedge, craggy outcrop, stepped block
-        const polygons: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-          // 0: Broad craggy slab-stone
-          [
-            [-17, -14],
-            [-4, -20],
-            [11, -18],
-            [21, -7],
-            [22, 8],
-            [15, 19],
-            [-3, 21],
-            [-19, 17],
-            [-23, 3],
-          ],
-          // 1: Jagged faceted monolith
-          [
-            [-11, -21],
-            [5, -22],
-            [19, -11],
-            [21, 5],
-            [11, 20],
-            [-6, 22],
-            [-19, 12],
-            [-21, -6],
-          ],
-          // 2: Tilted cleft boulder with notched flank
-          [
-            [-19, -16],
-            [-2, -21],
-            [16, -15],
-            [22, -2],
-            [14, 5],
-            [20, 14],
-            [4, 21],
-            [-16, 18],
-            [-22, 4],
-          ],
-          // 3: Heavy asymmetric cave outcrop
-          [
-            [-21, -10],
-            [-10, -20],
-            [7, -17],
-            [16, -21],
-            [22, -5],
-            [18, 13],
-            [6, 21],
-            [-12, 19],
-            [-22, 9],
-          ],
-          // 4: Stepped basalt quarry chunk
-          [
-            [-18, -19],
-            [2, -20],
-            [9, -14],
-            [21, -13],
-            [22, 7],
-            [13, 20],
-            [-9, 21],
-            [-21, 12],
-            [-21, -4],
-          ],
-        ];
-        const basePts = polygons[shapeKind];
-        const mirrorX = ((hash >>> 3) & 1) === 1 ? -1 : 1;
-        const pts = basePts.map(([px, py], idx) => {
-          const jx = ((((hash >>> (idx % 12)) & 3) - 1.5) * 1.4);
-          const jy = ((((hash >>> ((idx + 5) % 12)) & 3) - 1.5) * 1.4);
-          return [ox + (px * mirrorX + jx) * scale, oy + (py + jy) * scale] as const;
-        });
-
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) {
-          ctx.lineTo(pts[i][0], pts[i][1]);
-        }
-        ctx.closePath();
-      };
-
-      // Dark earthen socket shadow beneath the irregular boulder
-      ctx.fillStyle = 'rgba(8, 7, 7, 0.62)';
-      buildBoulderPath(cx + 1, cy + 2.5, 1.04);
-      ctx.fill();
-
-      ctx.save();
-      buildBoulderPath(cx, cy, 1);
-      ctx.clip();
-
-      // Deep dark charcoal base
+      const basePts = BOULDER_POLYGONS[hash % 5];
+      const mirrorX = ((hash >>> 3) & 1) === 1 ? -1 : 1;
       ctx.fillStyle = '#14171f';
-      ctx.fillRect(x, y, s, s);
-
-      // Rotate striping per tile hash so neighboring boulders vary naturally
-      ctx.save();
-      ctx.translate(cx, cy);
-      const tilt = (((hash >>> 6) % 5) - 2) * 0.14;
-      ctx.rotate(tilt);
-
-      const radius = s * 0.48;
-      // Jagged, high-contrast grey & black bedrock stripes sweeping across the boulder
-      const bands: Array<{ y: number; h: number; color: string; jag: number }> = [
-        { y: -24, h: 6, color: '#586478', jag: 2.2 },
-        { y: -18, h: 5.5, color: '#07080c', jag: 2.6 },
-        { y: -12.5, h: 5, color: '#94a3b8', jag: 2.0 },
-        { y: -7.5, h: 6, color: '#1b202b', jag: 2.8 },
-        { y: -1.5, h: 5.5, color: '#64748b', jag: 2.4 },
-        { y: 4, h: 6.5, color: '#06070a', jag: 2.6 },
-        { y: 10.5, h: 5, color: '#7c8ba1', jag: 2.0 },
-        { y: 15.5, h: 8, color: '#141821', jag: 2.2 },
-      ];
-
-      const seed = (tile.variant * 31 + r * 17 + c * 13) >>> 0;
-      for (let b = 0; b < bands.length; b++) {
-        const band = bands[b];
-        ctx.fillStyle = band.color;
-        ctx.beginPath();
-        ctx.moveTo(-radius - 4, band.y);
-        for (let sx = -radius - 4; sx <= radius + 4; sx += 7) {
-          const j = (((seed + b * 19 + Math.round(sx) * 7) % 5) - 2) * (band.jag * 0.45);
-          ctx.lineTo(sx, band.y + j);
-        }
-        for (let sx = radius + 4; sx >= -radius - 4; sx -= 7) {
-          const j = (((seed + b * 29 + Math.round(sx) * 11) % 5) - 2) * (band.jag * 0.45);
-          ctx.lineTo(sx, band.y + band.h + j);
-        }
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Dark cross-fissures breaking up the stripes
-      ctx.strokeStyle = '#050609';
-      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.moveTo(-14, -9);
-      ctx.lineTo(-3, -2);
-      ctx.lineTo(6, -5);
-      ctx.lineTo(15, 3);
-      ctx.moveTo(-11, 9);
-      ctx.lineTo(1, 5);
-      ctx.lineTo(12, 11);
-      ctx.stroke();
-
-      // Subtle bright ash highlights along upper stripe crests
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(-13, -11);
-      ctx.lineTo(-2, -10.5);
-      ctx.moveTo(-8, 0);
-      ctx.lineTo(6, -0.5);
-      ctx.stroke();
-      ctx.restore();
-
-      // Angled 3D directional rock shading (top-left lit, bottom-right deep shadow)
-      const rockGrad = ctx.createLinearGradient(x + 4, y + 4, x + s - 4, y + s - 4);
-      rockGrad.addColorStop(0, 'rgba(241, 245, 249, 0.2)');
-      rockGrad.addColorStop(0.45, 'rgba(15, 23, 42, 0)');
-      rockGrad.addColorStop(1, 'rgba(2, 4, 8, 0.62)');
-      ctx.fillStyle = rockGrad;
-      ctx.fillRect(x, y, s, s);
-
-      // Occasional tiny embedded crystal fleck in deep bedrock boulders
-      if ((hash >>> 9) % 4 === 0) {
-        ctx.fillStyle = '#94a3b8';
-        ctx.beginPath();
-        ctx.moveTo(cx + 6, cy - 6);
-        ctx.lineTo(cx + 10, cy - 9);
-        ctx.lineTo(cx + 11, cy - 3);
-        ctx.closePath();
-        ctx.fill();
+      for (let i = 0; i < basePts.length; i++) {
+        const vx = cx + basePts[i][0] * mirrorX;
+        const vy = cy + basePts[i][1];
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
       }
-
-      ctx.restore();
-
-      // Crisp pitch-black chiseled outer border
-      ctx.strokeStyle = '#050609';
-      ctx.lineWidth = 2.4;
-      ctx.lineJoin = 'round';
-      buildBoulderPath(cx, cy, 1);
-      ctx.stroke();
+      ctx.closePath();
+      ctx.fill();
       break;
     }
 
@@ -2666,20 +3068,37 @@ function drawTile(
     }
 
     case 'coffin': {
-      // Varied wood & stone coffins (basic & ornate) buried in earth or set in crypts
+      // Varied wood & stone coffins (basic & ornate) buried vertically, horizontally, or at an angle
       const buried = isBuriedInStratum(rows, r, c);
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
       if (buried) {
-        drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       } else {
         drawCavernBackdrop(ctx, x, y, s);
       }
 
       const cx = x + s / 2;
+      const midY = y + s / 2;
       const cHash = tileVisualHash(r, c, tile.variant);
       // Skew slightly toward stone/ornate coffins in deeper crypts & bedrock
       const pool: ReadonlyArray<number> =
         r >= 150 ? [0, 2, 3, 3, 4, 4] : r >= 60 ? [0, 1, 2, 3, 4] : [0, 0, 1, 1, 2, 3];
       const coffinStyle = pool[cHash % pool.length];
+
+      // Burial orientation: upright, slight tilts, horizontal, or steep diagonal
+      const orientIdx = (cHash >>> 4) % 6;
+      const diagSign = ((cHash >>> 7) & 1) === 1 ? 1 : -1;
+      const angle =
+        orientIdx <= 1
+          ? 0
+          : orientIdx === 2
+          ? -0.34
+          : orientIdx === 3
+          ? 0.34
+          : orientIdx === 4
+          ? (Math.PI / 2) * diagSign
+          : 0.78 * diagSign;
+      const fitScale = orientIdx <= 1 ? 1 : orientIdx === 4 ? 0.91 : 0.94;
 
       const traceCoffinBody = (pad = 0) => {
         ctx.beginPath();
@@ -2691,6 +3110,12 @@ function drawTile(
         ctx.lineTo(cx - (17 + pad), y + 18);
         ctx.closePath();
       };
+
+      ctx.save();
+      ctx.translate(cx, midY);
+      ctx.rotate(angle);
+      ctx.scale(fitScale, fitScale);
+      ctx.translate(-cx, -midY);
 
       // Recessed grave pocket shadow
       ctx.fillStyle = 'rgba(10, 7, 6, 0.6)';
@@ -2823,6 +3248,15 @@ function drawTile(
         ctx.fillStyle = '#fef08a';
         ctx.beginPath();
         ctx.arc(cx, y + 18, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(cx - 7, y + s - 7, 6.5, 2.8, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(cx + 8, y + s - 6, 6, 2.6, -0.25, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -2983,49 +3417,7 @@ function drawTile(
       const pipeRunHash = tileVisualHash(r, runStartCol, 7);
       const pipeLocalHash = tileVisualHash(r, c, tile.variant);
       const pipeMatIdx = pipeRunHash % 4;
-      const pipePalettes = [
-        // 0: Brushed industrial steel
-        {
-          stop0: '#334155',
-          stop1: '#94a3b8',
-          stop2: '#475569',
-          stop3: '#1e293b',
-          flange: '#64748b',
-          endCap: '#475569',
-          outline: '#0f172a',
-        },
-        // 1: Heavily rusted iron
-        {
-          stop0: '#4a2a1d',
-          stop1: '#945232',
-          stop2: '#5c2e1b',
-          stop3: '#29150d',
-          flange: '#7c3d21',
-          endCap: '#5c2b16',
-          outline: '#1c0f0a',
-        },
-        // 2: Burnished copper
-        {
-          stop0: '#7c2d12',
-          stop1: '#ea8c55',
-          stop2: '#b4532a',
-          stop3: '#4a1d0b',
-          flange: '#c26538',
-          endCap: '#9a3412',
-          outline: '#2b1006',
-        },
-        // 3: Oxidized verdigris brass
-        {
-          stop0: '#2f4a43',
-          stop1: '#689485',
-          stop2: '#3e6358',
-          stop3: '#1d2e29',
-          flange: '#8c6b32',
-          endCap: '#6b5125',
-          outline: '#0f1d19',
-        },
-      ] as const;
-      const pPal = pipePalettes[pipeMatIdx];
+      const pPal = PIPE_PALETTES[pipeMatIdx];
 
       const midY = y + s / 2;
       const midX = x + s / 2;
@@ -3033,19 +3425,21 @@ function drawTile(
       // Anchor flush into outer borders & crypt walls so wall pipes never look disconnected
       const pipeLeft = wallLeft ? x - 4 : connectsLeft ? x : x + 4;
       const pipeRight = wallRight ? x + s + 4 : connectsRight ? x + s : x + s - 4;
+      const pipeW = pipeRight - pipeLeft;
 
       // Grounded shadow strip tucked beneath the cylindrical pipe
       ctx.fillStyle = 'rgba(6, 8, 12, 0.5)';
-      ctx.fillRect(pipeLeft, midY + pipeHalfH - 1, pipeRight - pipeLeft, 3.5);
+      ctx.fillRect(pipeLeft, midY + pipeHalfH - 1, pipeW, 3.5);
 
-      // Sleek horizontal pipe barrel in the run's metal material
-      const pipeGrad = ctx.createLinearGradient(0, midY - pipeHalfH, 0, midY + pipeHalfH);
-      pipeGrad.addColorStop(0, pPal.stop0);
-      pipeGrad.addColorStop(0.28, pPal.stop1);
-      pipeGrad.addColorStop(0.68, pPal.stop2);
-      pipeGrad.addColorStop(1, pPal.stop3);
-      ctx.fillStyle = pipeGrad;
-      ctx.fillRect(pipeLeft, midY - pipeHalfH, pipeRight - pipeLeft, pipeHalfH * 2);
+      // Banded cylindrical shading (zero per-tile createLinearGradient allocation)
+      ctx.fillStyle = pPal.stop2;
+      ctx.fillRect(pipeLeft, midY - pipeHalfH, pipeW, pipeHalfH * 2);
+      ctx.fillStyle = pPal.stop0;
+      ctx.fillRect(pipeLeft, midY - pipeHalfH, pipeW, 3);
+      ctx.fillStyle = pPal.stop1;
+      ctx.fillRect(pipeLeft, midY - pipeHalfH + 2.5, pipeW, 3.5);
+      ctx.fillStyle = pPal.stop3;
+      ctx.fillRect(pipeLeft, midY + pipeHalfH - 3.2, pipeW, 3.2);
 
       // Material-specific surface wear (rust crusts on rusty iron, verdigris patina on copper/brass)
       if (pipeMatIdx === 1) {
@@ -3110,16 +3504,18 @@ function drawTile(
         const drawVerticalBranch = (toTop: boolean) => {
           const by = toTop ? y + 4 : midY;
           const bh = toTop ? midY - (y + 4) : y + s - 4 - midY;
-          const vGrad = ctx.createLinearGradient(midX - branchHalfW, 0, midX + branchHalfW, 0);
-          vGrad.addColorStop(0, pPal.stop0);
-          vGrad.addColorStop(0.32, pPal.stop1);
-          vGrad.addColorStop(0.72, pPal.stop2);
-          vGrad.addColorStop(1, pPal.stop3);
-          ctx.fillStyle = vGrad;
-          ctx.fillRect(midX - branchHalfW, by, branchHalfW * 2, bh);
+          const bx = midX - branchHalfW;
+          ctx.fillStyle = pPal.stop2;
+          ctx.fillRect(bx, by, branchHalfW * 2, bh);
+          ctx.fillStyle = pPal.stop0;
+          ctx.fillRect(bx, by, 2.4, bh);
+          ctx.fillStyle = pPal.stop1;
+          ctx.fillRect(bx + 2.2, by, 2.8, bh);
+          ctx.fillStyle = pPal.stop3;
+          ctx.fillRect(bx + branchHalfW * 2 - 2.6, by, 2.6, bh);
           ctx.strokeStyle = pPal.outline;
           ctx.lineWidth = 1.2;
-          ctx.strokeRect(midX - branchHalfW, by, branchHalfW * 2, bh);
+          ctx.strokeRect(bx, by, branchHalfW * 2, bh);
 
           // Flared brass/heat-tinted vent flange at the tip of the T-stem
           const mouthY = toTop ? y + 2 : y + s - 6;
@@ -3284,6 +3680,8 @@ function drawTile(
       }
       if (isGoldRush || tile.goldRushBonus) {
         drawGoldVisionGlow(ctx, cx, cy, time, x + y, isGoldRush ? goldRushIntensity : 1);
+      } else {
+        drawPositiveItemGlint(ctx, cx, cy, time, x + y, '250, 204, 21', '#fef9c3', 18);
       }
 
       // Pile of stacked gold coins
@@ -3310,16 +3708,9 @@ function drawTile(
         ctx.fill();
       }
 
-      // Twinkling sparkle on the top coin
-      if (Math.sin(time * 6 + x) > 0.55) {
-        ctx.strokeStyle = '#fef9c3';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 10);
-        ctx.lineTo(cx, cy - 4);
-        ctx.moveTo(cx - 3, cy - 7);
-        ctx.lineTo(cx + 3, cy - 7);
-        ctx.stroke();
+      // Twinkling star sparkle on the top coin
+      if (Math.sin(time * 6 + x) > 0.35) {
+        drawGoldSparkle(ctx, cx + 1, cy - 6, 4, 0.95, '#fef9c3');
       }
       ctx.restore();
 
@@ -3351,6 +3742,17 @@ function drawTile(
       }
       if (isGolden) {
         drawGoldVisionGlow(ctx, x + s / 2, y + s / 2 + bob, time, x * 0.7 + y, glowScale);
+      } else {
+        drawPositiveItemGlint(
+          ctx,
+          x + s / 2,
+          y + s / 2 + bob,
+          time,
+          x * 0.7 + y,
+          '249, 115, 22',
+          '#fed7aa',
+          20
+        );
       }
       ctx.save();
       ctx.translate(x + s / 2, y + s / 2 + bob - 5);
@@ -3389,6 +3791,17 @@ function drawTile(
       }
       if (isGolden) {
         drawGoldVisionGlow(ctx, x + s / 2, y + s / 2 + bob, time, x + y * 0.7, glowScale);
+      } else {
+        drawPositiveItemGlint(
+          ctx,
+          x + s / 2,
+          y + s / 2 + bob,
+          time,
+          x + y * 0.7,
+          '251, 146, 60',
+          '#fef9c3',
+          20
+        );
       }
       // Solid 24k gold canister during Gold Rush, brass & orange flare normally
       ctx.fillStyle = isGolden ? '#facc15' : '#ea580c';
@@ -3446,14 +3859,7 @@ function drawTile(
       if (isGolden) {
         drawGoldVisionGlow(ctx, cx, cy, time, x * 0.9 + y * 0.5, glowScale);
       } else {
-        // Subtle warm visibility rim so the plain wooden detonator stands out clearly from soil
-        const glow = ctx.createRadialGradient(cx, cy + 1, 2, cx, cy + 1, 17);
-        glow.addColorStop(0, 'rgba(245, 222, 179, 0.24)');
-        glow.addColorStop(1, 'rgba(245, 222, 179, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(cx, cy + 1, 17, 0, Math.PI * 2);
-        ctx.fill();
+        drawPositiveItemGlint(ctx, cx, cy, time, x * 0.9 + y * 0.5, '56, 189, 248', '#e0f2fe', 20);
       }
 
       // Simple vintage wooden plunger detonator box (gilded gold in Gold Rush)
@@ -3463,6 +3869,67 @@ function drawTile(
         drawGoldSparkle(ctx, cx + 9, cy - 10, 4.5, 0.95 * glowScale);
       }
       ctx.restore();
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(cx, y + s / 2 + 13, 12, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'moonshine': {
+      const buried = isBuriedInStratum(rows, r, c);
+      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
+      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      if (buried) {
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(8, 28, 21, 0.56)';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2 + 1, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const bob = buried ? 0 : Math.sin(time * 4.8 + x + y) * 2.4;
+      const cx = x + s / 2;
+      const cy = y + s / 2 + bob;
+
+      ctx.save();
+      if (tile.goldRushBonus && goldRushIntensity > 0) {
+        ctx.globalAlpha = 0.52 + 0.48 * goldRushIntensity;
+      }
+      if (isGolden) {
+        drawGoldVisionGlow(ctx, cx, cy, time, x * 0.7 + y * 0.6, glowScale);
+      } else {
+        drawPositiveItemGlint(ctx, cx, cy, time, x * 0.7 + y * 0.6, '52, 211, 153', '#d1fae5', 20);
+      }
+      drawMoonshineSprite(ctx, cx, cy, isGolden, time, x + y);
+      if (isGolden && Math.sin(time * 8 + x + y) > 0.2) {
+        drawGoldSparkle(ctx, cx + 9, cy - 10, 4.5, 0.95 * glowScale);
+      }
+      ctx.restore();
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(cx, y + s / 2 + 13, 12, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'mushroom': {
+      const buried = isBuriedInStratum(rows, r, c);
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      if (buried) {
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        ctx.fillStyle = 'rgba(28, 12, 34, 0.52)';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2 + 2, 15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+      drawMushroomSprite(ctx, cx, cy, tile.variant, time, x + y);
       if (buried) {
         ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
         ctx.beginPath();
@@ -3497,6 +3964,8 @@ function drawPlayer(
   cameraY: number,
   buffActive: boolean,
   goldRushIntensity: number,
+  moonshineIntensity: number,
+  nauseaIntensity: number,
   time: number,
   death: DeathSequence | null
 ): void {
@@ -3572,8 +4041,38 @@ function drawPlayer(
     ctx.fill();
   }
 
+  if (moonshineIntensity > 0 && !death) {
+    const shinePulse = (0.62 + 0.38 * Math.sin(time * 10)) * moonshineIntensity;
+    const shieldGrad = ctx.createRadialGradient(0, -4, 6, 0, -4, 30);
+    shieldGrad.addColorStop(0, `rgba(167, 243, 208, ${(0.34 * shinePulse).toFixed(3)})`);
+    shieldGrad.addColorStop(0.6, `rgba(52, 211, 153, ${(0.22 * shinePulse).toFixed(3)})`);
+    shieldGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    ctx.fillStyle = shieldGrad;
+    ctx.beginPath();
+    ctx.arc(0, -4, 30, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(110, 231, 183, ${(0.72 * shinePulse).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -2, 25 + Math.sin(time * 9) * 1.4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Floating moonshine fizz bubbles around Rick
+    for (let i = 0; i < 4; i++) {
+      const a = time * 4 + i * (Math.PI / 2);
+      const bx = Math.cos(a) * 20;
+      const by = -4 + Math.sin(a * 1.3) * 18;
+      ctx.fillStyle = `rgba(209, 250, 229, ${(0.78 * moonshineIntensity).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   if (buffActive && !death) {
-    ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + Math.sin(time * 18) * 0.25})`;
+    const ringRgb = goldRushIntensity > 0 ? '250, 204, 21' : '249, 115, 22';
+    ctx.strokeStyle = `rgba(${ringRgb}, ${0.45 + Math.sin(time * 18) * 0.25})`;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(0, 0, 24, 0, Math.PI * 2);
@@ -3672,6 +4171,22 @@ function drawPlayer(
     ctx.fill();
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(player.facing > 0 ? 0 : -11, -17, 11, 3);
+  }
+
+  // Orbiting dizzy stars when mushroom Nausea is active
+  if (nauseaIntensity > 0 && !death) {
+    for (let i = 0; i < 3; i++) {
+      const angle = time * 5.2 + i * ((Math.PI * 2) / 3);
+      const sx = Math.cos(angle) * 14;
+      const sy = -24 + Math.sin(angle) * 4.5;
+      ctx.fillStyle =
+        i % 2 === 0
+          ? `rgba(190, 242, 100, ${(0.92 * nauseaIntensity).toFixed(3)})`
+          : `rgba(216, 180, 254, ${(0.92 * nauseaIntensity).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Tool: Jackhammer when upgrade is active, otherwise Rick's trusty shovel
@@ -4027,22 +4542,25 @@ function drawJackhammerSprite(
   ctx.fillStyle = golden ? '#f59e0b' : '#334155';
   ctx.fillRect(-2, -9, 4, 4);
 
-  // Pneumatic housing (gleaming 24k gold during Gold Rush)
-  ctx.fillStyle = golden ? '#fde047' : '#facc15';
+  // Pneumatic housing (safety-orange normally to distinguish from gold, gleaming 24k gold during Gold Rush)
+  ctx.fillStyle = golden ? '#fde047' : '#f97316';
   ctx.beginPath();
   ctx.roundRect(-5, -5, 10, 15, 2.5);
   ctx.fill();
-  ctx.strokeStyle = golden ? '#ca8a04' : '#a16207';
+  ctx.strokeStyle = golden ? '#ca8a04' : '#9a3412';
   ctx.lineWidth = golden ? 1.6 : 1.4;
   ctx.stroke();
 
   if (golden) {
     ctx.fillStyle = 'rgba(254, 249, 195, 0.72)';
     ctx.fillRect(-3.5, -4, 2.2, 13);
+  } else {
+    ctx.fillStyle = 'rgba(254, 215, 170, 0.55)';
+    ctx.fillRect(-3.5, -4, 2, 13);
   }
 
   // Vents on casing
-  ctx.fillStyle = golden ? '#a16207' : '#713f12';
+  ctx.fillStyle = golden ? '#a16207' : '#7c2d12';
   ctx.fillRect(-3, -1, 6, 2);
   ctx.fillRect(-3, 3, 6, 2);
 
@@ -4235,6 +4753,7 @@ function drawGoldVisionBeacons(
         tile.type !== 'sharp_edge' &&
         tile.type !== 'lantern_flare' &&
         tile.type !== 'bore_bomb' &&
+        tile.type !== 'moonshine' &&
         tile.type !== 'loot'
       ) {
         continue;
@@ -4254,6 +4773,7 @@ function drawGoldVisionBeacons(
   }
 
   for (const p of fallingPickups) {
+    if (p.type === 'mushroom') continue;
     const cx = p.x - cameraX;
     const cy = p.y - cameraY;
     if (cx < -30 || cx > CANVAS_WIDTH + 30 || cy < -30 || cy > CANVAS_HEIGHT + 30) continue;
@@ -4293,6 +4813,24 @@ function drawFallingPickups(
 
     if (isGolden) {
       drawGoldVisionGlow(ctx, 0, 0, time, p.x + p.y, glowScale);
+    } else if (p.type !== 'mushroom') {
+      const auraRgb =
+        p.type === 'moonshine'
+          ? '52, 211, 153'
+          : p.type === 'bore_bomb'
+          ? '56, 189, 248'
+          : p.type === 'lantern_flare' || p.type === 'sharp_edge'
+          ? '249, 115, 22'
+          : '250, 204, 21';
+      const sparkleColor =
+        p.type === 'moonshine'
+          ? '#d1fae5'
+          : p.type === 'bore_bomb'
+          ? '#e0f2fe'
+          : p.type === 'sharp_edge'
+          ? '#fed7aa'
+          : '#fef9c3';
+      drawPositiveItemGlint(ctx, 0, 0, time, p.x + p.y, auraRgb, sparkleColor, 18);
     }
 
     ctx.rotate(p.rot);
@@ -4341,10 +4879,295 @@ function drawFallingPickups(
       ctx.fill();
     } else if (p.type === 'bore_bomb') {
       drawBoreChargeSprite(ctx, 0, 0, isGolden, time, p.y);
+    } else if (p.type === 'moonshine') {
+      drawMoonshineSprite(ctx, 0, 0, isGolden, time, p.y);
+    } else if (p.type === 'mushroom') {
+      drawMushroomSprite(ctx, 0, 0, 0, time, p.y);
     }
 
     ctx.restore();
   }
+}
+
+function drawMoonshineSprite(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  isGolden: boolean,
+  time: number,
+  seed: number
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Curved stoneware handle on the right shoulder
+  ctx.strokeStyle = isGolden ? '#facc15' : '#cbd5e1';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(7, -4, 4.5, -Math.PI * 0.55, Math.PI * 0.55);
+  ctx.stroke();
+
+  // Jug body (two-tone earthenware)
+  ctx.fillStyle = isGolden ? '#eab308' : '#e7e5e4';
+  ctx.beginPath();
+  ctx.roundRect(-9, -3, 18, 16, 5);
+  ctx.fill();
+  ctx.strokeStyle = isGolden ? '#854d0e' : '#57534e';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Warm amber/brown shoulder glaze
+  ctx.fillStyle = isGolden ? '#fef08a' : '#9a5b32';
+  ctx.beginPath();
+  ctx.roundRect(-8.5, -6, 17, 7, [6, 6, 2, 2]);
+  ctx.fill();
+
+  // Bottle neck + cork stopper
+  ctx.fillStyle = isGolden ? '#facc15' : '#783f1d';
+  ctx.fillRect(-3.5, -11, 7, 5);
+  ctx.fillStyle = '#d6a36c';
+  ctx.fillRect(-3, -14, 6, 4);
+
+  // "XXX" prohibition mark
+  ctx.fillStyle = isGolden ? '#713f12' : '#065f46';
+  ctx.font = 'bold 7px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('XXX', 0, 6.5);
+
+  // Highlight glint on bottle shoulder
+  const gl = 0.55 + 0.4 * Math.sin(time * 6 + seed);
+  ctx.fillStyle = `rgba(255, 255, 255, ${gl.toFixed(2)})`;
+  ctx.beginPath();
+  ctx.ellipse(-4.5, 1, 1.4, 3.2, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawMushroomSprite(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  variant: number,
+  time: number,
+  seed: number
+): void {
+  ctx.save();
+  ctx.translate(cx, cy + 2);
+
+  // Faint toxic spore halo (distinct purple/lime hazard cue, NOT golden/positive glint)
+  const pulse = 0.65 + 0.35 * Math.sin(time * 4.5 + seed);
+  const sporeGlow = ctx.createRadialGradient(0, -3, 2, 0, -3, 16);
+  sporeGlow.addColorStop(0, `rgba(163, 230, 53, ${(0.22 * pulse).toFixed(3)})`);
+  sporeGlow.addColorStop(0.65, `rgba(168, 85, 247, ${(0.18 * pulse).toFixed(3)})`);
+  sporeGlow.addColorStop(1, 'rgba(168, 85, 247, 0)');
+  ctx.fillStyle = sporeGlow;
+  ctx.beginPath();
+  ctx.arc(0, -3, 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Stalk
+  ctx.fillStyle = '#d9f99d';
+  ctx.beginPath();
+  ctx.roundRect(-3.8, -2, 7.6, 12, 3);
+  ctx.fill();
+  ctx.strokeStyle = '#365314';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Secondary tiny side cap for cluster look on some variants
+  if (variant % 2 === 1) {
+    ctx.fillStyle = '#bef264';
+    ctx.fillRect(-9.5, 3, 4, 6);
+    ctx.fillStyle = '#9333ea';
+    ctx.beginPath();
+    ctx.arc(-7.5, 3, 5.2, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#d9f99d';
+    ctx.beginPath();
+    ctx.arc(-8.5, 1, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Main bulbous purple cap
+  ctx.fillStyle = variant % 2 === 0 ? '#9333ea' : '#7e22ce';
+  ctx.beginPath();
+  ctx.ellipse(0, -3.5, 11.5, 8, 0, Math.PI, 0);
+  ctx.lineTo(11.5, -1.5);
+  ctx.quadraticCurveTo(0, 1, -11.5, -1.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#3b0764';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // Neon chartreuse toxic spots
+  const spots = [
+    { ox: -5.5, oy: -5.5, r: 2.1 },
+    { ox: 1.5, oy: -8, r: 2.3 },
+    { ox: 6.2, oy: -4.2, r: 1.8 },
+    { ox: -0.5, oy: -3.2, r: 1.5 },
+  ];
+  ctx.fillStyle = '#bef264';
+  for (const spot of spots) {
+    ctx.beginPath();
+    ctx.arc(spot.ox, spot.oy, spot.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rising tiny spore speck
+  const sporeY = -12 - ((time * 12 + seed * 3) % 8);
+  ctx.fillStyle = `rgba(190, 242, 100, ${(0.55 * pulse).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.arc(Math.sin(time * 3 + seed) * 4, sporeY, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawNauseaOverlay(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  intensity: number
+): void {
+  ctx.save();
+  const cx = CANVAS_WIDTH / 2;
+  const cy = CANVAS_HEIGHT / 2;
+  const pulse = 0.72 + 0.28 * Math.sin(time * 4.2);
+
+  // Swirling Minecraft-style green-violet nausea vignette
+  const grad = ctx.createRadialGradient(
+    cx + Math.sin(time * 2.1) * 18,
+    cy + Math.cos(time * 1.7) * 18,
+    CANVAS_WIDTH * 0.24,
+    cx,
+    cy,
+    CANVAS_HEIGHT * 0.65
+  );
+  grad.addColorStop(0, 'rgba(132, 204, 22, 0)');
+  grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.18 * pulse * intensity).toFixed(3)})`);
+  grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.28 * pulse * intensity).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(59, 7, 100, ${(0.42 * intensity).toFixed(3)})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Drifting hallucinatory spore motes around viewport
+  for (let i = 0; i < 12; i++) {
+    const angle = time * (0.65 + (i % 3) * 0.25) + i * 0.9;
+    const rad = 110 + ((i * 37) % 155);
+    const sx = cx + Math.cos(angle) * rad;
+    const sy = cy + Math.sin(angle * 1.2) * (rad * 1.15);
+    ctx.fillStyle =
+      i % 2 === 0
+        ? `rgba(190, 242, 100, ${(0.36 * intensity).toFixed(3)})`
+        : `rgba(216, 180, 254, ${(0.32 * intensity).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pulsing lime-purple screen edge ring
+  ctx.strokeStyle = `rgba(163, 230, 53, ${(0.34 * pulse * intensity).toFixed(3)})`;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.restore();
+}
+
+function drawTipsyLightingOverlay(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  intensity: number
+): void {
+  ctx.save();
+  // Smooth dark-to-light breathing pulse with minimal color shift
+  const wave = Math.sin(time * 2.2);
+  if (wave >= 0) {
+    const lightAlpha = (0.14 * wave * intensity).toFixed(3);
+    ctx.fillStyle = `rgba(255, 248, 225, ${lightAlpha})`;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  } else {
+    const darkAmt = -wave * intensity;
+    const grad = ctx.createRadialGradient(
+      CANVAS_WIDTH / 2,
+      CANVAS_HEIGHT / 2,
+      CANVAS_WIDTH * 0.18,
+      CANVAS_WIDTH / 2,
+      CANVAS_HEIGHT / 2,
+      CANVAS_HEIGHT * 0.68
+    );
+    grad.addColorStop(0, `rgba(6, 10, 14, ${(0.12 * darkAmt).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(4, 7, 12, ${(0.42 * darkAmt).toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  }
+  ctx.restore();
+}
+
+function drawSuperTripOverlay(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  intensity: number
+): void {
+  ctx.save();
+  const cx = CANVAS_WIDTH / 2;
+  const cy = CANVAS_HEIGHT / 2;
+  const hueA = Math.round((time * 110) % 360);
+  const hueB = Math.round((hueA + 135) % 360);
+  const hueC = Math.round((hueA + 250) % 360);
+  const wave = 0.5 + 0.5 * Math.sin(time * 4.8);
+
+  // Heavy cycling color-shift wash (GPU-friendly screen + multiply waves)
+  ctx.globalCompositeOperation = 'screen';
+  const washGrad = ctx.createLinearGradient(
+    0,
+    Math.sin(time * 1.9) * 140,
+    CANVAS_WIDTH,
+    CANVAS_HEIGHT + Math.cos(time * 1.7) * 140
+  );
+  washGrad.addColorStop(0, `hsla(${hueA}, 92%, 58%, ${(0.22 * intensity).toFixed(3)})`);
+  washGrad.addColorStop(0.5, `hsla(${hueB}, 90%, 54%, ${(0.16 * intensity).toFixed(3)})`);
+  washGrad.addColorStop(1, `hsla(${hueC}, 92%, 56%, ${(0.24 * intensity).toFixed(3)})`);
+  ctx.fillStyle = washGrad;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = `hsla(${hueC}, 70%, 34%, ${(0.18 * (1 - wave) * intensity).toFixed(3)})`;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  ctx.globalCompositeOperation = 'source-over';
+  const vig = ctx.createRadialGradient(
+    cx + Math.sin(time * 2.8) * 26,
+    cy + Math.cos(time * 2.3) * 26,
+    CANVAS_WIDTH * 0.2,
+    cx,
+    cy,
+    CANVAS_HEIGHT * 0.66
+  );
+  vig.addColorStop(0, `hsla(${hueA}, 95%, 60%, 0)`);
+  vig.addColorStop(0.55, `hsla(${hueB}, 90%, 52%, ${(0.22 * intensity).toFixed(3)})`);
+  vig.addColorStop(1, `hsla(${hueC}, 85%, 28%, ${(0.48 * intensity).toFixed(3)})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Swirling rainbow trip motes
+  for (let i = 0; i < 16; i++) {
+    const angle = time * (0.9 + (i % 4) * 0.25) + i * 0.72;
+    const rad = 95 + ((i * 41) % 175);
+    const sx = cx + Math.cos(angle) * rad;
+    const sy = cy + Math.sin(angle * 1.3) * (rad * 1.12);
+    const moteHue = (hueA + i * 28) % 360;
+    ctx.fillStyle = `hsla(${moteHue}, 95%, 68%, ${(0.45 * intensity).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.2 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = `hsla(${hueA}, 95%, 62%, ${(0.44 * intensity).toFixed(3)})`;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.restore();
 }
 
 function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderState): void {

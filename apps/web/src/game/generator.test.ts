@@ -420,4 +420,22 @@ describe('WorldGenerator', () => {
     // Row 178 (r2 floor) must still contain steam pipes
     expect(rows[178].some((t) => t.type === 'steam_pipe')).toBe(true);
   });
+
+  it('spawns rare moonshine pickups and toxic cave mushrooms in deeper strata', () => {
+    const gen = new WorldGenerator(createSeededRng(42));
+    const rows = gen.generateRows(0, 260);
+
+    let moonshineCount = 0;
+    let mushroomCount = 0;
+    for (let r = SURFACE_GROUND_ROW; r < rows.length; r++) {
+      for (const tile of rows[r]) {
+        if (tile.type === 'moonshine') moonshineCount++;
+        if (tile.type === 'mushroom') mushroomCount++;
+      }
+    }
+
+    expect(moonshineCount).toBeGreaterThan(0);
+    expect(mushroomCount).toBeGreaterThan(0);
+    expect(moonshineCount).toBeLessThan(mushroomCount + 12);
+  });
 });

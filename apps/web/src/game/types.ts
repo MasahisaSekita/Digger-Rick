@@ -21,7 +21,9 @@ export type TileType =
   | 'loot'
   | 'sharp_edge'
   | 'lantern_flare'
-  | 'bore_bomb';
+  | 'bore_bomb'
+  | 'moonshine'
+  | 'mushroom';
 
 export interface Tile {
   type: TileType;
@@ -110,6 +112,8 @@ export interface HudSnapshot {
   flareBlindTimer: number;
   goldRushCharge: number; // 0..100
   goldRushTimer: number; // >0 when active
+  moonshineTimer: number; // >0 when invulnerable
+  nauseaTimer: number; // >0 when dizzy from mushrooms
   nearEscapeHatch: boolean;
   checkpointsReached: number;
   obstaclesCleared: number;
@@ -141,7 +145,13 @@ export interface FloatingText {
   maxLife: number;
 }
 
-export type PickupTileType = 'loot' | 'sharp_edge' | 'lantern_flare' | 'bore_bomb';
+export type PickupTileType =
+  | 'loot'
+  | 'sharp_edge'
+  | 'lantern_flare'
+  | 'bore_bomb'
+  | 'moonshine'
+  | 'mushroom';
 
 export interface FallingPickup {
   type: PickupTileType;
@@ -281,6 +291,8 @@ export interface RenderState {
   flareBlindTimer: number;
   sharpEdgeTimer: number;
   goldRushTimer: number;
+  moonshineTimer: number;
+  nauseaTimer: number;
   shakeAmount: number;
   particles: Particle[];
   floatingTexts: FloatingText[];

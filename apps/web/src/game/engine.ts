@@ -98,7 +98,9 @@ function isPickupTileType(type: Tile['type']): type is PickupTileType {
     type === 'loot' ||
     type === 'sharp_edge' ||
     type === 'lantern_flare' ||
-    type === 'bore_bomb'
+    type === 'bore_bomb' ||
+    type === 'moonshine' ||
+    type === 'mushroom'
   );
 }
 
@@ -161,6 +163,8 @@ export class DiggerGameEngine {
   private flareBlindTimer = 0;
   private goldRushCharge = 0;
   private goldRushTimer = 0;
+  private moonshineTimer = 0;
+  private nauseaTimer = 0;
 
   private score = 0;
   private combo = 1;
@@ -243,6 +247,10 @@ export class DiggerGameEngine {
       walkPhase: 0,
       aimAngle: Math.PI / 2,
     };
+  }
+
+  private isInvulnerable(): boolean {
+    return this.goldRushTimer > 0 || this.moonshineTimer > 0;
   }
 
   private getDepthMeters(): number {
@@ -418,6 +426,8 @@ export class DiggerGameEngine {
     this.flareBlindTimer = 0;
     this.goldRushCharge = 0;
     this.goldRushTimer = 0;
+    this.moonshineTimer = 0;
+    this.nauseaTimer = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -508,7 +518,7 @@ export class DiggerGameEngine {
           maxLife: 0.95,
         });
         soundFx.playDig('clang');
-        this.addFloatingText(px, py - 22, 'OUT OF FUEL!', '#facc15');
+        this.addFloatingText(px, py - 22, 'OUT OF FUEL!', '#fb923c');
       }
     }
     if (this.flareBlindTimer > 0) this.flareBlindTimer = Math.max(0, this.flareBlindTimer - dt);
@@ -518,6 +528,21 @@ export class DiggerGameEngine {
         this.goldRushCharge = 0;
         this.clearGoldRushBonusTiles();
       }
+    }
+    if (this.moonshineTimer > 0) {
+      this.moonshineTimer = Math.max(0, this.moonshineTimer - dt);
+      if (this.moonshineTimer === 0 && this.goldRushTimer <= 0) {
+        this.suspicion = Math.min(this.suspicion, 0);
+        this.addFloatingText(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y - 18,
+          'MOONSHINE WORE OFF!',
+          '#94a3b8'
+        );
+      }
+    }
+    if (this.nauseaTimer > 0) {
+      this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
     }
     if (this.mobShotCooldown > 0) this.mobShotCooldown = Math.max(0, this.mobShotCooldown - dt);
     if (this.goldDeflectCooldown > 0) {
@@ -1323,7 +1348,7 @@ export class DiggerGameEngine {
     } else if (type === 'sharp_edge') {
       this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, 7.5);
       soundFx.playPickup('buff');
-      this.addFloatingText(worldX, worldY - 12, 'JACKHAMMER!', '#facc15');
+      this.addFloatingText(worldX, worldY - 12, 'JACKHAMMER!', '#fb923c');
     } else if (type === 'lantern_flare') {
       this.suspicion = 0;
       soundFx.playPickup('flare');
@@ -1347,6 +1372,37 @@ export class DiggerGameEngine {
           ? quantize4WayDirection(dx, dy)
           : quantize4WayDirection(Math.cos(this.player.aimAngle), Math.sin(this.player.aimAngle));
       this.detonateBoreBomb(gridRow, gridCol, isGolden, 0, dirRow, dirCol);
+    } else if (type === 'moonshine') {
+      const combinedDuration =
+        this.nauseaTimer > 0
+          ? Math.max(this.moonshineTimer, this.nauseaTimer, 7.5)
+          : Math.max(this.moonshineTimer, 7.5);
+      this.moonshineTimer = combinedDuration;
+      this.suspicion = 0;
+      soundFx.playMoonshine();
+      this.spawnParticles(worldX, worldY, '#34d399', 14);
+      if (this.nauseaTimer > 0) {
+        this.nauseaTimer = combinedDuration;
+        this.spawnParticles(worldX, worldY, '#e879f9', 10);
+        this.addFloatingText(worldX, worldY - 14, 'MOONSHINE + SHROOMS! NAUSEA III!', '#f472b6');
+      } else {
+        this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! INVINCIBLE!', '#34d399');
+      }
+    } else if (type === 'mushroom') {
+      soundFx.playMushroomNausea();
+      this.spawnParticles(worldX, worldY, '#a3e635', 10);
+      this.spawnParticles(worldX, worldY, '#a855f7', 8);
+      if (this.moonshineTimer > 0) {
+        // Positive synergy: keep invincibility for whichever duration is greater + Nausea III
+        const tripDuration = Math.max(this.moonshineTimer, 7.0);
+        this.moonshineTimer = tripDuration;
+        this.nauseaTimer = Math.max(this.nauseaTimer, tripDuration);
+        this.spawnParticles(worldX, worldY, '#38bdf8', 10);
+        this.addFloatingText(worldX, worldY - 14, 'SHROOMS + BOOZE! NAUSEA III!', '#e879f9');
+      } else {
+        this.nauseaTimer = Math.max(this.nauseaTimer, 7.0);
+        this.addFloatingText(worldX, worldY - 14, 'GROGGY SPORES! NAUSEA!', '#a3e635');
+      }
     }
   }
 
@@ -1567,10 +1623,15 @@ export class DiggerGameEngine {
                 pyCenter >= jetTop &&
                 pyCenter <= jetBottom
               ) {
-                if (this.goldRushTimer > 0) {
+                if (this.isInvulnerable()) {
                   if (this.goldDeflectCooldown <= 0) {
                     this.goldDeflectCooldown = 0.25;
-                    this.spawnParticles(pxCenter, pyCenter, '#fde047', 6);
+                    this.spawnParticles(
+                      pxCenter,
+                      pyCenter,
+                      this.goldRushTimer > 0 ? '#fde047' : '#34d399',
+                      6
+                    );
                   }
                 } else {
                   this.finishRun('steam_pipe');
@@ -1592,15 +1653,16 @@ export class DiggerGameEngine {
 
       const dist = Math.hypot(rubble.x - pxCenter, rubble.y - pyCenter);
       if (dist < 22 && !rubble.bounced) {
-        if (this.goldRushTimer > 0) {
+        if (this.isInvulnerable()) {
+          const pingColor = this.goldRushTimer > 0 ? '#fde047' : '#34d399';
           rubble.bounced = true;
           rubble.vy = -250;
           rubble.vx = (rubble.x >= pxCenter ? 1 : -1) * (135 + Math.random() * 80);
           soundFx.playDig('clang');
-          this.spawnParticles(rubble.x, rubble.y, '#fde047', 8);
+          this.spawnParticles(rubble.x, rubble.y, pingColor, 8);
           if (this.goldDeflectCooldown <= 0) {
             this.goldDeflectCooldown = 0.35;
-            this.addFloatingText(pxCenter, this.player.y - 16, 'PING!', '#fde047');
+            this.addFloatingText(pxCenter, this.player.y - 16, 'PING!', pingColor);
           }
           continue;
         }
@@ -1855,9 +1917,24 @@ export class DiggerGameEngine {
 
       const t = this.rows[rr]?.[cc];
       if (!t) continue;
-      if (t.type === 'loot' || t.type === 'sharp_edge' || t.type === 'lantern_flare') {
+      if (
+        t.type === 'loot' ||
+        t.type === 'sharp_edge' ||
+        t.type === 'lantern_flare' ||
+        t.type === 'moonshine'
+      ) {
         // Blown free in the blast — render unburied even if resting on the floor
         t.playerDug = true;
+        continue;
+      }
+      if (t.type === 'mushroom') {
+        this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+        this.spawnParticles(
+          cc * TILE_SIZE + TILE_SIZE / 2,
+          rr * TILE_SIZE + TILE_SIZE / 2,
+          '#a855f7',
+          6
+        );
         continue;
       }
       if (
@@ -1979,9 +2056,23 @@ export class DiggerGameEngine {
 
         if (
           tileDist <= blastRadiusTiles &&
-          (t.type === 'loot' || t.type === 'sharp_edge' || t.type === 'lantern_flare')
+          (t.type === 'loot' ||
+            t.type === 'sharp_edge' ||
+            t.type === 'lantern_flare' ||
+            t.type === 'moonshine')
         ) {
           t.playerDug = true;
+          continue;
+        }
+
+        if (tileDist <= blastRadiusTiles && t.type === 'mushroom') {
+          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+          this.spawnParticles(
+            cc * TILE_SIZE + TILE_SIZE / 2,
+            rr * TILE_SIZE + TILE_SIZE / 2,
+            '#a855f7',
+            6
+          );
           continue;
         }
 
@@ -2053,13 +2144,14 @@ export class DiggerGameEngine {
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
     if (Math.hypot(px - ex, py - ey) < TILE_SIZE * 2.05) {
-      if (this.goldRushTimer > 0) {
+      if (this.isInvulnerable()) {
+        const shieldColor = this.goldRushTimer > 0 ? '#fde047' : '#34d399';
         const pushDir = px >= ex ? 1 : -1;
         this.knockbackVx = pushDir * 240;
         this.player.vy = -270;
         this.player.grounded = false;
-        this.spawnParticles(px, py, '#fde047', 14);
-        this.addFloatingText(px, py - 24, 'NOT A SCRATCH!', '#fde047');
+        this.spawnParticles(px, py, shieldColor, 14);
+        this.addFloatingText(px, py - 24, 'NOT A SCRATCH!', shieldColor);
       } else {
         this.finishRun('dynamite', ex, ey);
       }
@@ -2156,11 +2248,16 @@ export class DiggerGameEngine {
     }
 
     if (this.collapseY >= this.player.y + 8) {
-      if (this.goldRushTimer > 0) {
+      if (this.isInvulnerable()) {
         this.collapseY = this.player.y - 10;
         if (this.goldDeflectCooldown <= 0) {
           this.goldDeflectCooldown = 0.28;
-          this.spawnParticles(this.player.x + PLAYER_WIDTH / 2, this.player.y, '#fde047', 6);
+          this.spawnParticles(
+            this.player.x + PLAYER_WIDTH / 2,
+            this.player.y,
+            this.goldRushTimer > 0 ? '#fde047' : '#34d399',
+            6
+          );
         }
       } else {
         this.finishRun('cave_in');
@@ -2199,9 +2296,10 @@ export class DiggerGameEngine {
       playerHeadY <= rayHitY + 10;
 
     if (inSpotlightCone) {
-      if (this.goldRushTimer > 0) {
-        // During Gold Rush, suspicion never builds (cools down to 0), while mobsters still shoot & ricochet off Rick!
+      if (this.isInvulnerable()) {
+        // While invulnerable (Gold Rush or Moonshine), suspicion cools down while bullets ricochet off Rick!
         this.suspicion = Math.max(0, this.suspicion - 45 * dt);
+        const pingColor = this.goldRushTimer > 0 ? '#fde047' : '#34d399';
         if (this.mobShotCooldown <= 0) {
           this.mobShotCooldown = 0.22 + Math.random() * 0.14;
           const hitX = playerCenterX + (Math.random() - 0.5) * 14;
@@ -2220,14 +2318,14 @@ export class DiggerGameEngine {
             duration: 0.24,
           });
           soundFx.playRicochet();
-          this.spawnParticles(hitX, hitY, '#fef08a', 6);
+          this.spawnParticles(hitX, hitY, pingColor, 6);
           if (this.goldDeflectCooldown <= 0) {
             this.goldDeflectCooldown = 0.65;
             this.addFloatingText(
               playerCenterX,
               this.player.y - 18,
               Math.random() < 0.5 ? 'TING!' : 'BULLETPROOF!',
-              '#fde047'
+              pingColor
             );
           }
           this.triggerMobBark('immortal', 'angry', 2.8);
@@ -2248,7 +2346,7 @@ export class DiggerGameEngine {
       }
     }
 
-    if (this.suspicion >= 100 && this.goldRushTimer <= 0) {
+    if (this.suspicion >= 100 && !this.isInvulnerable()) {
       this.finishRun('spotlight');
     }
   }
@@ -2421,7 +2519,7 @@ export class DiggerGameEngine {
 
   private finishRun(cause: CauseOfEnd, impactX?: number, impactY?: number): void {
     if (this.phase === 'gameover' || this.phase === 'dying') return;
-    if (cause !== 'escaped' && this.goldRushTimer > 0) return;
+    if (cause !== 'escaped' && this.isInvulnerable()) return;
     this.phase = 'dying';
 
     const escaped = cause === 'escaped';
@@ -2782,6 +2880,8 @@ export class DiggerGameEngine {
       flareBlindTimer: this.flareBlindTimer,
       sharpEdgeTimer: this.sharpEdgeTimer,
       goldRushTimer: this.goldRushTimer,
+      moonshineTimer: this.moonshineTimer,
+      nauseaTimer: this.nauseaTimer,
       shakeAmount: this.shakeAmount,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
@@ -2824,6 +2924,8 @@ export class DiggerGameEngine {
       flareBlindTimer: this.flareBlindTimer,
       goldRushCharge: Math.round(this.goldRushCharge),
       goldRushTimer: this.goldRushTimer,
+      moonshineTimer: this.moonshineTimer,
+      nauseaTimer: this.nauseaTimer,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,
