@@ -270,6 +270,88 @@ export function findTopDugOpeningX(
   return findTopDugOpeningSpan(rows, startWorldY, targetWorldX).centerX;
 }
 
+export type SteamDirection = 'up' | 'down' | 'left' | 'right';
+
+/**
+ * Returns every cardinal direction around a steam_pipe at (r, c) that has open space
+ * (either an empty/pickup tile or carved sub-cells directly adjacent to the pipe face).
+ */
+export function getSteamPipeOpenDirections(
+  rows: Tile[][],
+  r: number,
+  c: number
+): SteamDirection[] {
+  const dirs: SteamDirection[] = [];
+  const baseSr = r * SUB_RES;
+  const baseSc = c * SUB_RES;
+
+  if (
+    r > 0 &&
+    (!isSubCellSolid(rows, baseSr - 1, baseSc + 1) || !isSubCellSolid(rows, baseSr - 1, baseSc + 2))
+  ) {
+    dirs.push('up');
+  }
+  if (
+    r + 1 < rows.length &&
+    (!isSubCellSolid(rows, baseSr + SUB_RES, baseSc + 1) ||
+      !isSubCellSolid(rows, baseSr + SUB_RES, baseSc + 2))
+  ) {
+    dirs.push('down');
+  }
+  if (
+    c > 0 &&
+    (!isSubCellSolid(rows, baseSr + 1, baseSc - 1) || !isSubCellSolid(rows, baseSr + 2, baseSc - 1))
+  ) {
+    dirs.push('left');
+  }
+  if (
+    c + 1 < GRID_COLS &&
+    (!isSubCellSolid(rows, baseSr + 1, baseSc + SUB_RES) ||
+      !isSubCellSolid(rows, baseSr + 2, baseSc + SUB_RES))
+  ) {
+    dirs.push('right');
+  }
+
+  return dirs;
+}
+
+/**
+ * Measures how far a steam jet from (r, c) can travel in `dir` before hitting solid earth,
+ * up to 4 sub-cells (~1 full tile = 52px).
+ */
+export function getSteamJetReachPx(
+  rows: Tile[][],
+  r: number,
+  c: number,
+  dir: SteamDirection
+): number {
+  const maxSubSteps = SUB_RES; // up to 1 tile (52px)
+  const baseSr = r * SUB_RES;
+  const baseSc = c * SUB_RES;
+  let openSteps = 0;
+
+  for (let step = 1; step <= maxSubSteps; step++) {
+    let blocked = false;
+    if (dir === 'up') {
+      const sr = baseSr - step;
+      blocked = isSubCellSolid(rows, sr, baseSc + 1) && isSubCellSolid(rows, sr, baseSc + 2);
+    } else if (dir === 'down') {
+      const sr = baseSr + SUB_RES - 1 + step;
+      blocked = isSubCellSolid(rows, sr, baseSc + 1) && isSubCellSolid(rows, sr, baseSc + 2);
+    } else if (dir === 'left') {
+      const sc = baseSc - step;
+      blocked = isSubCellSolid(rows, baseSr + 1, sc) && isSubCellSolid(rows, baseSr + 2, sc);
+    } else {
+      const sc = baseSc + SUB_RES - 1 + step;
+      blocked = isSubCellSolid(rows, baseSr + 1, sc) && isSubCellSolid(rows, baseSr + 2, sc);
+    }
+    if (blocked) break;
+    openSteps = step;
+  }
+
+  return openSteps * SUB_SIZE;
+}
+
 export function castSpotlightRayY(
   rows: Tile[][],
   startWorldX: number,
@@ -917,8 +999,8 @@ export class WorldGenerator {
       if (roll < 0.22) return createTile('root', this.rng);
       if (roll < 0.29) return createTile('coffin', this.rng);
       if (roll < 0.36) return createTile('boulder', this.rng);
-      if (roll < 0.4) return createTile('dynamite', this.rng);
-      if (roll < 0.435) return createTile('loot', this.rng);
+      if (roll < 0.392) return createTile('dynamite', this.rng);
+      if (roll < 0.427) return createTile('loot', this.rng);
       if (depthMeters >= 142 && this.rng() < 0.32) return createTile('rock', this.rng);
       if (roll < 0.62) return createTile('dirt', this.rng);
       return createTile('clay', this.rng);
@@ -932,8 +1014,8 @@ export class WorldGenerator {
       if (roll < 0.23) return createTile('coffin', this.rng);
       if (roll < 0.3) return createTile('gravel', this.rng);
       if (roll < 0.37) return createTile('boulder', this.rng);
-      if (roll < 0.42) return createTile('dynamite', this.rng);
-      if (roll < 0.465) return createTile('loot', this.rng);
+      if (roll < 0.405) return createTile('dynamite', this.rng);
+      if (roll < 0.45) return createTile('loot', this.rng);
       if (roll < 0.72) return createTile('clay', this.rng);
       return createTile('rock', this.rng);
     }
@@ -943,8 +1025,8 @@ export class WorldGenerator {
     if (roll < 0.19) return createTile('gravel', this.rng);
     if (roll < 0.27) return createTile('boulder', this.rng);
     if (roll < 0.34) return createTile('coffin', this.rng);
-    if (roll < 0.4) return createTile('dynamite', this.rng);
-    if (roll < 0.445) return createTile('loot', this.rng);
+    if (roll < 0.382) return createTile('dynamite', this.rng);
+    if (roll < 0.427) return createTile('loot', this.rng);
     if (roll < 0.62) return createTile('clay', this.rng);
     return createTile('rock', this.rng);
   }

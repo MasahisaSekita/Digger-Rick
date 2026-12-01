@@ -15,6 +15,8 @@ import {
   castSpotlightRayY,
   createTile,
   findTopDugOpeningX,
+  getSteamJetReachPx,
+  getSteamPipeOpenDirections,
   isPassableOrBreakable,
   isSafeEscapeTile,
   isSubCellSolid,
@@ -280,5 +282,21 @@ describe('WorldGenerator', () => {
         }
       }
     }
+  });
+
+  it('detects open cardinal steam pipe vent directions and stops jets on solid earth', () => {
+    const makeRow = () => Array.from({ length: GRID_COLS }, () => createTile('clay'));
+    const rows = [makeRow(), makeRow(), makeRow(), makeRow(), makeRow()];
+    // Place steam pipe at (2, 5), fully buried initially
+    rows[2][5] = createTile('steam_pipe');
+    expect(getSteamPipeOpenDirections(rows, 2, 5)).toEqual([]);
+
+    // Open space below and to the right
+    rows[3][5] = createTile('empty');
+    rows[2][6] = createTile('empty');
+    expect(getSteamPipeOpenDirections(rows, 2, 5)).toEqual(['down', 'right']);
+    expect(getSteamJetReachPx(rows, 2, 5, 'down')).toBe(TILE_SIZE);
+    expect(getSteamJetReachPx(rows, 2, 5, 'right')).toBe(TILE_SIZE);
+    expect(getSteamJetReachPx(rows, 2, 5, 'up')).toBe(0);
   });
 });

@@ -43,6 +43,8 @@ import {
   carveSubMaskSweep,
   castSpotlightRayY,
   findTopDugOpeningSpan,
+  getSteamJetReachPx,
+  getSteamPipeOpenDirections,
   isBrushCarvableTile,
   isDestructibleTile,
   isPointInShovelSweep,
@@ -544,7 +546,15 @@ export class DiggerGameEngine {
     this.cameraX += (targetCamX - this.cameraX) * Math.min(1, dt * 8.5);
     const baseTargetCamY = Math.max(0, this.player.y - CANVAS_HEIGHT * 0.42);
     const targetCamY = baseTargetCamY + this.cameraCreepOffset;
-    this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * 8.5);
+    const camFollowY = this.player.vy > MAX_FALL_SPEED ? 16 : 8.5;
+    this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * camFollowY);
+    // Keep Rick visible with look-ahead room during high-speed uncapped Gold Rush plummets
+    if (this.player.vy > MAX_FALL_SPEED) {
+      const minFastFallCamY = Math.max(0, this.player.y - CANVAS_HEIGHT * 0.56);
+      if (this.cameraY < minFastFallCamY) {
+        this.cameraY = minFastFallCamY;
+      }
+    }
 
     this.hudSyncAccumulator += dt;
     if (this.hudSyncAccumulator >= 0.08) {
@@ -562,7 +572,8 @@ export class DiggerGameEngine {
   }
 
   private ensureRowsAhead(): void {
-    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 28;
+    const horizonY = Math.max(this.cameraY + CANVAS_HEIGHT, this.player.y + CANVAS_HEIGHT);
+    const neededRows = Math.ceil(horizonY / TILE_SIZE) + 28;
     if (this.rows.length < neededRows) {
       const nextChunk = this.generator.generateRows(
         this.rows.length,
@@ -624,21 +635,54 @@ export class DiggerGameEngine {
       }
     }
 
-    // Gravity
-    this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy + GRAVITY * dt);
+    // Gravity (uncapped falling acceleration during Gold Rush for fast chain-detonation drops)
+    if (this.goldRushTimer > 0) {
+      this.player.vy += GRAVITY * dt;
+    } else {
+      this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy + GRAVITY * dt);
+    }
 
     // Horizontal step + collision
     this.player.x += this.player.vx * dt;
     this.player.x = Math.max(0, Math.min(PLAYFIELD_WIDTH - PLAYER_WIDTH, this.player.x));
     this.resolveHorizontalCollisions();
 
-    // Vertical step + collision
-    this.player.y += this.player.vy * dt;
-    if (this.player.y < 0) {
-      this.player.y = 0;
-      this.player.vy = 0;
+    // Vertical step + collision (sub-stepped so high-speed Gold Rush drops never tunnel through 13px sub-cells)
+    const wasGrounded = this.player.grounded;
+    const impactSpeed = this.player.vy;
+    const totalDy = this.player.vy * dt;
+    const maxStep = SUB_SIZE * 0.75;
+    const steps = Math.max(1, Math.ceil(Math.abs(totalDy) / maxStep));
+    const stepDy = totalDy / steps;
+
+    for (let s = 0; s < steps; s++) {
+      this.player.y += stepDy;
+      if (this.player.y < 0) {
+        this.player.y = 0;
+        this.player.vy = 0;
+        break;
+      }
+      this.resolveVerticalCollisions();
+      if (steps > 1) {
+        this.checkTileOverlaps();
+      }
+      if (this.player.grounded || this.player.vy === 0) {
+        break;
+      }
     }
-    this.resolveVerticalCollisions();
+
+    // Punchy landing thump & golden dust burst after a high-speed Gold Rush plummet
+    if (!wasGrounded && this.player.grounded && impactSpeed > MAX_FALL_SPEED + 120) {
+      const thump = Math.min(6.5, 2 + (impactSpeed - MAX_FALL_SPEED) / 140);
+      this.shakeAmount = Math.max(this.shakeAmount, thump);
+      soundFx.playDig('stone');
+      this.spawnParticles(
+        this.player.x + PLAYER_WIDTH / 2,
+        this.player.y + PLAYER_HEIGHT,
+        '#fde047',
+        10
+      );
+    }
 
     // Depth tracking & checkpoint milestone check
     const currentRow = Math.max(0, Math.floor((this.player.y + PLAYER_HEIGHT / 2) / TILE_SIZE));
@@ -1424,30 +1468,54 @@ export class DiggerGameEngine {
           }
         }
 
-        // Steam pipe jets
+        // Steam pipe jets (venting in whichever cardinal directions are open/free)
         if (tile.type === 'steam_pipe') {
           const cycle = (this.time + (tile.steamPhase ?? 0)) % 3.4;
           const erupting = cycle >= 2.4;
           if (erupting) {
-            const jetLeft = c * TILE_SIZE + 10;
-            const jetRight = (c + 1) * TILE_SIZE - 10;
-            const jetTop = (r - 0.95) * TILE_SIZE;
-            const jetBottom = r * TILE_SIZE + 12;
+            const openDirs = getSteamPipeOpenDirections(this.rows, r, c);
+            const tileCx = c * TILE_SIZE + TILE_SIZE / 2;
+            const tileCy = r * TILE_SIZE + TILE_SIZE / 2;
+            const halfW = 14;
 
-            if (
-              pxCenter >= jetLeft &&
-              pxCenter <= jetRight &&
-              pyCenter >= jetTop &&
-              pyCenter <= jetBottom
-            ) {
-              if (this.goldRushTimer > 0) {
-                if (this.goldDeflectCooldown <= 0) {
-                  this.goldDeflectCooldown = 0.25;
-                  this.spawnParticles(pxCenter, pyCenter, '#fde047', 6);
-                }
+            for (const dir of openDirs) {
+              const reach = getSteamJetReachPx(this.rows, r, c, dir);
+              if (reach <= 0) continue;
+
+              let jetLeft = tileCx - halfW;
+              let jetRight = tileCx + halfW;
+              let jetTop = tileCy - halfW;
+              let jetBottom = tileCy + halfW;
+
+              if (dir === 'up') {
+                jetTop = r * TILE_SIZE - reach;
+                jetBottom = r * TILE_SIZE + 12;
+              } else if (dir === 'down') {
+                jetTop = (r + 1) * TILE_SIZE - 12;
+                jetBottom = (r + 1) * TILE_SIZE + reach;
+              } else if (dir === 'left') {
+                jetLeft = c * TILE_SIZE - reach;
+                jetRight = c * TILE_SIZE + 12;
               } else {
-                this.finishRun('steam_pipe');
-                return;
+                jetLeft = (c + 1) * TILE_SIZE - 12;
+                jetRight = (c + 1) * TILE_SIZE + reach;
+              }
+
+              if (
+                pxCenter >= jetLeft &&
+                pxCenter <= jetRight &&
+                pyCenter >= jetTop &&
+                pyCenter <= jetBottom
+              ) {
+                if (this.goldRushTimer > 0) {
+                  if (this.goldDeflectCooldown <= 0) {
+                    this.goldDeflectCooldown = 0.25;
+                    this.spawnParticles(pxCenter, pyCenter, '#fde047', 6);
+                  }
+                } else {
+                  this.finishRun('steam_pipe');
+                  return;
+                }
               }
             }
           }
@@ -2539,8 +2607,9 @@ export class DiggerGameEngine {
       this.fallingPickups.splice(i, 1);
     }
 
-    // Ensure suspicion starts clean at 0 when Gold Rush ends
+    // Ensure suspicion starts clean at 0 and fall speed returns to normal cap when Gold Rush ends
     this.suspicion = 0;
+    this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy);
     if (this.mobAlerted) {
       this.collapseY = Math.min(this.collapseY, this.player.y - TILE_SIZE * 2);
     }

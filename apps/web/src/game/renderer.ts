@@ -15,7 +15,13 @@ import {
   TILE_SIZE,
   getStratumForDepth,
 } from './constants';
-import { castSpotlightRayY, findTopDugOpeningSpan, isSubCellSolid } from './generator';
+import {
+  castSpotlightRayY,
+  findTopDugOpeningSpan,
+  getSteamJetReachPx,
+  getSteamPipeOpenDirections,
+  isSubCellSolid,
+} from './generator';
 import type { AimTarget, DeathSequence, MobBark, PlayerState, RenderState, Tile } from './types';
 
 interface NeighborMask {
@@ -250,6 +256,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     state.phase === 'dying' ? state.deathSequence : null
   );
   drawDiscardedTools(ctx, state);
+
+  // 6b. Directional steam pipe warning puffs & pressurized jets (rendered above tiles so all 4 directions stay visible)
+  drawSteamPipeJets(ctx, state, firstRow, lastRow, firstCol, lastCol);
 
   // 7. Particles
   for (const p of state.particles) {
@@ -540,40 +549,180 @@ function drawWorldBoundaryWalls(
   }
 }
 
+const DEPTH_GAUGE_THEMES: Record<
+  'surface' | 'topsoil' | 'clay_mains' | 'crypts' | 'bedrock',
+  {
+    bgLeft: string;
+    bgRight: string;
+    accent: string;
+    accentSoft: string;
+    headerBg: string;
+    headerText: string;
+    majorTick: string;
+    majorText: string;
+    minorTick: string;
+    seamColor: string;
+  }
+> = {
+  surface: {
+    bgLeft: 'rgba(9, 13, 24, 0.94)',
+    bgRight: 'rgba(15, 22, 38, 0.86)',
+    accent: '#475569',
+    accentSoft: 'rgba(148, 163, 184, 0.25)',
+    headerBg: 'rgba(15, 23, 42, 0.96)',
+    headerText: '#cbd5e1',
+    majorTick: '#64748b',
+    majorText: '#94a3b8',
+    minorTick: 'rgba(100, 116, 139, 0.45)',
+    seamColor: '#64748b',
+  },
+  topsoil: {
+    bgLeft: 'rgba(30, 19, 12, 0.95)',
+    bgRight: 'rgba(50, 31, 19, 0.88)',
+    accent: '#9a5b32',
+    accentSoft: 'rgba(154, 91, 50, 0.34)',
+    headerBg: 'rgba(36, 22, 13, 0.97)',
+    headerText: '#e6b88a',
+    majorTick: '#a16236',
+    majorText: '#d6b08c',
+    minorTick: 'rgba(180, 132, 92, 0.42)',
+    seamColor: '#b46936',
+  },
+  clay_mains: {
+    bgLeft: 'rgba(46, 18, 10, 0.95)',
+    bgRight: 'rgba(74, 29, 16, 0.88)',
+    accent: '#c85a32',
+    accentSoft: 'rgba(200, 90, 50, 0.34)',
+    headerBg: 'rgba(52, 20, 11, 0.97)',
+    headerText: '#f4a987',
+    majorTick: '#c25934',
+    majorText: '#ebb093',
+    minorTick: 'rgba(217, 132, 96, 0.42)',
+    seamColor: '#ea7c4e',
+  },
+  crypts: {
+    bgLeft: 'rgba(14, 21, 33, 0.95)',
+    bgRight: 'rgba(25, 36, 54, 0.89)',
+    accent: '#64748b',
+    accentSoft: 'rgba(148, 163, 184, 0.32)',
+    headerBg: 'rgba(17, 25, 39, 0.97)',
+    headerText: '#bfdbfe',
+    majorTick: '#64748b',
+    majorText: '#b6c9e0',
+    minorTick: 'rgba(148, 163, 184, 0.4)',
+    seamColor: '#94a3b8',
+  },
+  bedrock: {
+    bgLeft: 'rgba(14, 10, 24, 0.96)',
+    bgRight: 'rgba(28, 19, 46, 0.9)',
+    accent: '#7c3aed',
+    accentSoft: 'rgba(139, 92, 246, 0.35)',
+    headerBg: 'rgba(18, 12, 31, 0.97)',
+    headerText: '#d8b4fe',
+    majorTick: '#7c3aed',
+    majorText: '#c4b5fd',
+    minorTick: 'rgba(167, 139, 250, 0.42)',
+    seamColor: '#a855f7',
+  },
+};
+
 function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState): void {
   const w = DEPTH_BAR_WIDTH;
   const zeroOffset = SURFACE_GROUND_ROW - 1;
+  const currentStratum = getStratumForDepth(state.depthMeters);
+  const activeTheme = DEPTH_GAUGE_THEMES[currentStratum];
 
   ctx.save();
 
-  // Frosted dark obsidian UI instrument rail docked on the left edge
-  const railGrad = ctx.createLinearGradient(0, 0, w, 0);
-  railGrad.addColorStop(0, 'rgba(7, 10, 17, 0.94)');
-  railGrad.addColorStop(1, 'rgba(13, 18, 29, 0.84)');
-  ctx.fillStyle = railGrad;
+  // Base fallback rail fill
+  ctx.fillStyle = activeTheme.bgLeft;
   ctx.fillRect(0, 0, w, CANVAS_HEIGHT);
 
-  // Subtle right hairline border + inner ruler spine
-  ctx.fillStyle = 'rgba(71, 85, 105, 0.52)';
-  ctx.fillRect(w - 1, 0, 1, CANVAS_HEIGHT);
-  ctx.fillStyle = 'rgba(51, 65, 85, 0.35)';
-  ctx.fillRect(w - 6, 0, 1, CANVAS_HEIGHT);
-
-  // Top gauge header cap ("DEPTH")
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
-  ctx.fillRect(0, 0, w - 1, 24);
-  ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
-  ctx.fillRect(0, 24, w - 1, 1);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '800 8px "Segoe UI", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('DEPTH', (w - 1) / 2, 15);
-
-  // Clip scrolling ruler ticks strictly below the header
+  // Clip scrolling geological stratum bands & ticks strictly below the header
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 25, w, CANVAS_HEIGHT - 25);
   ctx.clip();
+
+  // Draw themed stratum bands aligned to exact world depths (0m, 60m, 150m, 260m+)
+  const depthToY = (m: number) => (m + zeroOffset) * TILE_SIZE - state.cameraY;
+  const bands: Array<{
+    id: keyof typeof DEPTH_GAUGE_THEMES;
+    minM: number;
+    maxM: number;
+  }> = [
+    { id: 'surface', minM: -20, maxM: 0 },
+    { id: 'topsoil', minM: 0, maxM: 60 },
+    { id: 'clay_mains', minM: 60, maxM: 150 },
+    { id: 'crypts', minM: 150, maxM: 260 },
+    { id: 'bedrock', minM: 260, maxM: 100000 },
+  ];
+
+  for (const band of bands) {
+    const rawTop = depthToY(band.minM);
+    const rawBot = depthToY(band.maxM);
+    const topY = Math.max(25, rawTop);
+    const botY = Math.min(CANVAS_HEIGHT, rawBot);
+    if (botY <= topY) continue;
+
+    const theme = DEPTH_GAUGE_THEMES[band.id];
+    const bandGrad = ctx.createLinearGradient(0, 0, w, 0);
+    bandGrad.addColorStop(0, theme.bgLeft);
+    bandGrad.addColorStop(1, theme.bgRight);
+    ctx.fillStyle = bandGrad;
+    ctx.fillRect(0, topY, w - 1, botY - topY);
+
+    // Themed left edge accent stripe (soil / copper pipe / crypt brick / obsidian ridge)
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(0, topY, 3, botY - topY);
+
+    // Subtle thematic texture detail along the left accent strip
+    const patternStartM = Math.max(band.minM, Math.floor((state.cameraY / TILE_SIZE - zeroOffset) / 2) * 2);
+    const patternEndM = Math.min(band.maxM, Math.ceil(((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 2) * 2);
+    if (band.id === 'topsoil') {
+      ctx.fillStyle = 'rgba(20, 11, 6, 0.45)';
+      for (let m = patternStartM; m <= patternEndM; m += 2) {
+        const py = depthToY(m) + 12;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(5 + ((m * 7) % 10), py, 3, 2);
+      }
+    } else if (band.id === 'clay_mains') {
+      // Tiny copper pipe rivets along the left accent bar
+      ctx.fillStyle = '#fbbf24';
+      for (let m = patternStartM; m <= patternEndM; m += 4) {
+        const py = depthToY(m) + 6;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(0.5, py, 2, 2);
+      }
+    } else if (band.id === 'crypts') {
+      // Carved stone-brick mortar joints along the left accent bar
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      for (let m = patternStartM; m <= patternEndM; m += 2) {
+        const py = depthToY(m);
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(0, py, 4, 1.2);
+      }
+    } else if (band.id === 'bedrock') {
+      // Jagged dark-obsidian chevrons / fissures along the accent bar
+      ctx.fillStyle = 'rgba(196, 181, 253, 0.35)';
+      for (let m = patternStartM; m <= patternEndM; m += 3) {
+        const py = depthToY(m) + 8;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(0, py, 3, 1.5);
+        ctx.fillRect(3, py + 2, 3, 1);
+      }
+    }
+
+    // Crisp stratum transition divider line at 0m, 60m, 150m, 260m
+    if (band.minM >= 0 && rawTop >= 25 && rawTop <= CANVAS_HEIGHT) {
+      ctx.fillStyle = theme.seamColor;
+      ctx.fillRect(0, rawTop - 1, w - 1, 2);
+    }
+  }
+
+  // Subtle right hairline border + inner ruler spine tinted to active stratum
+  ctx.fillStyle = activeTheme.accentSoft;
+  ctx.fillRect(w - 6, 25, 1, CANVAS_HEIGHT - 25);
 
   const firstTick = Math.max(0, Math.floor((state.cameraY / TILE_SIZE - zeroOffset) / 5) * 5);
   const lastTick = Math.ceil(((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 5) * 5;
@@ -582,9 +731,10 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   ctx.textAlign = 'right';
 
   for (let m = firstTick; m <= lastTick; m += 5) {
-    const y = (m + zeroOffset) * TILE_SIZE - state.cameraY;
+    const y = depthToY(m);
     if (y < 24 || y > CANVAS_HEIGHT + 10) continue;
 
+    const tickTheme = DEPTH_GAUGE_THEMES[getStratumForDepth(m)];
     const isCheckpoint = m > 0 && m % CHECKPOINT_INTERVAL_ROWS === 0;
     const isStratum = m === 60 || m === 150 || m === 260;
     const isMajor = m % 10 === 0;
@@ -594,12 +744,12 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
       ctx.fillRect(w - 11, y - 1, 10, 2.5);
       ctx.fillText(`${m}m`, w - 13, y + 3.5);
     } else if (isMajor) {
-      ctx.fillStyle = isStratum ? '#fbbf24' : '#475569';
+      ctx.fillStyle = isStratum ? '#fbbf24' : tickTheme.majorTick;
       ctx.fillRect(w - 9, y - 0.5, 8, 1.5);
-      ctx.fillStyle = isStratum ? '#fbbf24' : '#94a3b8';
+      ctx.fillStyle = isStratum ? '#fbbf24' : tickTheme.majorText;
       ctx.fillText(`${m}m`, w - 11, y + 3.5);
     } else {
-      ctx.fillStyle = 'rgba(100, 116, 139, 0.5)';
+      ctx.fillStyle = tickTheme.minorTick;
       ctx.fillRect(w - 6, y, 5, 1);
     }
   }
@@ -613,7 +763,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     ctx.fillRect(0, cy - 1.5, w - 1, 2.5);
   }
 
-  // Live amber pointer needle tracking Rick's exact depth on screen
+  // Live amber/gold pointer needle tracking Rick's exact depth on screen
   const playerScreenY = Math.max(
     30,
     Math.min(CANVAS_HEIGHT - 12, state.player.y + PLAYER_HEIGHT / 2 - state.cameraY)
@@ -627,6 +777,23 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   ctx.fill();
 
   ctx.restore();
+
+  // Right outer rail edge border
+  ctx.fillStyle = activeTheme.accentSoft;
+  ctx.fillRect(w - 1, 0, 1, CANVAS_HEIGHT);
+
+  // Top gauge header cap ("DEPTH") tinted to Rick's current stratum
+  ctx.fillStyle = activeTheme.headerBg;
+  ctx.fillRect(0, 0, w - 1, 24);
+  ctx.fillStyle = activeTheme.accent;
+  ctx.fillRect(0, 0, 3, 24);
+  ctx.fillStyle = activeTheme.accentSoft;
+  ctx.fillRect(0, 24, w - 1, 1);
+  ctx.fillStyle = activeTheme.headerText;
+  ctx.font = '800 8px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('DEPTH', (w + 1) / 2, 15);
+
   ctx.restore();
 }
 
@@ -1706,55 +1873,144 @@ function drawTile(
 
     case 'pipe':
     case 'steam_pipe': {
-      if (isBuriedInStratum(rows, r, c)) {
+      const buried = isBuriedInStratum(rows, r, c);
+      if (buried) {
         drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       } else {
         drawCavernBackdrop(ctx, x, y, s);
       }
-      // Cylindrical brushed iron pipe
-      const pipeGrad = ctx.createLinearGradient(x, y + 11, x, y + s - 11);
+
+      const isPipeLike = (t: Tile['type'] | undefined) => t === 'pipe' || t === 'steam_pipe';
+      const connectsLeft = c === 0 || isPipeLike(rows[r]?.[c - 1]?.type);
+      const connectsRight = c === GRID_COLS - 1 || isPipeLike(rows[r]?.[c + 1]?.type);
+      const openDirs =
+        tile.type === 'steam_pipe' ? getSteamPipeOpenDirections(rows, r, c) : [];
+
+      const midY = y + s / 2;
+      const midX = x + s / 2;
+      const pipeHalfH = 7; // Sleek 14px cylindrical pipe embedded cleanly in the soil
+      const pipeLeft = connectsLeft ? x : x + 7;
+      const pipeRight = connectsRight ? x + s : x + s - 7;
+
+      // Grounded shadow strip tucked beneath the cylindrical pipe
+      ctx.fillStyle = 'rgba(6, 8, 12, 0.5)';
+      ctx.fillRect(pipeLeft, midY + pipeHalfH - 1, pipeRight - pipeLeft, 3.5);
+
+      // Sleek horizontal brushed-iron pipe barrel
+      const pipeGrad = ctx.createLinearGradient(0, midY - pipeHalfH, 0, midY + pipeHalfH);
       pipeGrad.addColorStop(0, '#334155');
-      pipeGrad.addColorStop(0.32, '#94a3b8');
-      pipeGrad.addColorStop(0.7, '#475569');
+      pipeGrad.addColorStop(0.28, '#94a3b8');
+      pipeGrad.addColorStop(0.68, '#475569');
       pipeGrad.addColorStop(1, '#1e293b');
       ctx.fillStyle = pipeGrad;
-      ctx.fillRect(x, y + 12, s, s - 24);
+      ctx.fillRect(pipeLeft, midY - pipeHalfH, pipeRight - pipeLeft, pipeHalfH * 2);
 
-      // End flange collars
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(x + 1, y + 9, 6, s - 18);
-      ctx.fillRect(x + s - 7, y + 9, 6, s - 18);
+      // Subtle dark outline along top & bottom edges of the horizontal pipe
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pipeLeft, midY - pipeHalfH);
+      ctx.lineTo(pipeRight, midY - pipeHalfH);
+      ctx.moveTo(pipeLeft, midY + pipeHalfH);
+      ctx.lineTo(pipeRight, midY + pipeHalfH);
+      ctx.stroke();
+
+      // Compact bolted flange collars at pipe joints or capped ends
+      const drawVerticalFlange = (fx: number, color = '#64748b') => {
+        ctx.fillStyle = color;
+        ctx.fillRect(fx, midY - pipeHalfH - 2.5, 4, pipeHalfH * 2 + 5);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(fx, midY - pipeHalfH - 2.5, 4, pipeHalfH * 2 + 5);
+      };
+
+      if (connectsLeft) {
+        drawVerticalFlange(x + 0.5);
+      } else if (tile.type === 'pipe') {
+        drawVerticalFlange(pipeLeft - 2, '#475569');
+      }
+
+      if (connectsRight) {
+        drawVerticalFlange(x + s - 4.5);
+      } else if (tile.type === 'pipe') {
+        drawVerticalFlange(pipeRight - 2, '#475569');
+      }
 
       if (tile.type === 'steam_pipe') {
         const cycle = (time + (tile.steamPhase ?? 0)) % 3.4;
         const warning = cycle >= 1.8 && cycle < 2.4;
         const erupting = cycle >= 2.4;
 
-        // Brass nozzle protruding upward
-        ctx.fillStyle = '#b45309';
-        ctx.fillRect(x + s / 2 - 6, y + 4, 12, 10);
+        const nozzleColor = erupting ? '#ef4444' : warning ? '#f59e0b' : '#b45309';
+        const nozzleHi = erupting ? '#fca5a5' : warning ? '#fde68a' : '#f59e0b';
+        const branchHalfW = 5.5; // 11px T-branch stem
 
-        // Valve wheel
-        ctx.fillStyle = erupting ? '#ef4444' : warning ? '#f59e0b' : '#cbd5e1';
+        // T-pipe vertical stem(s): always show a clear T-junction (pointing to open up/down sides, defaulting upward)
+        const hasUpBranch = openDirs.includes('up') || !openDirs.includes('down');
+        const hasDownBranch = openDirs.includes('down');
+
+        const drawVerticalBranch = (toTop: boolean) => {
+          const by = toTop ? y + 4 : midY;
+          const bh = toTop ? midY - (y + 4) : y + s - 4 - midY;
+          const vGrad = ctx.createLinearGradient(midX - branchHalfW, 0, midX + branchHalfW, 0);
+          vGrad.addColorStop(0, '#334155');
+          vGrad.addColorStop(0.32, '#94a3b8');
+          vGrad.addColorStop(0.72, '#475569');
+          vGrad.addColorStop(1, '#1e293b');
+          ctx.fillStyle = vGrad;
+          ctx.fillRect(midX - branchHalfW, by, branchHalfW * 2, bh);
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(midX - branchHalfW, by, branchHalfW * 2, bh);
+
+          // Flared brass/heat-tinted vent flange at the tip of the T-stem
+          const mouthY = toTop ? y + 2 : y + s - 6;
+          ctx.fillStyle = nozzleColor;
+          ctx.fillRect(midX - branchHalfW - 2.5, mouthY, branchHalfW * 2 + 5, 4);
+          ctx.fillStyle = nozzleHi;
+          ctx.fillRect(midX - branchHalfW - 1, mouthY + 0.8, 3.5, 2.4);
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(midX - branchHalfW - 2.5, mouthY, branchHalfW * 2 + 5, 4);
+        };
+
+        if (hasUpBranch) drawVerticalBranch(true);
+        if (hasDownBranch) drawVerticalBranch(false);
+
+        // If a horizontal tip is unconnected, give it a flared vent nozzle (or closed iron cap if buried)
+        if (!connectsLeft) {
+          drawVerticalFlange(pipeLeft - 2, openDirs.includes('left') ? nozzleColor : '#475569');
+        }
+        if (!connectsRight) {
+          drawVerticalFlange(pipeRight - 2, openDirs.includes('right') ? nozzleColor : '#475569');
+        }
+
+        // Central T-junction collar & color-changing pressure valve wheel (grey -> amber warning -> red erupting)
+        ctx.fillStyle = '#334155';
         ctx.beginPath();
-        ctx.arc(x + s / 2, y + s / 2, 7.5, 0, Math.PI * 2);
+        ctx.roundRect(midX - 8, midY - 8, 16, 16, 3);
         ctx.fill();
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.3;
         ctx.stroke();
 
-        if (warning) {
-          ctx.fillStyle = 'rgba(248, 250, 252, 0.45)';
-          ctx.beginPath();
-          ctx.arc(x + s / 2, y - 4, 6 + Math.sin(time * 24) * 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (erupting) {
-          const grad = ctx.createLinearGradient(x, y + 8, x, y - s * 1.1);
-          grad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
-          grad.addColorStop(1, 'rgba(226, 232, 240, 0.05)');
-          ctx.fillStyle = grad;
-          ctx.fillRect(x + 11, y - s * 0.95, s - 22, s * 1.02);
-        }
+        ctx.fillStyle = erupting ? '#ef4444' : warning ? '#f59e0b' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(midX, midY, 5.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Cross spokes on the pressure valve wheel
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(midX - 4, midY);
+        ctx.lineTo(midX + 4, midY);
+        ctx.moveTo(midX, midY - 4);
+        ctx.lineTo(midX, midY + 4);
+        ctx.stroke();
       }
       break;
     }
@@ -2000,7 +2256,7 @@ function drawTile(
       let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
-        ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(8, 22, 34, 0.62)';
+        ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(14, 11, 8, 0.58)';
         ctx.beginPath();
         ctx.arc(x + s / 2, y + s / 2 + 1, 16, 0, Math.PI * 2);
         ctx.fill();
@@ -2016,18 +2272,17 @@ function drawTile(
       if (isGolden) {
         drawGoldVisionGlow(ctx, cx, cy, time, x * 0.9 + y * 0.5, glowScale);
       } else {
-        // Cool cyan safe-charge glow on the downward face
-        const pulse = 0.65 + 0.35 * Math.sin(time * 7 + y);
-        const glow = ctx.createRadialGradient(cx, cy + 7, 1, cx, cy + 6, 17);
-        glow.addColorStop(0, `rgba(103, 232, 249, ${(0.55 * pulse).toFixed(3)})`);
-        glow.addColorStop(1, 'rgba(14, 165, 233, 0)');
+        // Subtle warm visibility rim so the plain wooden detonator stands out clearly from soil
+        const glow = ctx.createRadialGradient(cx, cy + 1, 2, cx, cy + 1, 17);
+        glow.addColorStop(0, 'rgba(245, 222, 179, 0.24)');
+        glow.addColorStop(1, 'rgba(245, 222, 179, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(cx, cy + 6, 17, 0, Math.PI * 2);
+        ctx.arc(cx, cy + 1, 17, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Faceted omnidirectional brass & cyan breaching charge (gilded gold in Gold Rush)
+      // Simple vintage wooden plunger detonator box (gilded gold in Gold Rush)
       drawBoreChargeSprite(ctx, cx, cy, isGolden, time, y);
 
       if (isGolden && Math.sin(time * 8 + x * 0.9 + y) > 0.2) {
@@ -2459,114 +2714,107 @@ function drawBoreChargeSprite(
   time: number,
   phase: number
 ): void {
-  const pulse = 0.72 + 0.28 * Math.sin(time * 8 + phase);
-  // Subtle primed bob on the classic cartoon T-handle plunger
-  const plungerLift = Math.sin(time * 5.2 + phase) * 1.1;
+  // Subtle primed bob on the simple wooden T-handle plunger
+  const plungerLift = Math.sin(time * 4.8 + phase) * 0.9;
 
-  // 1. Vertical plunger rod rising from the top of the detonator box
-  const rodTopY = cy - 13.5 + plungerLift;
-  ctx.fillStyle = isGolden ? '#fde047' : '#cbd5e1';
-  ctx.fillRect(cx - 2, rodTopY + 2, 4, 11 - plungerLift);
-  ctx.strokeStyle = isGolden ? '#854d0e' : '#334155';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(cx - 2, rodTopY + 2, 4, 11 - plungerLift);
+  // Box geometry: tall upright plain wooden blasting box (ye olde style)
+  const boxW = 18;
+  const boxH = 19;
+  const boxX = cx - boxW / 2;
+  const boxY = cy - 3.5;
 
-  // 2. Classic cartoon T-handle crossbar
-  ctx.fillStyle = isGolden ? '#facc15' : '#1e293b';
+  // 1. Plain matte-black iron plunger rod rising from the top center-left
+  const rodX = cx - 1;
+  const rodTopY = cy - 14 + plungerLift;
+  ctx.fillStyle = isGolden ? '#713f12' : '#18181b';
+  ctx.fillRect(rodX - 1.5, rodTopY + 2, 3, boxY - rodTopY - 1);
+
+  // Small flat black washer collar where the rod enters the lid
+  ctx.fillStyle = isGolden ? '#854d0e' : '#18181b';
   ctx.beginPath();
-  ctx.roundRect(cx - 9, rodTopY - 1.5, 18, 4.4, 2);
+  ctx.ellipse(rodX, boxY - 0.5, 3.6, 1.3, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = isGolden ? '#713f12' : '#0f172a';
+
+  // 2. Plain round wooden T-handle crossbar
+  const handleGrad = ctx.createLinearGradient(0, rodTopY - 1.8, 0, rodTopY + 2.6);
+  if (isGolden) {
+    handleGrad.addColorStop(0, '#fef08a');
+    handleGrad.addColorStop(1, '#ca8a04');
+  } else {
+    handleGrad.addColorStop(0, '#c2ab8a');
+    handleGrad.addColorStop(1, '#7c674d');
+  }
+  ctx.fillStyle = handleGrad;
+  ctx.beginPath();
+  ctx.roundRect(rodX - 8, rodTopY - 1.6, 16, 4, 2);
+  ctx.fill();
+  ctx.strokeStyle = isGolden ? '#713f12' : '#261c12';
   ctx.lineWidth = 1.3;
   ctx.stroke();
 
-  // Bright cyan (or white-gold) end-caps on the T-handle so it reads as a safe detonator
-  ctx.fillStyle = isGolden ? '#fef9c3' : '#38bdf8';
-  ctx.fillRect(cx - 8, rodTopY - 0.5, 3, 2.4);
-  ctx.fillRect(cx + 5, rodTopY - 0.5, 3, 2.4);
+  // 3. Two tiny black wing-nut terminal posts on the right side of the top lid
+  const drawWingNut = (nx: number, ny: number) => {
+    ctx.strokeStyle = isGolden ? '#713f12' : '#18181b';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(nx, ny);
+    ctx.lineTo(nx, ny - 2.6);
+    ctx.moveTo(nx - 1.8, ny - 3.2);
+    ctx.lineTo(nx, ny - 2.1);
+    ctx.lineTo(nx + 1.8, ny - 3.2);
+    ctx.stroke();
+  };
+  drawWingNut(boxX + boxW - 5.8, boxY - 0.8);
+  drawWingNut(boxX + boxW - 2.2, boxY - 0.8);
 
-  // 3. Top lid brass collar & twin binding-post terminals
-  ctx.fillStyle = isGolden ? '#ca8a04' : '#d97706';
-  ctx.fillRect(cx - 4.2, cy - 4.5, 8.4, 2.8);
-  ctx.fillStyle = isGolden ? '#fef08a' : '#94a3b8';
-  ctx.fillRect(cx - 9.5, cy - 4.2, 2.6, 2.5);
-  ctx.fillRect(cx + 6.9, cy - 4.2, 2.6, 2.5);
-
-  // Tiny glowing live spark/charge indicator on the right binding post
-  ctx.fillStyle = isGolden
-    ? `rgba(254, 249, 195, ${pulse.toFixed(3)})`
-    : `rgba(103, 232, 249, ${pulse.toFixed(3)})`;
-  ctx.beginPath();
-  ctx.arc(cx + 8.2, cy - 5.2, 2.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 4. Classic wooden/brass blasting detonator box body
-  const boxX = cx - 12;
-  const boxY = cy - 2;
-  const boxW = 24;
-  const boxH = 16;
-
-  const boxGrad = ctx.createLinearGradient(boxX, boxY, boxX, boxY + boxH);
+  // 4. Plain upright weathered-wood box body
+  const boxGrad = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY);
   if (isGolden) {
     boxGrad.addColorStop(0, '#fde047');
-    boxGrad.addColorStop(0.55, '#eab308');
+    boxGrad.addColorStop(0.6, '#eab308');
     boxGrad.addColorStop(1, '#a16207');
   } else {
-    boxGrad.addColorStop(0, '#b45309');
-    boxGrad.addColorStop(0.55, '#92400e');
-    boxGrad.addColorStop(1, '#6c2d09');
+    boxGrad.addColorStop(0, '#a89274');
+    boxGrad.addColorStop(0.55, '#8a7459');
+    boxGrad.addColorStop(1, '#63513c');
   }
 
   ctx.fillStyle = boxGrad;
   ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxW, boxH, 2.5);
+  ctx.roundRect(boxX, boxY, boxW, boxH, 1.5);
   ctx.fill();
 
-  // Subtle horizontal wooden crate seam
-  ctx.strokeStyle = isGolden ? 'rgba(113, 63, 18, 0.45)' : 'rgba(42, 18, 6, 0.45)';
+  // Subtle vertical wood grain lines
+  ctx.strokeStyle = isGolden ? 'rgba(113, 63, 18, 0.25)' : 'rgba(38, 28, 18, 0.28)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(boxX + 1.5, boxY + boxH * 0.5);
-  ctx.lineTo(boxX + boxW - 1.5, boxY + boxH * 0.5);
+  ctx.moveTo(boxX + 5, boxY + 3.5);
+  ctx.lineTo(boxX + 5, boxY + boxH - 1.5);
+  ctx.moveTo(boxX + 11.5, boxY + 3.5);
+  ctx.lineTo(boxX + 11.5, boxY + boxH - 1.5);
   ctx.stroke();
 
-  // Heavy outer cartoon border
-  ctx.strokeStyle = isGolden ? '#713f12' : '#1c1917';
-  ctx.lineWidth = 1.8;
+  // Thin wooden top lid cap overhang (matches classic plank-box construction)
+  ctx.fillStyle = isGolden ? '#fef08a' : '#baa485';
+  ctx.fillRect(boxX - 1, boxY - 1, boxW + 2, 3.2);
+  ctx.strokeStyle = isGolden ? '#713f12' : '#261c12';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(boxX - 1, boxY - 1, boxW + 2, 3.2);
+
+  // Crisp dark box outline
+  ctx.strokeStyle = isGolden ? '#713f12' : '#261c12';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxW, boxH, 2.5);
+  ctx.roundRect(boxX, boxY, boxW, boxH, 1.5);
   ctx.stroke();
 
-  // 5. Metal corner brackets & rivets
-  ctx.fillStyle = isGolden ? '#fef08a' : '#475569';
-  const bSize = 3.6;
-  ctx.fillRect(boxX + 0.8, boxY + 0.8, bSize, bSize);
-  ctx.fillRect(boxX + boxW - bSize - 0.8, boxY + 0.8, bSize, bSize);
-  ctx.fillRect(boxX + 0.8, boxY + boxH - bSize - 0.8, bSize, bSize);
-  ctx.fillRect(boxX + boxW - bSize - 0.8, boxY + boxH - bSize - 0.8, bSize, bSize);
-
-  // 6. Front dark nameplate with glowing electric-cyan blasting bolt emblem
-  ctx.fillStyle = isGolden ? '#422006' : '#0f172a';
-  ctx.beginPath();
-  ctx.roundRect(cx - 7.5, boxY + 3, 15, 10, 2);
-  ctx.fill();
-  ctx.strokeStyle = isGolden ? '#fef08a' : '#38bdf8';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  // Lightning / blast bolt icon inside the nameplate
-  ctx.fillStyle = isGolden
-    ? `rgba(254, 249, 195, ${pulse.toFixed(3)})`
-    : `rgba(103, 232, 249, ${pulse.toFixed(3)})`;
-  ctx.beginPath();
-  ctx.moveTo(cx + 1.2, boxY + 4.3);
-  ctx.lineTo(cx - 2.6, boxY + 8.3);
-  ctx.lineTo(cx + 0.1, boxY + 8.3);
-  ctx.lineTo(cx - 1.3, boxY + 11.8);
-  ctx.lineTo(cx + 2.8, boxY + 7.5);
-  ctx.lineTo(cx + 0.2, boxY + 7.5);
-  ctx.closePath();
-  ctx.fill();
+  // Tiny corner wood screws
+  ctx.fillStyle = isGolden ? '#713f12' : '#261c12';
+  ctx.fillRect(boxX + 2, boxY + 4, 1.4, 1.4);
+  ctx.fillRect(boxX + boxW - 3.4, boxY + 4, 1.4, 1.4);
+  ctx.fillRect(boxX + 2, boxY + boxH - 3.4, 1.4, 1.4);
+  ctx.fillRect(boxX + boxW - 3.4, boxY + boxH - 3.4, 1.4, 1.4);
 }
 
 function drawJackhammerSprite(
@@ -2616,6 +2864,99 @@ function drawJackhammerSprite(
     ctx.arc(0, 19, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+function drawSteamPipeJets(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  firstRow: number,
+  lastRow: number,
+  firstCol: number,
+  lastCol: number
+): void {
+  const s = TILE_SIZE;
+  const rStart = Math.max(0, firstRow - 1);
+  const rEnd = Math.min(state.rows.length - 1, lastRow + 1);
+  const cStart = Math.max(0, firstCol - 1);
+  const cEnd = Math.min(GRID_COLS - 1, lastCol + 1);
+
+  ctx.save();
+  for (let r = rStart; r <= rEnd; r++) {
+    const row = state.rows[r];
+    if (!row) continue;
+
+    for (let c = cStart; c <= cEnd; c++) {
+      const tile = row[c];
+      if (!tile || tile.type !== 'steam_pipe') continue;
+
+      const cycle = (state.time + (tile.steamPhase ?? 0)) % 3.4;
+      const warning = cycle >= 1.8 && cycle < 2.4;
+      const erupting = cycle >= 2.4;
+      if (!warning && !erupting) continue;
+
+      const openDirs = getSteamPipeOpenDirections(state.rows, r, c);
+      if (openDirs.length === 0) continue;
+
+      const x = c * s - state.cameraX;
+      const y = r * s - state.cameraY;
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+
+      for (const dir of openDirs) {
+        const reach = getSteamJetReachPx(state.rows, r, c, dir);
+        if (reach <= 0) continue;
+
+        const dx = dir === 'right' ? 1 : dir === 'left' ? -1 : 0;
+        const dy = dir === 'down' ? 1 : dir === 'up' ? -1 : 0;
+        const mouthX = cx + dx * (s / 2 - 4);
+        const mouthY = cy + dy * (s / 2 - 4);
+
+        if (warning) {
+          const puffR = 4.5 + Math.sin(state.time * 24 + r + c) * 2;
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.5)';
+          ctx.beginPath();
+          ctx.arc(mouthX + dx * 6, mouthY + dy * 6, puffR, 0, Math.PI * 2);
+          ctx.fill();
+          continue;
+        }
+
+        const jetLen = reach + 4;
+        const tipX = mouthX + dx * jetLen;
+        const tipY = mouthY + dy * jetLen;
+        const grad = ctx.createLinearGradient(mouthX, mouthY, tipX, tipY);
+        grad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
+        grad.addColorStop(0.55, 'rgba(241, 245, 249, 0.62)');
+        grad.addColorStop(1, 'rgba(226, 232, 240, 0.06)');
+
+        // Outer pressurized cone
+        const px = -dy;
+        const py = dx;
+        const baseHalf = 6.5;
+        const tipHalf = 14 + Math.sin(state.time * 28 + r * 3 + c) * 2;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(mouthX - px * baseHalf, mouthY - py * baseHalf);
+        ctx.lineTo(mouthX + px * baseHalf, mouthY + py * baseHalf);
+        ctx.lineTo(tipX + px * tipHalf, tipY + py * tipHalf);
+        ctx.lineTo(tipX - px * tipHalf, tipY - py * tipHalf);
+        ctx.closePath();
+        ctx.fill();
+
+        // Bright billowing core puffs streaming outward along the jet
+        for (let i = 0; i < 3; i++) {
+          const t = ((state.time * 4.2 + i * 0.33 + (r + c) * 0.17) % 1);
+          const bx = mouthX + dx * (jetLen * t);
+          const by = mouthY + dy * (jetLen * t);
+          const br = 5 + t * 6;
+          ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 * (1 - t * 0.75)).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+  ctx.restore();
 }
 
 function drawDiscardedTools(ctx: CanvasRenderingContext2D, state: RenderState): void {
