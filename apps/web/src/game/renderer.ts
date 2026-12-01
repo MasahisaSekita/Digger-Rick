@@ -2460,46 +2460,112 @@ function drawBoreChargeSprite(
   phase: number
 ): void {
   const pulse = 0.72 + 0.28 * Math.sin(time * 8 + phase);
+  // Subtle primed bob on the classic cartoon T-handle plunger
+  const plungerLift = Math.sin(time * 5.2 + phase) * 1.1;
 
-  // Brass/gold octagonal breaching frame
-  ctx.fillStyle = isGolden ? '#ca8a04' : '#b45309';
+  // 1. Vertical plunger rod rising from the top of the detonator box
+  const rodTopY = cy - 13.5 + plungerLift;
+  ctx.fillStyle = isGolden ? '#fde047' : '#cbd5e1';
+  ctx.fillRect(cx - 2, rodTopY + 2, 4, 11 - plungerLift);
+  ctx.strokeStyle = isGolden ? '#854d0e' : '#334155';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(cx - 2, rodTopY + 2, 4, 11 - plungerLift);
+
+  // 2. Classic cartoon T-handle crossbar
+  ctx.fillStyle = isGolden ? '#facc15' : '#1e293b';
   ctx.beginPath();
-  ctx.moveTo(cx - 6, cy - 12);
-  ctx.lineTo(cx + 6, cy - 12);
-  ctx.lineTo(cx + 12, cy - 6);
-  ctx.lineTo(cx + 12, cy + 6);
-  ctx.lineTo(cx + 6, cy + 12);
-  ctx.lineTo(cx - 6, cy + 12);
-  ctx.lineTo(cx - 12, cy + 6);
-  ctx.lineTo(cx - 12, cy - 6);
-  ctx.closePath();
+  ctx.roundRect(cx - 9, rodTopY - 1.5, 18, 4.4, 2);
   ctx.fill();
-  ctx.strokeStyle = isGolden ? '#713f12' : '#0c4a6e';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = isGolden ? '#713f12' : '#0f172a';
+  ctx.lineWidth = 1.3;
   ctx.stroke();
 
-  // Inner cobalt-cyan (or 24k gold) casing
-  ctx.fillStyle = isGolden ? '#facc15' : '#0284c7';
+  // Bright cyan (or white-gold) end-caps on the T-handle so it reads as a safe detonator
+  ctx.fillStyle = isGolden ? '#fef9c3' : '#38bdf8';
+  ctx.fillRect(cx - 8, rodTopY - 0.5, 3, 2.4);
+  ctx.fillRect(cx + 5, rodTopY - 0.5, 3, 2.4);
+
+  // 3. Top lid brass collar & twin binding-post terminals
+  ctx.fillStyle = isGolden ? '#ca8a04' : '#d97706';
+  ctx.fillRect(cx - 4.2, cy - 4.5, 8.4, 2.8);
+  ctx.fillStyle = isGolden ? '#fef08a' : '#94a3b8';
+  ctx.fillRect(cx - 9.5, cy - 4.2, 2.6, 2.5);
+  ctx.fillRect(cx + 6.9, cy - 4.2, 2.6, 2.5);
+
+  // Tiny glowing live spark/charge indicator on the right binding post
+  ctx.fillStyle = isGolden
+    ? `rgba(254, 249, 195, ${pulse.toFixed(3)})`
+    : `rgba(103, 232, 249, ${pulse.toFixed(3)})`;
   ctx.beginPath();
-  ctx.arc(cx, cy, 9.2, 0, Math.PI * 2);
+  ctx.arc(cx + 8.2, cy - 5.2, 2.3, 0, Math.PI * 2);
   ctx.fill();
 
-  // 4 directional nozzle pips (top, bottom, left, right) signaling omnidirectional strike-to-fire
-  ctx.fillStyle = isGolden ? '#fef9c3' : '#67e8f9';
-  ctx.fillRect(cx - 2, cy - 13.5, 4, 3);
-  ctx.fillRect(cx - 2, cy + 10.5, 4, 3);
-  ctx.fillRect(cx - 13.5, cy - 2, 3, 4);
-  ctx.fillRect(cx + 10.5, cy - 2, 3, 4);
+  // 4. Classic wooden/brass blasting detonator box body
+  const boxX = cx - 12;
+  const boxY = cy - 2;
+  const boxW = 24;
+  const boxH = 16;
 
-  // Glowing electric-cyan kinetic core
-  ctx.fillStyle = `rgba(103, 232, 249, ${pulse.toFixed(3)})`;
+  const boxGrad = ctx.createLinearGradient(boxX, boxY, boxX, boxY + boxH);
+  if (isGolden) {
+    boxGrad.addColorStop(0, '#fde047');
+    boxGrad.addColorStop(0.55, '#eab308');
+    boxGrad.addColorStop(1, '#a16207');
+  } else {
+    boxGrad.addColorStop(0, '#b45309');
+    boxGrad.addColorStop(0.55, '#92400e');
+    boxGrad.addColorStop(1, '#6c2d09');
+  }
+
+  ctx.fillStyle = boxGrad;
   ctx.beginPath();
-  ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+  ctx.roundRect(boxX, boxY, boxW, boxH, 2.5);
   ctx.fill();
 
-  ctx.fillStyle = '#ffffff';
+  // Subtle horizontal wooden crate seam
+  ctx.strokeStyle = isGolden ? 'rgba(113, 63, 18, 0.45)' : 'rgba(42, 18, 6, 0.45)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+  ctx.moveTo(boxX + 1.5, boxY + boxH * 0.5);
+  ctx.lineTo(boxX + boxW - 1.5, boxY + boxH * 0.5);
+  ctx.stroke();
+
+  // Heavy outer cartoon border
+  ctx.strokeStyle = isGolden ? '#713f12' : '#1c1917';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxW, boxH, 2.5);
+  ctx.stroke();
+
+  // 5. Metal corner brackets & rivets
+  ctx.fillStyle = isGolden ? '#fef08a' : '#475569';
+  const bSize = 3.6;
+  ctx.fillRect(boxX + 0.8, boxY + 0.8, bSize, bSize);
+  ctx.fillRect(boxX + boxW - bSize - 0.8, boxY + 0.8, bSize, bSize);
+  ctx.fillRect(boxX + 0.8, boxY + boxH - bSize - 0.8, bSize, bSize);
+  ctx.fillRect(boxX + boxW - bSize - 0.8, boxY + boxH - bSize - 0.8, bSize, bSize);
+
+  // 6. Front dark nameplate with glowing electric-cyan blasting bolt emblem
+  ctx.fillStyle = isGolden ? '#422006' : '#0f172a';
+  ctx.beginPath();
+  ctx.roundRect(cx - 7.5, boxY + 3, 15, 10, 2);
+  ctx.fill();
+  ctx.strokeStyle = isGolden ? '#fef08a' : '#38bdf8';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Lightning / blast bolt icon inside the nameplate
+  ctx.fillStyle = isGolden
+    ? `rgba(254, 249, 195, ${pulse.toFixed(3)})`
+    : `rgba(103, 232, 249, ${pulse.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.moveTo(cx + 1.2, boxY + 4.3);
+  ctx.lineTo(cx - 2.6, boxY + 8.3);
+  ctx.lineTo(cx + 0.1, boxY + 8.3);
+  ctx.lineTo(cx - 1.3, boxY + 11.8);
+  ctx.lineTo(cx + 2.8, boxY + 7.5);
+  ctx.lineTo(cx + 0.2, boxY + 7.5);
+  ctx.closePath();
   ctx.fill();
 }
 
@@ -2751,7 +2817,7 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
   const originScreenY = originWorldY - state.cameraY;
 
   const maxWobble = Math.max(0, Math.min(10, span.halfWidth - 8));
-  const wobble = Math.sin(state.time * 3.4) * maxWobble;
+  const wobble = Math.sin(state.time * 3.5) * maxWobble;
   const clampedCenterX = Math.max(
     span.centerX - Math.max(0, span.halfWidth - 8),
     Math.min(span.centerX + Math.max(0, span.halfWidth - 8), state.spotlightX)
@@ -2762,7 +2828,7 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
   const caught = state.phase === 'dying' && state.deathSequence?.cause === 'spotlight';
 
   if (!blinded) {
-    const maxBeamDist = 400;
+    const maxBeamDist = 365;
     const flicker = 0.82 + 0.18 * Math.sin(state.time * 27) * Math.cos(state.time * 11);
     const alertRatio = caught ? 1 : state.suspicion / 100;
     const r = Math.round(250 - alertRatio * 10);
@@ -2771,8 +2837,8 @@ function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderS
     const peakAlpha = (caught ? 0.56 : 0.36) * flicker;
 
     const rayCount = 24;
-    const topHalf = Math.min(20, Math.max(6, span.halfWidth - 2));
-    const botHalf = 96;
+    const topHalf = Math.min(18, Math.max(6, span.halfWidth - 2));
+    const botHalf = 84;
 
     const rawTopX: number[] = [];
     const rawBotX: number[] = [];

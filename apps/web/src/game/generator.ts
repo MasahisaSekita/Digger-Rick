@@ -383,12 +383,37 @@ export function revertGoldRushBonusTiles(
   return revertedCount;
 }
 
+export interface PickupLane {
+  minCol: number;
+  maxCol: number;
+}
+
+interface LanePickupState {
+  rowsSinceSharp: number;
+  rowsSinceFlare: number;
+  rowsSinceBore: number;
+  rowsSinceAny: number;
+}
+
+export function buildPickupLanes(gridCols = GRID_COLS): PickupLane[] {
+  const usableCols = Math.max(1, gridCols - 2);
+  const laneCount = Math.max(1, Math.round(usableCols / 6.5));
+  const lanes: PickupLane[] = [];
+  for (let i = 0; i < laneCount; i++) {
+    const start = 1 + Math.round((i * usableCols) / laneCount);
+    const end = 1 + Math.round(((i + 1) * usableCols) / laneCount) - 1;
+    lanes.push({ minCol: start, maxCol: Math.max(start, end) });
+  }
+  return lanes;
+}
+
+export const PICKUP_LANES: readonly PickupLane[] = buildPickupLanes(GRID_COLS);
+
 export class WorldGenerator {
   private rng: RngFn;
   private pathCol = Math.floor(GRID_COLS / 2);
-  private rowsSinceLastSharp = 6;
-  private rowsSinceLastFlare = 4;
-  private rowsSinceLastBore = 5;
+  private laneStates: LanePickupState[];
+  private rushLaneCursor = 0;
   private rowsSinceRushSharp = 1;
   private rowsSinceRushFlare = 1;
   private rowsSinceRushBore = 1;
@@ -396,6 +421,22 @@ export class WorldGenerator {
 
   constructor(rng: RngFn = Math.random) {
     this.rng = rng;
+    // Stagger initial counters across horizontal lanes so Left / Center / Right
+    // don't all trigger on the same depth row (center starts slightly primed since Rick starts mid-cavern)
+    const initialOffsets: Array<[number, number, number]> = [
+      [10, 4, 7],
+      [15, 9, 12],
+      [7, 13, 5],
+    ];
+    this.laneStates = PICKUP_LANES.map((_, idx) => {
+      const [sharp, flare, bore] = initialOffsets[idx % initialOffsets.length];
+      return {
+        rowsSinceSharp: sharp,
+        rowsSinceFlare: flare,
+        rowsSinceBore: bore,
+        rowsSinceAny: 4,
+      };
+    });
   }
 
   /**
@@ -591,77 +632,120 @@ export class WorldGenerator {
       row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
     }
 
-    // Regular, anti-clump pacing for permanent Jackhammer, Lantern Flare & Bore Charge pickups
-    if (depthMeters >= 10 && !isPipeRow) {
-      this.rowsSinceLastSharp++;
-      this.rowsSinceLastFlare++;
-      if (depthMeters >= 14) {
-        this.rowsSinceLastBore++;
-      }
+    // Width-aware, per-lane pacing for permanent Jackhammer, Lantern Flare & Bore Charge pickups.
+    // Each horizontal lane (Left / Center / Right) maintains its own vertical cadence so digging
+    // down any side of the wide cavern yields a steady, predictable flow of power-ups.
+    if (depthMeters >= 10) {
+      const sharpMin = 20;
+      const sharpMax = 30;
+      const flareMin = 22;
+      const flareMax = 32;
+      const boreMin = 23;
+      const boreMax = 34;
+      const minGapBetweenLanePickups = 4;
 
-      const sharpMin = 15;
-      const sharpMax = 24;
-      const flareMin = 17;
-      const flareMax = 26;
-      const boreMin = 18;
-      const boreMax = 28;
+      const normalPickupCols: number[] = [];
 
-      let spawnedNormalPickupThisRow = false;
-      let sharpCol = -1;
-      let flareCol = -1;
-      let boreCol = -1;
-
-      const pickPlayfieldCol = (): number => {
-        if (this.rng() < 0.55) {
-          const offset = Math.floor(this.rng() * 9) - 4; // near pathCol
-          return Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+      const pickLaneCol = (lane: PickupLane, avoidCols: number[]): number => {
+        const candidates: number[] = [];
+        for (let c = lane.minCol; c <= lane.maxCol; c++) {
+          const t = row[c].type;
+          if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
+            continue;
+          }
+          if (avoidCols.some((ac) => Math.abs(ac - c) < 3)) continue;
+          candidates.push(c);
         }
-        return 1 + Math.floor(this.rng() * (GRID_COLS - 2));
+        if (candidates.length === 0) {
+          for (let c = lane.minCol; c <= lane.maxCol; c++) {
+            const t = row[c].type;
+            if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
+              continue;
+            }
+            if (!avoidCols.includes(c)) candidates.push(c);
+          }
+        }
+        if (candidates.length === 0) return -1;
+        return candidates[Math.floor(this.rng() * candidates.length)];
       };
 
-      if (this.rowsSinceLastSharp >= sharpMin) {
-        const chance =
-          this.rowsSinceLastSharp >= sharpMax
-            ? 1
-            : (this.rowsSinceLastSharp - (sharpMin - 1)) * 0.14;
-        if (this.rng() < chance) {
-          const col = pickPlayfieldCol();
-          row[col] = createTile('sharp_edge', this.rng);
-          this.rowsSinceLastSharp = 0;
-          sharpCol = col;
-          spawnedNormalPickupThisRow = true;
+      for (let laneIdx = 0; laneIdx < PICKUP_LANES.length; laneIdx++) {
+        const lane = PICKUP_LANES[laneIdx];
+        const state = this.laneStates[laneIdx];
+
+        state.rowsSinceSharp++;
+        state.rowsSinceFlare++;
+        if (depthMeters >= 14) {
+          state.rowsSinceBore++;
+        }
+        state.rowsSinceAny++;
+
+        let spawnedInLane = false;
+
+        if (
+          state.rowsSinceSharp >= sharpMin &&
+          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceSharp >= sharpMax)
+        ) {
+          const chance =
+            state.rowsSinceSharp >= sharpMax
+              ? 1
+              : (state.rowsSinceSharp - (sharpMin - 1)) * 0.11;
+          if (this.rng() < chance) {
+            const col = pickLaneCol(lane, normalPickupCols);
+            if (col !== -1) {
+              row[col] = createTile('sharp_edge', this.rng);
+              state.rowsSinceSharp = 0;
+              state.rowsSinceAny = 0;
+              normalPickupCols.push(col);
+              spawnedInLane = true;
+            }
+          }
+        }
+
+        if (
+          !spawnedInLane &&
+          state.rowsSinceFlare >= flareMin &&
+          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceFlare >= flareMax)
+        ) {
+          const chance =
+            state.rowsSinceFlare >= flareMax
+              ? 1
+              : (state.rowsSinceFlare - (flareMin - 1)) * 0.11;
+          if (this.rng() < chance) {
+            const col = pickLaneCol(lane, normalPickupCols);
+            if (col !== -1) {
+              row[col] = createTile('lantern_flare', this.rng);
+              state.rowsSinceFlare = 0;
+              state.rowsSinceAny = 0;
+              normalPickupCols.push(col);
+              spawnedInLane = true;
+            }
+          }
+        }
+
+        if (
+          !spawnedInLane &&
+          depthMeters >= 14 &&
+          state.rowsSinceBore >= boreMin &&
+          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceBore >= boreMax)
+        ) {
+          const chance =
+            state.rowsSinceBore >= boreMax
+              ? 1
+              : (state.rowsSinceBore - (boreMin - 1)) * 0.1;
+          if (this.rng() < chance) {
+            const col = pickLaneCol(lane, normalPickupCols);
+            if (col !== -1) {
+              row[col] = createTile('bore_bomb', this.rng);
+              state.rowsSinceBore = 0;
+              state.rowsSinceAny = 0;
+              normalPickupCols.push(col);
+            }
+          }
         }
       }
 
-      if (!spawnedNormalPickupThisRow && this.rowsSinceLastFlare >= flareMin) {
-        const chance =
-          this.rowsSinceLastFlare >= flareMax
-            ? 1
-            : (this.rowsSinceLastFlare - (flareMin - 1)) * 0.14;
-        if (this.rng() < chance) {
-          const col = pickPlayfieldCol();
-          row[col] = createTile('lantern_flare', this.rng);
-          this.rowsSinceLastFlare = 0;
-          flareCol = col;
-          spawnedNormalPickupThisRow = true;
-        }
-      }
-
-      if (!spawnedNormalPickupThisRow && depthMeters >= 14 && this.rowsSinceLastBore >= boreMin) {
-        const chance =
-          this.rowsSinceLastBore >= boreMax
-            ? 1
-            : (this.rowsSinceLastBore - (boreMin - 1)) * 0.12;
-        if (this.rng() < chance) {
-          const col = pickPlayfieldCol();
-          row[col] = createTile('bore_bomb', this.rng);
-          this.rowsSinceLastBore = 0;
-          boreCol = col;
-          spawnedNormalPickupThisRow = true;
-        }
-      }
-
-      // Temporary Gold Rush bonus spawns (spread across the wider cavern; vanish when Gold Rush ends)
+      // Temporary Gold Rush bonus spawns (distributed across horizontal lanes; vanish when Gold Rush ends)
       if (goldRushActive) {
         this.rowsSinceRushSharp++;
         this.rowsSinceRushFlare++;
@@ -673,37 +757,47 @@ export class WorldGenerator {
           return fill === 'clay' || fill === 'rock' ? fill : 'dirt';
         };
 
-        const pickDistinctCol = (avoid: number[]): number => {
-          const col = 1 + Math.floor(this.rng() * (GRID_COLS - 2));
-          if (!avoid.includes(col)) return col;
-          for (let delta = 1; delta < GRID_COLS - 1; delta++) {
-            const right = col + delta;
-            if (right <= GRID_COLS - 2 && !avoid.includes(right)) return right;
-            const left = col - delta;
-            if (left >= 1 && !avoid.includes(left)) return left;
+        const usedRushCols = [...normalPickupCols];
+        const pickNextRushLaneCol = (preferredLaneIdx?: number): { col: number; laneIdx: number } => {
+          const startLane =
+            preferredLaneIdx !== undefined
+              ? preferredLaneIdx % PICKUP_LANES.length
+              : this.rushLaneCursor++ % PICKUP_LANES.length;
+          for (let attempt = 0; attempt < PICKUP_LANES.length; attempt++) {
+            const laneIdx = (startLane + attempt) % PICKUP_LANES.length;
+            const col = pickLaneCol(PICKUP_LANES[laneIdx], usedRushCols);
+            if (col !== -1) {
+              usedRushCols.push(col);
+              return { col, laneIdx };
+            }
           }
-          return col;
+          return { col: -1, laneIdx: startLane };
         };
 
-        if (boreCol === -1 && this.rowsSinceRushBore >= 1) {
+        let firstRushBoreLane = -1;
+        if (this.rowsSinceRushBore >= 1) {
           const chance = this.rowsSinceRushBore >= 2 ? 1 : 0.88;
           if (this.rng() < chance) {
-            const col = pickDistinctCol([sharpCol, flareCol]);
-            const origType = toEarthType(row[col].type);
-            row[col] = {
-              ...createTile('bore_bomb', this.rng),
-              goldRushBonus: true,
-              goldRushOriginalType: origType,
-            };
-            this.rowsSinceRushBore = 0;
-            boreCol = col;
+            const { col, laneIdx } = pickNextRushLaneCol();
+            if (col !== -1) {
+              const origType = toEarthType(row[col].type);
+              row[col] = {
+                ...createTile('bore_bomb', this.rng),
+                goldRushBonus: true,
+                goldRushOriginalType: origType,
+              };
+              this.rowsSinceRushBore = 0;
+              firstRushBoreLane = laneIdx;
+            }
           }
         }
 
-        // Second Bore Charge across the wider 21-col cavern so whichever side Rick digs has juicy chains
-        if (boreCol !== -1 && this.rng() < 0.72) {
-          const col2 = pickDistinctCol([sharpCol, flareCol, boreCol]);
-          if (col2 !== boreCol && col2 !== sharpCol && col2 !== flareCol) {
+        // Second Bore Detonator in a different horizontal lane so whichever side Rick digs has juicy chains
+        if (firstRushBoreLane !== -1 && this.rng() < 0.72) {
+          const offset = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
+          const otherLane = (firstRushBoreLane + offset) % PICKUP_LANES.length;
+          const { col: col2 } = pickNextRushLaneCol(otherLane);
+          if (col2 !== -1) {
             const origType = toEarthType(row[col2].type);
             row[col2] = {
               ...createTile('bore_bomb', this.rng),
@@ -713,45 +807,45 @@ export class WorldGenerator {
           }
         }
 
-        if (sharpCol === -1 && this.rowsSinceRushSharp >= 2) {
+        if (this.rowsSinceRushSharp >= 2) {
           const chance =
-            this.rowsSinceRushSharp >= 4 ? 1 : (this.rowsSinceRushSharp - 1) * 0.48;
+            this.rowsSinceRushSharp >= 3 ? 1 : 0.55;
           if (this.rng() < chance) {
-            const col = pickDistinctCol([flareCol, boreCol]);
-            const origType = toEarthType(row[col].type);
-            row[col] = {
-              ...createTile('sharp_edge', this.rng),
-              goldRushBonus: true,
-              goldRushOriginalType: origType,
-            };
-            this.rowsSinceRushSharp = 0;
-            sharpCol = col;
+            const { col } = pickNextRushLaneCol();
+            if (col !== -1) {
+              const origType = toEarthType(row[col].type);
+              row[col] = {
+                ...createTile('sharp_edge', this.rng),
+                goldRushBonus: true,
+                goldRushOriginalType: origType,
+              };
+              this.rowsSinceRushSharp = 0;
+            }
           }
         }
 
-        if (flareCol === -1 && this.rowsSinceRushFlare >= 2) {
+        if (this.rowsSinceRushFlare >= 2) {
           const chance =
-            this.rowsSinceRushFlare >= 4 ? 1 : (this.rowsSinceRushFlare - 1) * 0.48;
+            this.rowsSinceRushFlare >= 3 ? 1 : 0.55;
           if (this.rng() < chance) {
-            const col = pickDistinctCol([sharpCol, boreCol]);
-            const origType = toEarthType(row[col].type);
-            row[col] = {
-              ...createTile('lantern_flare', this.rng),
-              goldRushBonus: true,
-              goldRushOriginalType: origType,
-            };
-            this.rowsSinceRushFlare = 0;
-            flareCol = col;
+            const { col } = pickNextRushLaneCol();
+            if (col !== -1) {
+              const origType = toEarthType(row[col].type);
+              row[col] = {
+                ...createTile('lantern_flare', this.rng),
+                goldRushBonus: true,
+                goldRushOriginalType: origType,
+              };
+              this.rowsSinceRushFlare = 0;
+            }
           }
         }
 
-        // Bonus gold coin piles during Gold Rush
-        if (this.rng() < 0.55) {
-          const col = 1 + Math.floor(this.rng() * (GRID_COLS - 2));
+        // Bonus gold coin piles spread across horizontal lanes during Gold Rush
+        const placeRushLoot = (preferredLane?: number): number => {
+          const { col, laneIdx } = pickNextRushLaneCol(preferredLane);
           if (
-            col !== sharpCol &&
-            col !== flareCol &&
-            col !== boreCol &&
+            col !== -1 &&
             isPassableOrBreakable(row[col].type) &&
             row[col].type !== 'coffin' &&
             row[col].type !== 'loot'
@@ -762,6 +856,16 @@ export class WorldGenerator {
               goldRushBonus: true,
               goldRushOriginalType: origType,
             };
+            return laneIdx;
+          }
+          return -1;
+        };
+
+        if (this.rng() < 0.75) {
+          const firstLootLane = placeRushLoot();
+          if (firstLootLane !== -1 && this.rng() < 0.45) {
+            const offset = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
+            placeRushLoot((firstLootLane + offset) % PICKUP_LANES.length);
           }
         }
       } else {
@@ -849,7 +953,9 @@ export class WorldGenerator {
     const mid = Math.floor(GRID_COLS / 2);
     const leftHatchCol = Math.max(2, Math.floor(GRID_COLS * 0.22));
     const rightHatchCol = Math.min(GRID_COLS - 3, GRID_COLS - 1 - leftHatchCol);
-    this.rowsSinceLastFlare = 0;
+    for (const state of this.laneStates) {
+      state.rowsSinceFlare = 0;
+    }
 
     const r0 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);

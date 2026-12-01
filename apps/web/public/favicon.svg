@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="moonGlow" cx="38%" cy="32%" r="55%">
+      <stop offset="0%" stop-color="#fde047" stop-opacity="0.34" />
+      <stop offset="65%" stop-color="#1e293b" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#0b0e16" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="stone" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#94a3b8" />
+      <stop offset="55%" stop-color="#64748b" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="blade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="55%" stop-color="#cbd5e1" />
+      <stop offset="100%" stop-color="#64748b" />
+    </linearGradient>
+  </defs>
+
+  <!-- Night-sky rounded badge -->
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="#0d111a" stroke="#334155" stroke-width="2.5" />
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="url(#moonGlow)" />
+
+  <!-- Subtle harvest moon behind tombstone -->
+  <circle cx="20" cy="18" r="7" fill="#fef08a" opacity="0.88" />
+
+  <!-- Arched weathered gravestone -->
+  <path
+    d="M15 50 V26 C15 16 21 11 28 11 C35 11 41 16 41 26 V50 Z"
+    fill="url(#stone)"
+    stroke="#1e293b"
+    stroke-width="2.4"
+    stroke-linejoin="round"
+  />
+  <!-- Top stone rim highlight -->
+  <path
+    d="M18 26 C18 18.5 22.5 14 28 14 C33 14 37.5 17.8 38 24"
+    fill="none"
+    stroke="#e2e8f0"
+    stroke-opacity="0.45"
+    stroke-width="1.8"
+    stroke-linecap="round"
+  />
+  <!-- Engraved cross on gravestone -->
+  <path
+    d="M28 20 V33 M23.5 24.5 H32.5"
+    stroke="#1e293b"
+    stroke-width="2.6"
+    stroke-linecap="round"
+  />
+  <!-- Stone crack -->
+  <path
+    d="M16 37 L21 39 L19 43"
+    fill="none"
+    stroke="#1e293b"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Grave dirt mound -->
+  <path
+    d="M6 52 Q20 43 34 47 Q48 44 58 52 L58 55 C58 58 55 60 51 60 L13 60 C9 60 6 58 6 55 Z"
+    fill="#573722"
+    stroke="#26160c"
+    stroke-width="2.2"
+  />
+  <ellipse cx="22" cy="54" rx="4" ry="2.2" fill="#3a2213" />
+  <ellipse cx="44" cy="55" rx="4.5" ry="2.2" fill="#3a2213" />
+
+  <!-- Shovel planted diagonally in front of the grave -->
+  <g transform="translate(42, 34) rotate(24)">
+    <!-- D-grip handle -->
+    <path
+      d="M-5.5 -24 H5.5 L4.2 -17 H-4.2 Z"
+      fill="none"
+      stroke="#fbbf24"
+      stroke-width="3"
+      stroke-linejoin="round"
+    />
+    <!-- Wooden shaft -->
+    <rect
+      x="-2.4"
+      y="-17"
+      width="4.8"
+      height="25"
+      rx="1.6"
+      fill="#d97706"
+      stroke="#451a03"
+      stroke-width="1.8"
+    />
+    <!-- Steel collar -->
+    <rect x="-3.4" y="6" width="6.8" height="4.2" rx="1.2" fill="#94a3b8" stroke="#1e293b" stroke-width="1.6" />
+    <!-- Pointed steel spade blade -->
+    <path
+      d="M-8 10 H8 L7 19 C6.2 24.5 2.5 27.5 0 29 C-2.5 27.5 -6.2 24.5 -7 19 Z"
+      fill="url(#blade)"
+      stroke="#0f172a"
+      stroke-width="2"
+      stroke-linejoin="round"
+    />
+    <!-- Blade center ridge -->
+    <path d="M0 11 V23" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" />
+  </g>
+
+  <!-- Fresh dirt clod over the tip of the buried spade -->
+  <ellipse cx="34" cy="54.5" rx="6.5" ry="3.4" fill="#6b442a" stroke="#26160c" stroke-width="1.6" />
+</svg>

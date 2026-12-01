@@ -8,6 +8,7 @@ import {
   TILE_SIZE,
 } from './constants';
 import {
+  PICKUP_LANES,
   WorldGenerator,
   carveSubMaskCircle,
   carveSubMaskSweep,
@@ -136,37 +137,51 @@ describe('WorldGenerator', () => {
     expect(hitY).toBeLessThan(6 * TILE_SIZE);
   });
 
-  it('spawns lantern flares and razor shovels regularly without clumping', () => {
+  it('spawns jackhammers, lantern flares, and bore charges evenly across horizontal lanes without clumping', () => {
     const gen = new WorldGenerator(createSeededRng(99));
     const rows = gen.generateRows(0, 145);
 
-    const sharpRows: number[] = [];
-    const flareRows: number[] = [];
+    expect(PICKUP_LANES.length).toBeGreaterThanOrEqual(3);
 
-    for (let r = 10; r < rows.length; r++) {
-      const sharpCount = rows[r].filter((t) => t.type === 'sharp_edge').length;
-      const flareCount = rows[r].filter((t) => t.type === 'lantern_flare').length;
+    for (const lane of PICKUP_LANES) {
+      const sharpRows: number[] = [];
+      const flareRows: number[] = [];
+      const boreRows: number[] = [];
 
-      // Never clump multiple upgrades on the same row
-      expect(sharpCount + flareCount).toBeLessThanOrEqual(1);
-      if (sharpCount === 1) sharpRows.push(r);
-      if (flareCount === 1) flareRows.push(r);
-    }
+      for (let r = 10; r < rows.length; r++) {
+        const laneTiles = rows[r].slice(lane.minCol, lane.maxCol + 1);
+        const sharpCount = laneTiles.filter((t) => t.type === 'sharp_edge').length;
+        const flareCount = laneTiles.filter((t) => t.type === 'lantern_flare').length;
+        const boreCount = laneTiles.filter((t) => t.type === 'bore_bomb').length;
 
-    expect(sharpRows.length).toBeGreaterThanOrEqual(4);
-    expect(flareRows.length).toBeGreaterThanOrEqual(4);
+        // Never clump multiple power-ups in the same horizontal lane on the same row
+        expect(sharpCount + flareCount + boreCount).toBeLessThanOrEqual(1);
+        if (sharpCount === 1) sharpRows.push(r);
+        if (flareCount === 1) flareRows.push(r);
+        if (boreCount === 1) boreRows.push(r);
+      }
 
-    for (let i = 1; i < sharpRows.length; i++) {
-      expect(sharpRows[i] - sharpRows[i - 1]).toBeGreaterThanOrEqual(15);
-      expect(sharpRows[i] - sharpRows[i - 1]).toBeLessThanOrEqual(26);
-    }
-    for (let i = 1; i < flareRows.length; i++) {
-      expect(flareRows[i] - flareRows[i - 1]).toBeGreaterThanOrEqual(17);
-      expect(flareRows[i] - flareRows[i - 1]).toBeLessThanOrEqual(28);
+      // Every horizontal lane receives consistent coverage of all 3 power-ups
+      expect(sharpRows.length).toBeGreaterThanOrEqual(4);
+      expect(flareRows.length).toBeGreaterThanOrEqual(3);
+      expect(boreRows.length).toBeGreaterThanOrEqual(3);
+
+      for (let i = 1; i < sharpRows.length; i++) {
+        expect(sharpRows[i] - sharpRows[i - 1]).toBeGreaterThanOrEqual(20);
+        expect(sharpRows[i] - sharpRows[i - 1]).toBeLessThanOrEqual(32);
+      }
+      for (let i = 1; i < flareRows.length; i++) {
+        expect(flareRows[i] - flareRows[i - 1]).toBeGreaterThanOrEqual(22);
+        expect(flareRows[i] - flareRows[i - 1]).toBeLessThanOrEqual(34);
+      }
+      for (let i = 1; i < boreRows.length; i++) {
+        expect(boreRows[i] - boreRows[i - 1]).toBeGreaterThanOrEqual(23);
+        expect(boreRows[i] - boreRows[i - 1]).toBeLessThanOrEqual(36);
+      }
     }
   });
 
-  it('dramatically increases flare and jackhammer spawns during Gold Rush', () => {
+  it('dramatically increases flare, jackhammer, and bore charge spawns during Gold Rush', () => {
     const normalGen = new WorldGenerator(createSeededRng(77));
     const rushGen = new WorldGenerator(createSeededRng(77));
 
@@ -183,10 +198,10 @@ describe('WorldGenerator', () => {
     const normalBores = countType(normalRows, 'bore_bomb');
     const rushBores = countType(rushRows, 'bore_bomb');
 
-    expect(normalBores).toBeGreaterThanOrEqual(3);
-    expect(rushBores).toBeGreaterThanOrEqual(normalBores * 15);
-    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 3);
-    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 3);
+    expect(normalBores).toBeGreaterThanOrEqual(9);
+    expect(rushBores).toBeGreaterThanOrEqual(normalBores * 8);
+    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 2);
+    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 2);
 
     // Bore Charges should make up ~50-75% of Gold Rush utility pickups
     const totalRushPickups = rushBores + rushFlares + rushSharps;
@@ -207,9 +222,9 @@ describe('WorldGenerator', () => {
     );
 
     expect(remainingBonusTags).toBe(0);
-    expect(remainingFlares).toBeLessThanOrEqual(normalFlares + 3);
-    expect(remainingSharps).toBeLessThanOrEqual(normalSharps + 3);
-    expect(remainingBores).toBeLessThanOrEqual(normalBores + 3);
+    expect(remainingFlares).toBeLessThanOrEqual(normalFlares + 4);
+    expect(remainingSharps).toBeLessThanOrEqual(normalSharps + 4);
+    expect(remainingBores).toBeLessThanOrEqual(normalBores + 4);
   });
 
   it('never generates unjumpable boulder stacks or sealed dead-end pockets across chunks', () => {

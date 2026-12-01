@@ -1969,7 +1969,7 @@ export class DiggerGameEngine {
     } else {
       this.stallTimer += dt;
       if (this.stallTimer > STALL_GRACE_SECONDS) {
-        stallRamp = Math.min(1, (this.stallTimer - STALL_GRACE_SECONDS) / 2.2);
+        stallRamp = Math.min(1, (this.stallTimer - STALL_GRACE_SECONDS) / 2.8);
         const creepSpeed =
           STALL_CREEP_BASE_SPEED + stallRamp * (STALL_CREEP_MAX_SPEED - STALL_CREEP_BASE_SPEED);
         const maxCreep = CANVAS_HEIGHT * 0.42 - 18;
@@ -1982,15 +1982,15 @@ export class DiggerGameEngine {
       }
     }
 
-    // 1. Cave-In Ceiling descent (faster baseline + accelerates aggressively when stalling)
+    // 1. Cave-In Ceiling descent (balanced middle-ground baseline + gentler stall acceleration)
     if (!this.nearEscapeHatch) {
-      const baseSpeed = Math.min(112, 44 + depth * 0.22);
-      const stallBonus = stallRamp > 0 ? (32 + stallRamp * 68) : 0;
+      const baseSpeed = Math.min(98, 39 + depth * 0.19);
+      const stallBonus = stallRamp > 0 ? 20 + stallRamp * 46 : 0;
       this.collapseY += (baseSpeed + stallBonus) * dt;
-      // Tighter rubberband so the mobsters stay close overhead (and close in fast on stall)
-      const minTrailY = this.cameraY - (145 - stallRamp * 110);
+      // Balanced rubberband so mobsters keep steady pressure without feeling unfair
+      const minTrailY = this.cameraY - (175 - stallRamp * 95);
       if (this.collapseY < minTrailY) {
-        this.collapseY += (minTrailY - this.collapseY) * Math.min(1, dt * (1.8 + stallRamp * 2.2));
+        this.collapseY += (minTrailY - this.collapseY) * Math.min(1, dt * (1.55 + stallRamp * 1.6));
       }
     }
 
@@ -2007,7 +2007,7 @@ export class DiggerGameEngine {
       }
     }
 
-    // 2. Gangster Spotlight tracks faster, reaches deeper, and sweeps wider
+    // 2. Gangster Spotlight tracks the top opening with a fair reaction window
     const rawOriginWorldY = Math.max(
       SURFACE_GROUND_ROW * TILE_SIZE,
       Math.max(this.cameraY, this.collapseY + 2)
@@ -2017,23 +2017,23 @@ export class DiggerGameEngine {
       rawOriginWorldY,
       this.player.x + PLAYER_WIDTH / 2
     );
-    this.spotlightX += (span.centerX - this.spotlightX) * Math.min(1, dt * 9.5);
+    this.spotlightX += (span.centerX - this.spotlightX) * Math.min(1, dt * 7.8);
 
     if (this.flareBlindTimer > 0 || this.activeFlares.length > 0 || this.nearEscapeHatch) {
       this.suspicion = Math.max(0, this.suspicion - 35 * dt);
       return;
     }
 
-    const maxWobble = Math.max(0, Math.min(12, span.halfWidth - 6));
-    const beamCenterX = this.spotlightX + Math.sin(this.time * 3.8) * maxWobble;
+    const maxWobble = Math.max(0, Math.min(11, span.halfWidth - 7));
+    const beamCenterX = this.spotlightX + Math.sin(this.time * 3.5) * maxWobble;
     const playerCenterX = this.player.x + PLAYER_WIDTH / 2;
     const playerHeadY = this.player.y + 8;
-    const topHalf = Math.min(20, Math.max(6, span.halfWidth - 2));
+    const topHalf = Math.min(18, Math.max(6, span.halfWidth - 2));
     const rayTopX =
-      beamCenterX + Math.max(-topHalf, Math.min(topHalf, (playerCenterX - beamCenterX) * 0.3));
-    const rayHitY = castSpotlightRayY(this.rows, rayTopX, playerCenterX, span.openingY, 400);
+      beamCenterX + Math.max(-topHalf, Math.min(topHalf, (playerCenterX - beamCenterX) * 0.28));
+    const rayHitY = castSpotlightRayY(this.rows, rayTopX, playerCenterX, span.openingY, 365);
     const inSpotlightCone =
-      Math.abs(playerCenterX - beamCenterX) < 78 &&
+      Math.abs(playerCenterX - beamCenterX) < 66 &&
       playerHeadY >= span.openingY - 8 &&
       playerHeadY <= rayHitY + 10;
 
@@ -2072,7 +2072,7 @@ export class DiggerGameEngine {
           this.triggerMobBark('immortal', 'angry', 2.8);
         }
       } else {
-        this.suspicion = Math.min(100, this.suspicion + 55 * dt);
+        this.suspicion = Math.min(100, this.suspicion + 32 * dt);
         if (this.suspicion > 55) {
           soundFx.playWarning();
         }
@@ -2081,7 +2081,7 @@ export class DiggerGameEngine {
         }
       }
     } else {
-      this.suspicion = Math.max(0, this.suspicion - 24 * dt);
+      this.suspicion = Math.max(0, this.suspicion - 30 * dt);
       if (this.mobBarkCooldown <= 0 && !this.mobBark && Math.random() < dt * 0.28) {
         this.triggerMobBark('ambient', 'angry', 2.7);
       }
@@ -2421,102 +2421,88 @@ export class DiggerGameEngine {
     for (let r = startRow; r <= endRow; r++) {
       const row = this.rows[r];
       if (!row) continue;
-      if (row.some((t) => t.type === 'escape_hatch' || t.type === 'crypt_brick' || t.type === 'pipe')) {
-        continue;
+
+      // Skip checkpoint chambers (escape hatches or interior crypt_brick floors),
+      // while allowing regular Crypts rows that only have crypt_brick on outer walls (col 0 / GRID_COLS - 1)
+      let skipRow = false;
+      for (let c = 0; c < GRID_COLS; c++) {
+        const t = row[c].type;
+        if (t === 'escape_hatch' || (t === 'crypt_brick' && c > 0 && c < GRID_COLS - 1)) {
+          skipRow = true;
+          break;
+        }
       }
+      if (skipRow) continue;
 
       const rel = r - startRow;
       const earthCols: number[] = [];
-      for (let c = minBoostCol; c <= maxBoostCol; c++) {
+      const outerEarthCols: number[] = [];
+      for (let c = 1; c < GRID_COLS - 1; c++) {
         const type = row[c].type;
         if (type === 'dirt' || type === 'clay' || type === 'rock') {
-          earthCols.push(c);
+          if (c >= minBoostCol && c <= maxBoostCol) {
+            earthCols.push(c);
+          } else {
+            outerEarthCols.push(c);
+          }
         }
       }
 
-      // Inject both a Jackhammer and a Flare into separate earth blocks on rows ahead
-      const pickRandomCol = (): number | null => {
-        if (earthCols.length === 0) return null;
-        const idx = Math.floor(Math.random() * earthCols.length);
-        return earthCols.splice(idx, 1)[0];
+      const pickFrom = (pool: number[]): number | null => {
+        if (pool.length === 0) return null;
+        const idx = Math.floor(Math.random() * pool.length);
+        return pool.splice(idx, 1)[0];
       };
 
-      // Make Bore Charges the star of Gold Rush (~60-65% of spawns) for big chain detonations
-      if (!row.some((t) => t.type === 'bore_bomb')) {
-        const col = pickRandomCol();
-        if (col !== null) {
-          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
-          row[col] = {
-            type: 'bore_bomb',
-            hp: 0,
-            maxHp: 0,
-            variant: Math.floor(Math.random() * 4),
-            goldRushBonus: true,
-            goldRushOriginalType: orig,
-          };
+      const windowHasType = (type: Tile['type']): boolean => {
+        for (let c = minBoostCol; c <= maxBoostCol; c++) {
+          if (row[c].type === type) return true;
         }
+        return false;
+      };
+
+      const injectBonus = (col: number | null, type: PickupTileType): void => {
+        if (col === null) return;
+        const orig = row[col].type as 'dirt' | 'clay' | 'rock';
+        row[col] = {
+          type,
+          hp: 0,
+          maxHp: 0,
+          variant: Math.floor(Math.random() * 4),
+          goldRushBonus: true,
+          goldRushOriginalType: orig,
+        };
+      };
+
+      // Make Bore Detonators the star of Gold Rush (~60-65% of spawns) for big chain detonations
+      if (!windowHasType('bore_bomb')) {
+        injectBonus(pickFrom(earthCols), 'bore_bomb');
       }
 
       if (rel % 4 === 2) {
-        const col2 = pickRandomCol();
-        if (col2 !== null) {
-          const orig = row[col2].type as 'dirt' | 'clay' | 'rock';
-          row[col2] = {
-            type: 'bore_bomb',
-            hp: 0,
-            maxHp: 0,
-            variant: Math.floor(Math.random() * 4),
-            goldRushBonus: true,
-            goldRushOriginalType: orig,
-          };
-        }
+        injectBonus(pickFrom(earthCols), 'bore_bomb');
       }
 
-      // Mix in Jackhammers and Flares every 3 rows so they're plentiful without flooding the shaft
-      if (rel % 3 === 0 && !row.some((t) => t.type === 'sharp_edge')) {
-        const col = pickRandomCol();
-        if (col !== null) {
-          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
-          row[col] = {
-            type: 'sharp_edge',
-            hp: 0,
-            maxHp: 0,
-            variant: Math.floor(Math.random() * 4),
-            goldRushBonus: true,
-            goldRushOriginalType: orig,
-          };
-        }
+      // Also populate outer cavern lanes so blasting sideways keeps chaining cleanly
+      if (rel % 2 === 1) {
+        injectBonus(pickFrom(outerEarthCols), 'bore_bomb');
       }
 
-      if (rel % 3 === 1 && !row.some((t) => t.type === 'lantern_flare')) {
-        const col = pickRandomCol();
-        if (col !== null) {
-          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
-          row[col] = {
-            type: 'lantern_flare',
-            hp: 0,
-            maxHp: 0,
-            variant: Math.floor(Math.random() * 4),
-            goldRushBonus: true,
-            goldRushOriginalType: orig,
-          };
-        }
+      // Mix in Jackhammers and Flares every 3 rows inside Rick's window
+      if (rel % 3 === 0 && !windowHasType('sharp_edge')) {
+        injectBonus(pickFrom(earthCols), 'sharp_edge');
       }
 
-      // Also sprinkle extra coin piles every 3 rows in a remaining earth block
+      if (rel % 3 === 1 && !windowHasType('lantern_flare')) {
+        injectBonus(pickFrom(earthCols), 'lantern_flare');
+      }
+
+      // Sprinkle extra 2x coin piles across Rick's window and outer lanes
+      if (rel % 2 === 0) {
+        injectBonus(pickFrom(earthCols), 'loot');
+      }
       if (rel % 3 === 2) {
-        const col = pickRandomCol();
-        if (col !== null) {
-          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
-          row[col] = {
-            type: 'loot',
-            hp: 0,
-            maxHp: 0,
-            variant: Math.floor(Math.random() * 4),
-            goldRushBonus: true,
-            goldRushOriginalType: orig,
-          };
-        }
+        injectBonus(pickFrom(outerEarthCols), 'loot');
       }
     }
   }

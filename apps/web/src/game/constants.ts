@@ -35,9 +35,9 @@ export const GOLD_RUSH_LOOT_CHARGE = 6;
 export const GOLD_RUSH_GOLD_TEETH_CHARGE = 4;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;
 
-export const STALL_GRACE_SECONDS = 2.0;
-export const STALL_CREEP_BASE_SPEED = 52;
-export const STALL_CREEP_MAX_SPEED = 118;
+export const STALL_GRACE_SECONDS = 2.75;
+export const STALL_CREEP_BASE_SPEED = 36;
+export const STALL_CREEP_MAX_SPEED = 86;
 
 export const STRATA_CONFIG: Record<
   StratumId,
