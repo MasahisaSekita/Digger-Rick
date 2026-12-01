@@ -1,4 +1,55 @@
 export type DigMaterial = 'dirt' | 'root' | 'wood' | 'stone' | 'clang';
+export type MusicMode = 'none' | 'moonshine' | 'mushroom' | 'enlightened';
+
+const MUSIC_STEP_SEC = 60 / 132 / 4; // 132 BPM 16th notes (~113.6ms)
+const MUSIC_LOOP_STEPS = 32;
+
+// 2-bar D-minor / Dorian progression shared across Moonshine, Mushroom & Enlightened stems
+const MOONSHINE_BASS_NOTES: readonly (number | null)[] = [
+  // Bar 1: Dm7 -> F6
+  73.42, null, 110.0, null, 87.31, null, 110.0, null,
+  73.42, null, 87.31, null, 98.0, null, 110.0, null,
+  // Bar 2: Gm7 -> A7
+  98.0, null, 146.83, null, 116.54, null, 98.0, null,
+  110.0, null, 82.41, null, 110.0, null, 138.59, null,
+];
+
+const MOONSHINE_CHORD_STABS: Readonly<Record<number, readonly number[]>> = {
+  2: [293.66, 349.23, 440.0], // Dm
+  6: [293.66, 349.23, 440.0],
+  10: [349.23, 440.0, 523.25], // F
+  14: [349.23, 440.0, 523.25],
+  18: [392.0, 466.16, 587.33], // Gm
+  22: [392.0, 466.16, 587.33],
+  26: [329.63, 392.0, 554.37], // A7
+  30: [329.63, 440.0, 554.37],
+};
+
+// Hypnotic psychedelic spore arpeggio locked to the exact same harmony
+const MUSHROOM_ARP_NOTES: readonly (number | null)[] = [
+  // Bar 1 (Dm9 / Fmaj7)
+  293.66, 349.23, 440.0, 523.25, 659.25, 523.25, 440.0, 349.23,
+  293.66, 440.0, 523.25, 659.25, 587.33, 523.25, 440.0, 349.23,
+  // Bar 2 (Gm7 / A7)
+  392.0, 466.16, 587.33, 698.46, 659.25, 587.33, 466.16, 392.0,
+  440.0, 554.37, 659.25, 783.99, 659.25, 554.37, 440.0, 329.63,
+];
+
+// Soaring epic lead melody added when Moonshine + Mushrooms fuse into Enlightened
+const ENLIGHTENED_LEAD_NOTES: Readonly<Record<number, { freq: number; steps: number }>> = {
+  0: { freq: 587.33, steps: 3 }, // D5
+  3: { freq: 698.46, steps: 3 }, // F5
+  6: { freq: 880.0, steps: 2 }, // A5
+  8: { freq: 1046.5, steps: 3 }, // C6
+  11: { freq: 880.0, steps: 3 }, // A5
+  14: { freq: 783.99, steps: 2 }, // G5
+  16: { freq: 698.46, steps: 2 }, // F5
+  18: { freq: 783.99, steps: 2 }, // G5
+  20: { freq: 932.33, steps: 4 }, // Bb5
+  24: { freq: 880.0, steps: 3 }, // A5
+  27: { freq: 659.25, steps: 2 }, // E5
+  29: { freq: 554.37, steps: 3 }, // C#5
+};
 
 class SoundFX {
   private ctx: AudioContext | null = null;
@@ -6,6 +57,10 @@ class SoundFX {
   private lastWarningAt = 0;
   private lastSteamAt = 0;
   private lastGravelAt = 0;
+  private musicBus: GainNode | null = null;
+  private musicMode: MusicMode = 'none';
+  private musicStep = 0;
+  private nextStepTime = 0;
 
   isMuted(): boolean {
     return this.muted;
@@ -13,11 +68,20 @@ class SoundFX {
 
   setMuted(value: boolean): void {
     this.muted = value;
+    this.syncMusicMute();
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    this.syncMusicMute();
     return this.muted;
+  }
+
+  private syncMusicMute(): void {
+    if (this.muted && this.musicBus && this.ctx) {
+      this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
+      this.musicMode = 'none';
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -628,6 +692,249 @@ class SoundFX {
       osc.start(t);
       osc.stop(t + 0.26);
     });
+  }
+
+  private ensureMusicBus(ctx: AudioContext): GainNode {
+    if (!this.musicBus) {
+      const bus = ctx.createGain();
+      bus.gain.setValueAtTime(0.0001, ctx.currentTime);
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-14, ctx.currentTime);
+      comp.knee.setValueAtTime(12, ctx.currentTime);
+      comp.ratio.setValueAtTime(5, ctx.currentTime);
+      comp.attack.setValueAtTime(0.005, ctx.currentTime);
+      comp.release.setValueAtTime(0.14, ctx.currentTime);
+      bus.connect(comp);
+      comp.connect(ctx.destination);
+      this.musicBus = bus;
+    }
+    return this.musicBus;
+  }
+
+  updateMusic(mode: MusicMode): void {
+    if (this.muted || mode === 'none') {
+      if (this.musicMode !== 'none' && this.musicBus && this.ctx) {
+        this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.06);
+      }
+      this.musicMode = 'none';
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const bus = this.ensureMusicBus(ctx);
+    const now = ctx.currentTime;
+
+    if (this.musicMode === 'none') {
+      this.musicStep = 0;
+      this.nextStepTime = now + 0.04;
+    } else if (this.nextStepTime < now - 0.15) {
+      this.nextStepTime = now + 0.02;
+    }
+    this.musicMode = mode;
+
+    const targetGain = mode === 'enlightened' ? 0.56 : 0.44;
+    bus.gain.setTargetAtTime(targetGain, now, 0.08);
+
+    const scheduleAhead = now + 0.12;
+    while (this.nextStepTime < scheduleAhead) {
+      this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, mode);
+      this.nextStepTime += MUSIC_STEP_SEC;
+      this.musicStep = (this.musicStep + 1) % MUSIC_LOOP_STEPS;
+    }
+  }
+
+  private scheduleMusicStep(
+    ctx: AudioContext,
+    bus: GainNode,
+    step: number,
+    baseTime: number,
+    mode: Exclude<MusicMode, 'none'>
+  ): void {
+    const playMoonshine = mode === 'moonshine' || mode === 'enlightened';
+    const playMushroom = mode === 'mushroom' || mode === 'enlightened';
+    const isEnlightened = mode === 'enlightened';
+
+    // Subtle swing on off-beat 16ths gives Moonshine / Enlightened a lively noir bounce
+    const t = baseTime + (playMoonshine && step % 2 === 1 ? 0.011 : 0);
+
+    // 1. Nausea I (Moonshine): Prohibition stride bass & off-beat ragtime chops
+    if (playMoonshine) {
+      const bassFreq = MOONSHINE_BASS_NOTES[step];
+      if (bassFreq) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(bassFreq, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(isEnlightened ? 0.13 : 0.15, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(t);
+        osc.stop(t + 0.2);
+      }
+
+      const chord = MOONSHINE_CHORD_STABS[step];
+      if (chord) {
+        for (let i = 0; i < chord.length; i++) {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(chord[i], t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.042, t + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+          osc.connect(g);
+          g.connect(bus);
+          osc.start(t);
+          osc.stop(t + 0.13);
+        }
+      }
+    }
+
+    // 2. Nausea II (Mushroom): Trippy swirling minor-9th arpeggio & dreamy pad
+    if (playMushroom) {
+      const arpFreq = MUSHROOM_ARP_NOTES[step];
+      if (arpFreq) {
+        const oscA = ctx.createOscillator();
+        const oscB = ctx.createOscillator();
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+
+        oscA.type = 'sine';
+        oscB.type = 'triangle';
+        oscA.frequency.setValueAtTime(arpFreq, t);
+        oscB.frequency.setValueAtTime(arpFreq * 1.005, t); // warm chorus shimmer
+
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(5.5, t);
+        lfoGain.gain.setValueAtTime(6, t);
+        lfo.connect(lfoGain);
+        lfoGain.connect(oscA.frequency);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(isEnlightened ? 2100 : 1450, t);
+
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(isEnlightened ? 0.055 : 0.075, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+
+        oscA.connect(filter);
+        oscB.connect(filter);
+        filter.connect(g);
+        g.connect(bus);
+
+        lfo.start(t);
+        oscA.start(t);
+        oscB.start(t);
+        lfo.stop(t + 0.19);
+        oscA.stop(t + 0.19);
+        oscB.stop(t + 0.19);
+      }
+
+      if (step === 0 || step === 16) {
+        const padNotes = step === 0 ? [146.83, 220.0] : [196.0, 293.66];
+        for (const freq of padNotes) {
+          const pad = ctx.createOscillator();
+          const g = ctx.createGain();
+          pad.type = 'sine';
+          pad.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.05, t + 0.35);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 1.7);
+          pad.connect(g);
+          g.connect(bus);
+          pad.start(t);
+          pad.stop(t + 1.75);
+        }
+      }
+    }
+
+    // 3. Enlightened Epic Layer (combined Moonshine + Mushrooms + driving drums + soaring lead!)
+    if (isEnlightened) {
+      // Quarter-note kick punch
+      if (step % 4 === 0) {
+        const kick = ctx.createOscillator();
+        const kg = ctx.createGain();
+        kick.type = 'sine';
+        kick.frequency.setValueAtTime(140, t);
+        kick.frequency.exponentialRampToValueAtTime(38, t + 0.11);
+        kg.gain.setValueAtTime(0.22, t);
+        kg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        kick.connect(kg);
+        kg.connect(bus);
+        kick.start(t);
+        kick.stop(t + 0.13);
+      }
+
+      // Snare backbeat on beats 2 & 4
+      if (step % 8 === 4) {
+        const snare = this.createNoiseSource(ctx, 0.1, 0.3);
+        const sf = ctx.createBiquadFilter();
+        sf.type = 'bandpass';
+        sf.frequency.setValueAtTime(1450, t);
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(0.11, t);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+        snare.connect(sf);
+        sf.connect(sg);
+        sg.connect(bus);
+        snare.start(t);
+      }
+
+      // Driving off-beat hi-hats + turn-around fills
+      if (step % 2 === 1 || step >= 30) {
+        const hat = this.createNoiseSource(ctx, 0.045, 0.25);
+        const hf = ctx.createBiquadFilter();
+        hf.type = 'highpass';
+        hf.frequency.setValueAtTime(6200, t);
+        const hg = ctx.createGain();
+        hg.gain.setValueAtTime(step % 4 === 2 || step >= 30 ? 0.055 : 0.035, t);
+        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        hat.connect(hf);
+        hf.connect(hg);
+        hg.connect(bus);
+        hat.start(t);
+      }
+
+      // Heroic synth lead melody + octave sparkle
+      const lead = ENLIGHTENED_LEAD_NOTES[step];
+      if (lead) {
+        const dur = lead.steps * MUSIC_STEP_SEC;
+        const leadOsc = ctx.createOscillator();
+        const octOsc = ctx.createOscillator();
+        const leadFilter = ctx.createBiquadFilter();
+        const lg = ctx.createGain();
+
+        leadOsc.type = 'sawtooth';
+        octOsc.type = 'triangle';
+        leadOsc.frequency.setValueAtTime(lead.freq, t);
+        octOsc.frequency.setValueAtTime(lead.freq * 0.5, t);
+
+        leadFilter.type = 'lowpass';
+        leadFilter.Q.setValueAtTime(2.4, t);
+        leadFilter.frequency.setValueAtTime(2600, t);
+        leadFilter.frequency.exponentialRampToValueAtTime(950, t + dur);
+
+        lg.gain.setValueAtTime(0.001, t);
+        lg.gain.linearRampToValueAtTime(0.068, t + 0.018);
+        lg.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.04);
+
+        leadOsc.connect(leadFilter);
+        octOsc.connect(leadFilter);
+        leadFilter.connect(lg);
+        lg.connect(bus);
+
+        leadOsc.start(t);
+        octOsc.start(t);
+        leadOsc.stop(t + dur + 0.05);
+        octOsc.stop(t + dur + 0.05);
+      }
+    }
   }
 }
 

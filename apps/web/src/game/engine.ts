@@ -1,4 +1,4 @@
-import { soundFx, type DigMaterial } from './audio';
+import { soundFx, type DigMaterial, type MusicMode } from './audio';
 import {
   BRUSH_RADIUS,
   CANVAS_HEIGHT,
@@ -272,6 +272,7 @@ export class DiggerGameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    soundFx.updateMusic('none');
     this.canvas = null;
     this.ctx = null;
   }
@@ -310,6 +311,7 @@ export class DiggerGameEngine {
   togglePause(): void {
     if (this.phase === 'playing') {
       this.phase = 'paused';
+      soundFx.updateMusic('none');
       this.emitHud();
     } else if (this.phase === 'paused') {
       this.phase = 'playing';
@@ -490,14 +492,26 @@ export class DiggerGameEngine {
     this.time += dt;
 
     if (this.phase === 'dying') {
+      soundFx.updateMusic('none');
       this.updateDeathSequence(dt);
       this.updateEffects(dt);
       return;
     }
 
     if (this.phase !== 'playing') {
+      soundFx.updateMusic('none');
       return;
     }
+
+    const musicMode: MusicMode =
+      this.moonshineTimer > 0 && this.nauseaTimer > 0
+        ? 'enlightened'
+        : this.moonshineTimer > 0
+        ? 'moonshine'
+        : this.nauseaTimer > 0
+        ? 'mushroom'
+        : 'none';
+    soundFx.updateMusic(musicMode);
 
     this.durationSeconds += dt;
     if (this.digCooldown > 0) this.digCooldown = Math.max(0, this.digCooldown - dt);
