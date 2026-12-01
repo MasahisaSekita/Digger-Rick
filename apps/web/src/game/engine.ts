@@ -713,17 +713,22 @@ export class DiggerGameEngine {
       }
     }
 
-    // Punchy landing thump & golden dust burst after a high-speed Gold Rush plummet
-    if (!wasGrounded && this.player.grounded && impactSpeed > MAX_FALL_SPEED + 120) {
-      const thump = Math.min(6.5, 2 + (impactSpeed - MAX_FALL_SPEED) / 140);
-      this.shakeAmount = Math.max(this.shakeAmount, thump);
-      soundFx.playDig('stone');
-      this.spawnParticles(
-        this.player.x + PLAYER_WIDTH / 2,
-        this.player.y + PLAYER_HEIGHT,
-        '#fde047',
-        10
-      );
+    // Landing thump after falls (subtle on normal landings, heavy shockwave on Gold Rush drops)
+    if (!wasGrounded && this.player.grounded && impactSpeed > 180) {
+      if (impactSpeed > MAX_FALL_SPEED + 120) {
+        const thump = Math.min(6.5, 2 + (impactSpeed - MAX_FALL_SPEED) / 140);
+        this.shakeAmount = Math.max(this.shakeAmount, thump);
+        soundFx.playLand(true);
+        soundFx.playDig('stone');
+        this.spawnParticles(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y + PLAYER_HEIGHT,
+          '#fde047',
+          10
+        );
+      } else if (impactSpeed > 260) {
+        soundFx.playLand(false);
+      }
     }
 
     // Depth tracking & checkpoint milestone check
@@ -962,6 +967,7 @@ export class DiggerGameEngine {
     const radius = this.sharpEdgeTimer > 0 || isPower ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
 
     // 0. Mouse hold-click / right-click directional carving (always clamped to shovel reach around Rick)
+    let didSwingInAir = false;
     if (
       this.controlMode === 'mouse_keyboard' &&
       aimTarget &&
@@ -972,6 +978,7 @@ export class DiggerGameEngine {
       if (this.carveBrushAt(aimTarget.brushX, aimTarget.brushY, radius, damage, isPower, cooldown)) {
         return;
       }
+      didSwingInAir = true;
     }
 
     // 1. Keyboard directional digging: Down, Left, Right, Diagonal (S+A/D), or Space Power Strike
@@ -984,7 +991,19 @@ export class DiggerGameEngine {
       }
       const bx = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(this.player.aimAngle) * 28));
       const by = Math.max(8, py + Math.sin(this.player.aimAngle) * 28);
-      this.carveBrushAt(bx, by, radius, damage, isPower, cooldown);
+      if (this.carveBrushAt(bx, by, radius, damage, isPower, cooldown)) {
+        return;
+      }
+      // Only play empty-air swing sound/animation on explicit downward/power swings (avoid spam while walking)
+      if (this.controls.down || isKeyPower) {
+        didSwingInAir = true;
+      }
+    }
+
+    if (didSwingInAir) {
+      this.digCooldown = cooldown;
+      this.player.digSwingTimer = 0.17;
+      soundFx.playSwing(isPower, this.sharpEdgeTimer > 0);
     }
   }
 
@@ -1254,7 +1273,7 @@ export class DiggerGameEngine {
       }
       if (tile.fuseTimer === undefined) {
         tile.fuseTimer = 1.05;
-        soundFx.playDig('wood');
+        soundFx.playFuseHiss();
         this.addFloatingText(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE, 'FUSE LIT!', '#f97316');
       }
       return;
@@ -1409,6 +1428,7 @@ export class DiggerGameEngine {
       this.spawnParticles(worldX, worldY, '#34d399', 14);
       if (hadNausea) {
         this.nauseaTimer = combinedDuration;
+        soundFx.playEnlightened();
         this.spawnParticles(worldX, worldY, '#e879f9', 10);
         this.addFloatingText(
           worldX,
@@ -1429,6 +1449,7 @@ export class DiggerGameEngine {
         const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, 7.0);
         this.moonshineTimer = tripDuration;
         this.nauseaTimer = tripDuration;
+        soundFx.playEnlightened();
         this.spawnParticles(worldX, worldY, '#38bdf8', 10);
         this.addFloatingText(
           worldX,
@@ -1607,6 +1628,7 @@ export class DiggerGameEngine {
           tile.fuseTimer -= dt;
           if (tile.fuseTimer <= 0) {
             row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0 };
+            soundFx.playGravelCrumble();
             this.fallingRubble.push({
               x: c * TILE_SIZE + TILE_SIZE / 2,
               y: r * TILE_SIZE + TILE_SIZE / 2,
@@ -1630,6 +1652,9 @@ export class DiggerGameEngine {
             const tileCx = c * TILE_SIZE + TILE_SIZE / 2;
             const tileCy = r * TILE_SIZE + TILE_SIZE / 2;
             const halfW = 14;
+            if (Math.hypot(tileCx - pxCenter, tileCy - pyCenter) < 260) {
+              soundFx.playSteamVent(false);
+            }
 
             for (const dir of openDirs) {
               const reach = getSteamJetReachPx(this.rows, r, c, dir);
@@ -1715,6 +1740,9 @@ export class DiggerGameEngine {
         rubble.x < -20 ||
         rubble.x > PLAYFIELD_WIDTH + 20
       ) {
+        if (isSubCellSolid(this.rows, rSubRow, rSubCol) && Math.abs(rubble.y - pyCenter) < 360) {
+          soundFx.playGravelCrumble();
+        }
         this.spawnParticles(rubble.x, rubble.y, '#8b7b6b', 6);
         this.fallingRubble.splice(i, 1);
       }
@@ -2609,6 +2637,7 @@ export class DiggerGameEngine {
       this.player.vx = 0;
       this.player.vy = 0;
       this.shakeAmount = 12;
+      soundFx.playExplosion();
       this.spawnParticles(px, py, '#78716c', 22);
       this.spawnParticles(px, py, '#57534e', 14);
       this.addFloatingText(px, py - 24, 'SQUASHED!', '#f87171');
@@ -2616,12 +2645,14 @@ export class DiggerGameEngine {
       this.player.vx = 0;
       this.player.vy = 0;
       this.shakeAmount = 7;
+      soundFx.playSteamVent(true);
       this.spawnParticles(px, py, '#f1f5f9', 24);
       this.addFloatingText(px, py - 24, 'SCALDED!', '#fb7185');
     } else if (cause === 'spotlight') {
       this.player.vx = 0;
       this.player.vy = 0;
       this.shakeAmount = 8;
+      soundFx.playWarning();
       this.addFloatingText(px, py - 28, 'FREEZE!', '#ef4444');
     } else if (cause === 'tommy_gun') {
       this.player.vx = -65;
@@ -2706,7 +2737,7 @@ export class DiggerGameEngine {
       this.goldRushTimer = GOLD_RUSH_DURATION;
       this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
       this.shakeAmount = Math.max(this.shakeAmount, 4.5);
-      soundFx.playCheckpoint();
+      soundFx.playGoldRush();
       this.addFloatingText(
         this.player.x + PLAYER_WIDTH / 2,
         this.player.y - 18,
