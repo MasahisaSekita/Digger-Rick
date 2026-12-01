@@ -302,12 +302,12 @@ body {
     opacity: 1;
   }
   50% {
-    opacity: 0.25;
+    opacity: 0.45;
   }
 }
 
 .gold-rush-ending {
-  animation: goldRushFlicker 0.22s steps(2, end) infinite;
+  animation: goldRushFlicker 0.36s ease-in-out infinite;
 }
 
 .controls-list {

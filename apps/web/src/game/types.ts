@@ -125,6 +125,22 @@ export interface FloatingText {
   maxLife: number;
 }
 
+export type PickupTileType = 'loot' | 'sharp_edge' | 'lantern_flare' | 'bore_bomb';
+
+export interface FallingPickup {
+  type: PickupTileType;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vrot: number;
+  variant: number;
+  settled?: boolean;
+  goldRushBonus?: boolean;
+  goldRushOriginalType?: 'dirt' | 'clay' | 'rock';
+}
+
 export interface FallingRubble {
   x: number;
   y: number;
@@ -244,6 +260,7 @@ export interface RenderState {
   particles: Particle[];
   floatingTexts: FloatingText[];
   fallingRubble: FallingRubble[];
+  fallingPickups: FallingPickup[];
   nearEscapeHatch: boolean;
   depthMeters: number;
   deathSequence: DeathSequence | null;

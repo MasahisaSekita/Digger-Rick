@@ -54,6 +54,7 @@ import type {
   ControlMode,
   DeathSequence,
   DiscardedTool,
+  FallingPickup,
   FallingRubble,
   FlareBurst,
   FlareProjectile,
@@ -63,6 +64,7 @@ import type {
   MobBark,
   MobBarkTone,
   Particle,
+  PickupTileType,
   PlayerState,
   RicochetBullet,
   RunStats,
@@ -79,6 +81,27 @@ export interface ControlState {
 }
 
 const PLAYFIELD_WIDTH = GRID_COLS * TILE_SIZE;
+const MAX_CHAIN_DEPTH = 6;
+const MAX_PENDING_CHAIN_BLASTS = 10;
+
+function isPickupTileType(type: Tile['type']): type is PickupTileType {
+  return (
+    type === 'loot' ||
+    type === 'sharp_edge' ||
+    type === 'lantern_flare' ||
+    type === 'bore_bomb'
+  );
+}
+
+interface PendingChainBlast {
+  row: number;
+  col: number;
+  kind: 'bore_bomb' | 'dynamite';
+  timer: number;
+  golden: boolean;
+  safeForPlayer: boolean;
+  chainDepth: number;
+}
 
 export class DiggerGameEngine {
   private canvas: HTMLCanvasElement | null = null;
@@ -129,11 +152,13 @@ export class DiggerGameEngine {
   private particles: Particle[] = [];
   private floatingTexts: FloatingText[] = [];
   private fallingRubble: FallingRubble[] = [];
+  private fallingPickups: FallingPickup[] = [];
   private activeFlares: FlareProjectile[] = [];
   private flareBursts: FlareBurst[] = [];
   private discardedTools: DiscardedTool[] = [];
   private ricochetBullets: RicochetBullet[] = [];
   private boreBlasts: BoreBlastEffect[] = [];
+  private pendingChainBlasts: PendingChainBlast[] = [];
   private knockbackVx = 0;
   private mobShotCooldown = 0;
   private goldDeflectCooldown = 0;
@@ -373,11 +398,13 @@ export class DiggerGameEngine {
     this.particles = [];
     this.floatingTexts = [];
     this.fallingRubble = [];
+    this.fallingPickups = [];
     this.activeFlares = [];
     this.flareBursts = [];
     this.discardedTools = [];
     this.ricochetBullets = [];
     this.boreBlasts = [];
+    this.pendingChainBlasts = [];
     this.knockbackVx = 0;
     this.mobShotCooldown = 0;
     this.goldDeflectCooldown = 0;
@@ -491,11 +518,11 @@ export class DiggerGameEngine {
   }
 
   private ensureRowsAhead(): void {
-    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 12;
+    const neededRows = Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 22;
     if (this.rows.length < neededRows) {
       const nextChunk = this.generator.generateRows(
         this.rows.length,
-        neededRows + 12,
+        neededRows + 16,
         this.goldRushTimer > 0
       );
       this.rows.push(...nextChunk);
@@ -1108,10 +1135,89 @@ export class DiggerGameEngine {
     this.score += points * this.combo * rushMult;
     this.spawnParticles(cx, cy, this.colorForTile(tile.type), 12);
 
-    // Trigger unstable gravel above if unsupported
+    // Trigger unstable gravel above if unsupported, or drop any freed pickup above
     const above = this.rows[row - 1]?.[col];
     if (above && above.type === 'gravel' && above.fuseTimer === undefined) {
       above.fuseTimer = 0.45;
+    } else if (above && isPickupTileType(above.type)) {
+      this.releaseUnsupportedPickupsInRegion(row - 1, row - 1, col, col, false);
+    }
+  }
+
+  private collectPickup(
+    type: PickupTileType,
+    worldX: number,
+    worldY: number,
+    gridRow: number,
+    gridCol: number,
+    isGolden: boolean
+  ): void {
+    if (type === 'loot') {
+      const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+      const gain = 100 * this.combo * rushMult;
+      this.score += gain;
+      soundFx.playPickup('loot');
+      this.addFloatingText(worldX, worldY - 12, `+${gain}`, '#fbbf24');
+      this.addGoldRushCharge(GOLD_RUSH_LOOT_CHARGE);
+    } else if (type === 'sharp_edge') {
+      this.sharpEdgeTimer = 7.5;
+      soundFx.playPickup('buff');
+      this.addFloatingText(worldX, worldY - 12, 'JACKHAMMER!', '#facc15');
+    } else if (type === 'lantern_flare') {
+      this.suspicion = 0;
+      soundFx.playPickup('flare');
+      this.addFloatingText(worldX, worldY - 12, 'FLARE AWAY!', '#fb923c');
+      this.activeFlares.push({
+        startX: worldX,
+        startY: worldY,
+        x: worldX,
+        y: worldY,
+        timer: 0,
+        duration: 0.38,
+        arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
+      });
+    } else if (type === 'bore_bomb') {
+      this.detonateBoreBomb(gridRow, gridCol, isGolden);
+    }
+  }
+
+  private releaseUnsupportedPickupsInRegion(
+    minRow: number,
+    maxRow: number,
+    minCol: number,
+    maxCol: number,
+    withBlastPop: boolean
+  ): void {
+    const rStart = Math.max(SURFACE_GROUND_ROW, minRow);
+    const rEnd = Math.min(this.rows.length - 2, maxRow);
+    const cStart = Math.max(0, minCol);
+    const cEnd = Math.min(GRID_COLS - 1, maxCol);
+
+    // Scan bottom-up so stacked pickups all cascade downward cleanly
+    for (let r = rEnd; r >= rStart; r--) {
+      const row = this.rows[r];
+      const belowRow = this.rows[r + 1];
+      if (!row || !belowRow) continue;
+
+      for (let c = cStart; c <= cEnd; c++) {
+        const tile = row[c];
+        if (!tile || !isPickupTileType(tile.type)) continue;
+        if (isSolidTile(belowRow[c].type)) continue;
+
+        row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+        this.fallingPickups.push({
+          type: tile.type,
+          x: c * TILE_SIZE + TILE_SIZE / 2,
+          y: r * TILE_SIZE + TILE_SIZE / 2,
+          vx: withBlastPop ? (Math.random() - 0.5) * 75 : (Math.random() - 0.5) * 20,
+          vy: withBlastPop ? -75 - Math.random() * 55 : 20,
+          rot: 0,
+          vrot: (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 4),
+          variant: tile.variant,
+          goldRushBonus: tile.goldRushBonus,
+          goldRushOriginalType: tile.goldRushOriginalType,
+        });
+      }
     }
   }
 
@@ -1140,39 +1246,18 @@ export class DiggerGameEngine {
           continue;
         }
 
-        if (tile.type === 'loot') {
-          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-          const rushMult = this.goldRushTimer > 0 ? 2 : 1;
-          const gain = 100 * this.combo * rushMult;
-          this.score += gain;
-          soundFx.playPickup('loot');
-          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, `+${gain}`, '#fbbf24');
-          this.addGoldRushCharge(GOLD_RUSH_LOOT_CHARGE);
-        } else if (tile.type === 'sharp_edge') {
-          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-          this.sharpEdgeTimer = 7.5;
-          soundFx.playPickup('buff');
-          this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, 'JACKHAMMER!', '#facc15');
-        } else if (tile.type === 'lantern_flare') {
-          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-          const fx = c * TILE_SIZE + TILE_SIZE / 2;
-          const fy = r * TILE_SIZE + TILE_SIZE / 2;
-          this.suspicion = 0;
-          soundFx.playPickup('flare');
-          this.addFloatingText(fx, r * TILE_SIZE, 'FLARE AWAY!', '#fb923c');
-          this.activeFlares.push({
-            startX: fx,
-            startY: fy,
-            x: fx,
-            y: fy,
-            timer: 0,
-            duration: 0.38,
-            arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
-          });
-        } else if (tile.type === 'bore_bomb') {
+        if (isPickupTileType(tile.type)) {
+          const type = tile.type;
           const isGolden = Boolean(tile.goldRushBonus) || this.goldRushTimer > 0;
           row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-          this.detonateBoreBomb(r, c, isGolden);
+          this.collectPickup(
+            type,
+            c * TILE_SIZE + TILE_SIZE / 2,
+            r * TILE_SIZE + TILE_SIZE / 2,
+            r,
+            c,
+            isGolden
+          );
         }
       }
     }
@@ -1181,6 +1266,24 @@ export class DiggerGameEngine {
   }
 
   private updateWorldHazards(dt: number): void {
+    // Process staggered chain detonations (Bore Charge <-> TNT <-> Bore Charge)
+    for (let i = this.pendingChainBlasts.length - 1; i >= 0; i--) {
+      const pending = this.pendingChainBlasts[i];
+      pending.timer -= dt;
+      if (pending.timer <= 0) {
+        this.pendingChainBlasts.splice(i, 1);
+        if (pending.kind === 'bore_bomb') {
+          this.detonateBoreBomb(pending.row, pending.col, pending.golden, pending.chainDepth);
+        } else {
+          this.detonateDynamite(pending.row, pending.col, {
+            safeForPlayer: pending.safeForPlayer,
+            chainDepth: pending.chainDepth,
+          });
+          if (this.phase !== 'playing') return;
+        }
+      }
+    }
+
     const firstRow = Math.max(0, Math.floor(this.cameraY / TILE_SIZE) - 4);
     const lastRow = Math.min(
       this.rows.length - 1,
@@ -1287,13 +1390,127 @@ export class DiggerGameEngine {
         this.fallingRubble.splice(i, 1);
       }
     }
+
+    // Update freed pickups tumbling down to the crater bottom
+    const maxWorldY = (this.rows.length - 1) * TILE_SIZE - 16;
+    for (let i = this.fallingPickups.length - 1; i >= 0; i--) {
+      const p = this.fallingPickups[i];
+
+      // Cull pickups far above the screen/collapse
+      if (p.y < this.cameraY - 320 || (this.mobAlerted && p.y < this.collapseY - 120)) {
+        this.fallingPickups.splice(i, 1);
+        continue;
+      }
+
+      // Check if floor underneath a settled pickup was blasted/dug out
+      const belowSubRow = Math.floor((p.y + 16) / SUB_SIZE);
+      const centerSubCol = Math.max(
+        0,
+        Math.min(GRID_COLS * SUB_RES - 1, Math.floor(p.x / SUB_SIZE))
+      );
+      const supported = isSubCellSolid(this.rows, belowSubRow, centerSubCol);
+
+      if (!supported) {
+        p.settled = false;
+        p.vy = Math.min(580, p.vy + 980 * dt);
+
+        // Horizontal drift with solid-wall bounce
+        if (Math.abs(p.vx) > 0.5) {
+          const nextX = Math.max(12, Math.min(PLAYFIELD_WIDTH - 12, p.x + p.vx * dt));
+          const midSubRow = Math.floor(p.y / SUB_SIZE);
+          const sideSubCol = Math.floor((nextX + Math.sign(p.vx) * 10) / SUB_SIZE);
+          if (isSubCellSolid(this.rows, midSubRow, sideSubCol)) {
+            p.vx = -p.vx * 0.35;
+          } else {
+            p.x = nextX;
+          }
+          p.vx *= Math.max(0, 1 - dt * 1.8);
+        }
+
+        const nextY = Math.min(maxWorldY, p.y + p.vy * dt);
+        const landSubRow = Math.floor((nextY + 15) / SUB_SIZE);
+        if (isSubCellSolid(this.rows, landSubRow, centerSubCol)) {
+          p.y = landSubRow * SUB_SIZE - 15;
+          p.vy = 0;
+          p.vx = 0;
+          p.rot = 0;
+          p.settled = true;
+
+          // Snap back into the tile grid if that landing cell is empty; otherwise stay resting on floor
+          const landRow = Math.max(0, Math.min(this.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
+          const landCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
+          const targetTile = this.rows[landRow]?.[landCol];
+          if (targetTile && targetTile.type === 'empty') {
+            this.rows[landRow][landCol] = {
+              type: p.type,
+              hp: 0,
+              maxHp: 0,
+              variant: p.variant,
+              playerDug: true,
+              goldRushBonus: p.goldRushBonus,
+              goldRushOriginalType: p.goldRushOriginalType,
+            };
+            this.spawnParticles(p.x, p.y + 10, '#a8a29e', 3);
+            this.fallingPickups.splice(i, 1);
+            continue;
+          }
+        } else {
+          p.y = nextY;
+          p.rot += p.vrot * dt;
+        }
+      } else {
+        p.vy = 0;
+        p.vx = 0;
+        p.rot *= Math.max(0, 1 - dt * 12);
+        p.settled = true;
+      }
+
+      // Allow Rick to catch falling or floor-stacked pickups immediately
+      if (Math.abs(p.x - pxCenter) < 24 && Math.abs(p.y - pyCenter) < 26) {
+        this.fallingPickups.splice(i, 1);
+        const gridRow = Math.max(0, Math.min(this.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
+        const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
+        const isGolden = Boolean(p.goldRushBonus) || this.goldRushTimer > 0;
+        this.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden);
+      }
+    }
   }
 
-  private detonateBoreBomb(centerRow: number, centerCol: number, golden: boolean): void {
+  private queueChainBlast(
+    row: number,
+    col: number,
+    kind: 'bore_bomb' | 'dynamite',
+    golden: boolean,
+    safeForPlayer: boolean,
+    chainDepth: number
+  ): boolean {
+    if (chainDepth > MAX_CHAIN_DEPTH || this.pendingChainBlasts.length >= MAX_PENDING_CHAIN_BLASTS) {
+      return false;
+    }
+    this.pendingChainBlasts.push({
+      row,
+      col,
+      kind,
+      timer: kind === 'bore_bomb' ? 0.11 : 0.12,
+      golden,
+      safeForPlayer,
+      chainDepth,
+    });
+    return true;
+  }
+
+  private detonateBoreBomb(
+    centerRow: number,
+    centerCol: number,
+    golden: boolean,
+    chainDepth = 0
+  ): void {
     soundFx.playBoreBlast();
-    this.shakeAmount = Math.max(this.shakeAmount, 7.5);
-    // Tiny safe upward recoil hop — never hurts Rick!
-    this.player.vy = Math.min(this.player.vy, -110);
+    this.shakeAmount = Math.max(this.shakeAmount, chainDepth > 0 ? 9 : 7.5);
+    // Tiny safe upward recoil hop on initial blast — never hurts Rick!
+    if (chainDepth === 0) {
+      this.player.vy = Math.min(this.player.vy, -110);
+    }
 
     const bx = centerCol * TILE_SIZE + TILE_SIZE / 2;
     const by = centerRow * TILE_SIZE + TILE_SIZE / 2;
@@ -1307,7 +1524,8 @@ export class DiggerGameEngine {
     });
 
     // Directional downward blast sparks
-    for (let i = 0; i < 26; i++) {
+    const sparkCount = chainDepth > 0 ? 18 : 26;
+    for (let i = 0; i < sparkCount; i++) {
       const spread = (Math.random() - 0.5) * 1.1;
       const angle = Math.PI / 2 + spread;
       const speed = 130 + Math.random() * 220;
@@ -1358,9 +1576,38 @@ export class DiggerGameEngine {
         t.type === 'steam_pipe' ||
         t.type === 'loot' ||
         t.type === 'sharp_edge' ||
-        t.type === 'lantern_flare' ||
-        t.type === 'bore_bomb'
+        t.type === 'lantern_flare'
       ) {
+        continue;
+      }
+
+      if (t.type === 'bore_bomb') {
+        const queued = this.queueChainBlast(
+          rr,
+          cc,
+          'bore_bomb',
+          Boolean(t.goldRushBonus) || this.goldRushTimer > 0,
+          true,
+          chainDepth + 1
+        );
+        if (queued) {
+          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+        }
+        continue;
+      }
+
+      if (t.type === 'dynamite') {
+        this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+        this.queueChainBlast(
+          rr,
+          cc,
+          'dynamite',
+          golden || this.goldRushTimer > 0,
+          true,
+          chainDepth + 1
+        );
+        this.obstaclesCleared++;
+        cleared++;
         continue;
       }
 
@@ -1382,20 +1629,37 @@ export class DiggerGameEngine {
       this.score += cleared * 25 * this.combo * rushMult;
     }
 
-    this.addFloatingText(bx, by - 12, 'BORE BLAST! ▼', golden ? '#fde047' : '#38bdf8');
+    const label = chainDepth > 0 ? `CHAIN BLAST! x${chainDepth + 1}` : 'BORE BLAST! ▼';
+    this.addFloatingText(bx, by - 12, label, golden ? '#fde047' : '#38bdf8');
+
+    // Drop any pickups blown free inside or directly above the blast crater
+    this.releaseUnsupportedPickupsInRegion(
+      centerRow,
+      centerRow + 3,
+      centerCol - 1,
+      centerCol + 1,
+      true
+    );
   }
 
-  private detonateDynamite(centerRow: number, centerCol: number): void {
+  private detonateDynamite(
+    centerRow: number,
+    centerCol: number,
+    options?: { safeForPlayer?: boolean; chainDepth?: number }
+  ): void {
+    const safeForPlayer = options?.safeForPlayer ?? false;
+    const chainDepth = options?.chainDepth ?? 0;
+
     soundFx.playExplosion();
-    this.shakeAmount = 11;
+    this.shakeAmount = Math.max(this.shakeAmount, 11);
     if (this.mobAlerted && Math.random() < 0.55) {
       this.triggerMobBark('dynamite', 'angry', 2.6);
     }
 
     const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
     const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
-    this.spawnParticles(ex, ey, '#f97316', 28);
-    this.spawnParticles(ex, ey, '#fde047', 16);
+    this.spawnParticles(ex, ey, '#f97316', chainDepth > 0 ? 20 : 28);
+    this.spawnParticles(ex, ey, '#fde047', chainDepth > 0 ? 12 : 16);
 
     for (let dr = -2; dr <= 2; dr++) {
       for (let dc = -2; dc <= 2; dc++) {
@@ -1404,6 +1668,41 @@ export class DiggerGameEngine {
         const t = this.rows[rr]?.[cc];
         if (!t) continue;
         if (t.type === 'escape_hatch' || t.type === 'crypt_brick') continue;
+
+        if (Math.abs(dr) <= 1 && Math.abs(dc) <= 1 && t.type === 'bore_bomb') {
+          const queued = this.queueChainBlast(
+            rr,
+            cc,
+            'bore_bomb',
+            Boolean(t.goldRushBonus) || this.goldRushTimer > 0,
+            true,
+            chainDepth + 1
+          );
+          if (queued) {
+            this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+          }
+          continue;
+        }
+
+        if (
+          Math.abs(dr) <= 1 &&
+          Math.abs(dc) <= 1 &&
+          t.type === 'dynamite' &&
+          (rr !== centerRow || cc !== centerCol)
+        ) {
+          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+          this.queueChainBlast(
+            rr,
+            cc,
+            'dynamite',
+            this.goldRushTimer > 0,
+            safeForPlayer,
+            chainDepth + 1
+          );
+          this.obstaclesCleared++;
+          this.score += 20;
+          continue;
+        }
 
         if (isBrushCarvableTile(t.type)) {
           const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 1.48);
@@ -1423,10 +1722,26 @@ export class DiggerGameEngine {
       }
     }
 
+    if (chainDepth > 0) {
+      this.addFloatingText(ex, ey - 12, `CHAIN BOOM! x${chainDepth + 1}`, '#fb923c');
+    }
+
+    // Drop any pickups blown free inside or right above the TNT blast crater
+    this.releaseUnsupportedPickupsInRegion(
+      centerRow - 2,
+      centerRow + 2,
+      centerCol - 2,
+      centerCol + 2,
+      true
+    );
+
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
     if (Math.hypot(px - ex, py - ey) < TILE_SIZE * 1.35) {
-      if (this.goldRushTimer > 0) {
+      if (safeForPlayer) {
+        // Bore-initiated TNT chains won't hurt Rick — just give a harmless bump if close
+        this.player.vy = Math.min(this.player.vy, -140);
+      } else if (this.goldRushTimer > 0) {
         const pushDir = px >= ex ? 1 : -1;
         this.knockbackVx = pushDir * 240;
         this.player.vy = -270;
@@ -1987,6 +2302,16 @@ export class DiggerGameEngine {
       },
     });
 
+    // Also dissolve any mid-air/settled Gold Rush bonus pickups
+    for (let i = this.fallingPickups.length - 1; i >= 0; i--) {
+      const p = this.fallingPickups[i];
+      if (!p.goldRushBonus) continue;
+      if (p.y >= this.cameraY - TILE_SIZE && p.y <= this.cameraY + CANVAS_HEIGHT + TILE_SIZE) {
+        this.spawnParticles(p.x, p.y, '#facc15', 4);
+      }
+      this.fallingPickups.splice(i, 1);
+    }
+
     // Give Rick a brief grace cushion when immortality fades
     this.suspicion = Math.min(this.suspicion, 25);
     if (this.mobAlerted) {
@@ -2047,6 +2372,7 @@ export class DiggerGameEngine {
       particles: this.particles,
       floatingTexts: this.floatingTexts,
       fallingRubble: this.fallingRubble,
+      fallingPickups: this.fallingPickups,
       nearEscapeHatch: this.nearEscapeHatch,
       depthMeters,
       deathSequence: this.deathSequence,
