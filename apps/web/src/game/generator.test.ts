@@ -15,6 +15,7 @@ import {
   createTile,
   findTopDugOpeningX,
   isPassableOrBreakable,
+  isSafeEscapeTile,
   isSubCellSolid,
 } from './generator';
 
@@ -179,8 +180,63 @@ describe('WorldGenerator', () => {
     const normalSharps = countType(normalRows, 'sharp_edge');
     const rushSharps = countType(rushRows, 'sharp_edge');
 
-    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 2);
-    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 2);
-    expect(rushFlares + rushSharps).toBeGreaterThanOrEqual(14);
+    expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 10);
+    expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 10);
+    expect(rushFlares + rushSharps).toBeGreaterThanOrEqual(120);
+  });
+
+  it('never generates unjumpable boulder stacks or sealed dead-end pockets across chunks', () => {
+    const seeds = [1, 42, 1337, 9001, 20261201];
+
+    for (const seed of seeds) {
+      const gen = new WorldGenerator(createSeededRng(seed));
+      const rows = [];
+      // Generate 600 rows in realistic 24-row chunks to cover chunk boundaries & all strata
+      for (let start = 0; start < 600; start += 24) {
+        rows.push(...gen.generateRows(start, start + 24));
+      }
+
+      for (let r = SURFACE_GROUND_ROW; r < rows.length - 1; r++) {
+        const curr = rows[r];
+        const next = rows[r + 1];
+
+        // 1. No boulder ever sits directly beneath an indestructible tile
+        for (let c = 0; c < GRID_COLS; c++) {
+          if (next[c].type === 'boulder') {
+            expect(
+              isPassableOrBreakable(curr[c].type),
+              `Seed ${seed} row ${r + 1} col ${c}: boulder stacked under ${curr[c].type}`
+            ).toBe(true);
+          }
+        }
+
+        // 2. Every contiguous passable/breakable horizontal run on row r has a safe downward exit on row r+1
+        let c = 0;
+        while (c < GRID_COLS) {
+          if (!isPassableOrBreakable(curr[c].type)) {
+            c++;
+            continue;
+          }
+          const startCol = c;
+          while (c < GRID_COLS && isPassableOrBreakable(curr[c].type)) {
+            c++;
+          }
+          const endCol = c - 1;
+
+          let hasSafeDownExit = false;
+          for (let col = startCol; col <= endCol; col++) {
+            if (isSafeEscapeTile(next[col].type)) {
+              hasSafeDownExit = true;
+              break;
+            }
+          }
+
+          expect(
+            hasSafeDownExit,
+            `Seed ${seed} row ${r} cols [${startCol}..${endCol}] is a sealed dead-end pocket`
+          ).toBe(true);
+        }
+      }
+    }
   });
 });

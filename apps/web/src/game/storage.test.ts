@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearGuestProfile, loadGuestProfile, saveGuestRun } from './storage';
+import {
+  clearGuestProfile,
+  loadControlMode,
+  loadGuestProfile,
+  saveControlMode,
+  saveGuestRun,
+} from './storage';
 import type { RunStats } from './types';
 
 function mockStorage(): Storage {
@@ -68,5 +74,15 @@ describe('Guest storage', () => {
     expect(profile.recentRuns[0].id).toBe('run-2');
     expect(profile.latestClaimableRun?.id).toBe('run-2');
     expect(loadGuestProfile().totalRuns).toBe(2);
+  });
+
+  it('defaults control mode to mouse_keyboard and persists keyboard-only selection', () => {
+    expect(loadControlMode()).toBe('mouse_keyboard');
+
+    saveControlMode('keyboard');
+    expect(loadControlMode()).toBe('keyboard');
+
+    saveControlMode('mouse_keyboard');
+    expect(loadControlMode()).toBe('mouse_keyboard');
   });
 });

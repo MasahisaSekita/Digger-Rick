@@ -1,6 +1,7 @@
-import type { GuestProfile, RunStats } from './types';
+import type { ControlMode, GuestProfile, RunStats } from './types';
 
 const STORAGE_KEY = 'digger_rick_guest_v1';
+const CONTROL_MODE_KEY = 'digger_rick_control_mode_v1';
 const MAX_RECENT_RUNS = 8;
 
 const DEFAULT_PROFILE: GuestProfile = {
@@ -57,4 +58,24 @@ export function clearGuestProfile(): GuestProfile {
     // Ignore
   }
   return { ...DEFAULT_PROFILE };
+}
+
+export function loadControlMode(): ControlMode {
+  try {
+    const raw = window.localStorage.getItem(CONTROL_MODE_KEY);
+    if (raw === 'keyboard' || raw === 'mouse_keyboard') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'mouse_keyboard';
+}
+
+export function saveControlMode(mode: ControlMode): void {
+  try {
+    window.localStorage.setItem(CONTROL_MODE_KEY, mode);
+  } catch {
+    // Ignore storage errors
+  }
 }

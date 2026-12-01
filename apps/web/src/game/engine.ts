@@ -4,6 +4,10 @@ import {
   CANVAS_HEIGHT,
   CHECKPOINT_INTERVAL_ROWS,
   DIG_COOLDOWN,
+  GOLD_RUSH_COFFIN_CHARGE,
+  GOLD_RUSH_DURATION,
+  GOLD_RUSH_GOLD_TEETH_CHARGE,
+  GOLD_RUSH_LOOT_CHARGE,
   GRAVITY,
   GRID_COLS,
   JUMP_VELOCITY,
@@ -41,10 +45,11 @@ import {
   isSubCellSolid,
 } from './generator';
 import { renderGame } from './renderer';
-import { saveGuestRun } from './storage';
+import { loadControlMode, saveControlMode, saveGuestRun } from './storage';
 import type {
   AimTarget,
   CauseOfEnd,
+  ControlMode,
   DeathSequence,
   DiscardedTool,
   FallingRubble,
@@ -128,6 +133,7 @@ export class DiggerGameEngine {
   private lastRun: RunStats | null = null;
   private pendingRun: RunStats | null = null;
   private deathSequence: DeathSequence | null = null;
+  private controlMode: ControlMode = loadControlMode();
 
   private controls: ControlState = {
     left: false,
@@ -240,6 +246,20 @@ export class DiggerGameEngine {
     this.emitHud();
   }
 
+  setControlMode(mode: ControlMode): void {
+    if (this.controlMode === mode) return;
+    this.controlMode = mode;
+    saveControlMode(mode);
+    if (mode === 'keyboard') {
+      this.clearPointer();
+    }
+    this.emitHud();
+  }
+
+  toggleControlMode(): void {
+    this.setControlMode(this.controlMode === 'keyboard' ? 'mouse_keyboard' : 'keyboard');
+  }
+
   triggerEscape(): void {
     if (this.phase === 'playing' && this.nearEscapeHatch) {
       this.finishRun('escaped');
@@ -283,6 +303,7 @@ export class DiggerGameEngine {
     down: boolean,
     triggerPower = false
   ): void {
+    if (this.controlMode === 'keyboard') return;
     this.pointer.active = true;
     this.pointer.canvasX = canvasX;
     this.pointer.canvasY = canvasY;
@@ -294,6 +315,7 @@ export class DiggerGameEngine {
   }
 
   updatePointerPosition(canvasX: number, canvasY: number): void {
+    if (this.controlMode === 'keyboard') return;
     this.pointer.active = true;
     this.pointer.canvasX = canvasX;
     this.pointer.canvasY = canvasY;
@@ -464,6 +486,7 @@ export class DiggerGameEngine {
 
     // Move smoothly toward the clicked/held direction regardless of cursor distance
     if (
+      this.controlMode === 'mouse_keyboard' &&
       moveDir === 0 &&
       this.pointer.active &&
       (this.pointer.down || this.pointer.moveImpulseTimer > 0)
@@ -480,19 +503,9 @@ export class DiggerGameEngine {
       this.player.facing = moveDir > 0 ? 1 : -1;
     }
 
-    // Update default keyboard aim angle when pointer isn't steering it
-    if (!this.pointer.active) {
-      if (this.controls.down && moveDir !== 0) {
-        this.player.aimAngle = moveDir > 0 ? Math.PI * 0.25 : Math.PI * 0.75;
-      } else if (this.controls.down) {
-        this.player.aimAngle = Math.PI * 0.5;
-      } else if (moveDir < 0) {
-        this.player.aimAngle = Math.PI;
-      } else if (moveDir > 0) {
-        this.player.aimAngle = 0;
-      } else {
-        this.player.aimAngle = Math.PI * 0.5;
-      }
+    // Update default keyboard aim angle when in keyboard mode or pointer isn't steering it
+    if (this.controlMode === 'keyboard' || !this.pointer.active) {
+      this.updateKeyboardAimAngle();
     }
 
     this.player.vx = moveDir * MOVE_SPEED;
@@ -668,11 +681,54 @@ export class DiggerGameEngine {
     }
   }
 
-  private computeAimTarget(): AimTarget | null {
-    if (!this.pointer.active) return null;
+  private updateKeyboardAimAngle(): void {
+    const moveDir = (this.controls.right ? 1 : 0) - (this.controls.left ? 1 : 0);
+    if (this.controls.down && moveDir !== 0) {
+      this.player.aimAngle = moveDir > 0 ? Math.PI * 0.25 : Math.PI * 0.75;
+    } else if (this.controls.down) {
+      this.player.aimAngle = Math.PI * 0.5;
+    } else if (moveDir < 0) {
+      this.player.aimAngle = Math.PI;
+    } else if (moveDir > 0) {
+      this.player.aimAngle = 0;
+    } else {
+      this.player.aimAngle = Math.PI * 0.5;
+    }
+  }
 
+  private computeAimTarget(): AimTarget | null {
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
+    const radius = this.sharpEdgeTimer > 0 ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
+
+    if (this.controlMode === 'keyboard') {
+      this.updateKeyboardAimAngle();
+      const angle = this.player.aimAngle;
+      const brushX = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(angle) * 28));
+      const brushY = Math.max(8, py + Math.sin(angle) * 28);
+      const row = Math.max(0, Math.floor(brushY / TILE_SIZE));
+      const col = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(brushX / TILE_SIZE)));
+      const tile = this.rows[row]?.[col];
+      const isDigging =
+        this.controls.down ||
+        this.controls.left ||
+        this.controls.right ||
+        this.controls.powerDig;
+
+      return {
+        brushX,
+        brushY,
+        radius,
+        row,
+        col,
+        isDigging,
+        isDestructible: Boolean(tile && isDestructibleTile(tile.type)),
+        inRange: true,
+      };
+    }
+
+    if (!this.pointer.active) return null;
+
     const worldX = this.pointer.canvasX - WALL_WIDTH;
     const worldY = this.pointer.canvasY + this.cameraY;
 
@@ -688,7 +744,6 @@ export class DiggerGameEngine {
 
     const row = Math.max(0, Math.floor(brushY / TILE_SIZE));
     const col = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(brushX / TILE_SIZE)));
-    const radius = this.sharpEdgeTimer > 0 ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
     const tile = this.rows[row]?.[col];
 
     return {
@@ -705,7 +760,7 @@ export class DiggerGameEngine {
 
   private handleDigging(_dt: number): void {
     const aimTarget = this.computeAimTarget();
-    const isMousePower = this.pointer.powerQueued;
+    const isMousePower = this.controlMode === 'mouse_keyboard' && this.pointer.powerQueued;
     const isKeyPower = this.powerQueued || this.controls.powerDig;
     const isPower = isMousePower || isKeyPower;
     this.powerQueued = false;
@@ -718,7 +773,11 @@ export class DiggerGameEngine {
     const radius = this.sharpEdgeTimer > 0 || isPower ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
 
     // 0. Mouse hold-click / right-click directional carving (always clamped to shovel reach around Rick)
-    if (aimTarget && (this.pointer.down || isMousePower)) {
+    if (
+      this.controlMode === 'mouse_keyboard' &&
+      aimTarget &&
+      (this.pointer.down || isMousePower)
+    ) {
       this.player.facing =
         aimTarget.brushX >= this.player.x + PLAYER_WIDTH / 2 ? 1 : -1;
       if (this.carveBrushAt(aimTarget.brushX, aimTarget.brushY, radius, damage, isPower, cooldown)) {
@@ -726,13 +785,16 @@ export class DiggerGameEngine {
       }
     }
 
-    // 1. Keyboard fallback: Down, Left, Right, or Space Power Strike using circular brush
+    // 1. Keyboard directional digging: Down, Left, Right, Diagonal (S+A/D), or Space Power Strike
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
 
     if (this.controls.down || this.controls.left || this.controls.right || isKeyPower) {
-      const bx = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(this.player.aimAngle) * 24));
-      const by = Math.max(8, py + Math.sin(this.player.aimAngle) * 24);
+      if (this.controlMode === 'keyboard' || !this.pointer.active) {
+        this.updateKeyboardAimAngle();
+      }
+      const bx = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(this.player.aimAngle) * 28));
+      const by = Math.max(8, py + Math.sin(this.player.aimAngle) * 28);
       this.carveBrushAt(bx, by, radius, damage, isPower, cooldown);
     }
   }
@@ -1006,14 +1068,14 @@ export class DiggerGameEngine {
       if (roll < 0.35) {
         points += 75;
         this.addFloatingText(cx, cy, 'GOLD TEETH +125', '#fbbf24');
-        this.addGoldRushCharge(15);
+        this.addGoldRushCharge(GOLD_RUSH_GOLD_TEETH_CHARGE);
       } else if (roll < 0.55) {
         points += 80;
         this.addFloatingText(cx, cy, 'SPOOKED SKELETON +130', '#e2e8f0');
-        this.addGoldRushCharge(5);
+        this.addGoldRushCharge(GOLD_RUSH_COFFIN_CHARGE);
       } else {
         this.addFloatingText(cx, cy, 'COFFIN SMASHED!', '#ca8a04');
-        this.addGoldRushCharge(5);
+        this.addGoldRushCharge(GOLD_RUSH_COFFIN_CHARGE);
       }
     } else if (tile.type === 'rock') {
       points = 30;
@@ -1062,7 +1124,7 @@ export class DiggerGameEngine {
           this.score += gain;
           soundFx.playPickup('loot');
           this.addFloatingText(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE, `+${gain}`, '#fbbf24');
-          this.addGoldRushCharge(20);
+          this.addGoldRushCharge(GOLD_RUSH_LOOT_CHARGE);
         } else if (tile.type === 'sharp_edge') {
           row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.sharpEdgeTimer = 7.5;
@@ -1586,7 +1648,7 @@ export class DiggerGameEngine {
     if (this.goldRushTimer > 0 || amount <= 0) return;
     this.goldRushCharge = Math.min(100, this.goldRushCharge + amount);
     if (this.goldRushCharge >= 100) {
-      this.goldRushTimer = 14;
+      this.goldRushTimer = GOLD_RUSH_DURATION;
       this.shakeAmount = Math.max(this.shakeAmount, 4.5);
       soundFx.playCheckpoint();
       this.addFloatingText(
@@ -1602,8 +1664,7 @@ export class DiggerGameEngine {
 
   private boostRowsForGoldRush(): void {
     const startRow = Math.max(SURFACE_GROUND_ROW + 2, Math.floor(this.player.y / TILE_SIZE) + 2);
-    const endRow = Math.min(this.rows.length - 1, startRow + 26);
-    let toggleSharp = true;
+    const endRow = Math.min(this.rows.length - 1, startRow + 40);
 
     for (let r = startRow; r <= endRow; r++) {
       const row = this.rows[r];
@@ -1611,34 +1672,46 @@ export class DiggerGameEngine {
       if (row.some((t) => t.type === 'escape_hatch' || t.type === 'crypt_brick' || t.type === 'pipe')) {
         continue;
       }
-      const hasSpecial = row.some((t) => t.type === 'sharp_edge' || t.type === 'lantern_flare');
-      const rel = r - startRow;
 
-      // Every ~4 rows inject a Jackhammer or Flare into an unvisited earth block
-      if (!hasSpecial && rel % 4 === 1) {
-        const candidates: number[] = [];
-        for (let c = 1; c < GRID_COLS - 1; c++) {
-          const type = row[c].type;
-          if (type === 'dirt' || type === 'clay' || type === 'rock') {
-            candidates.push(c);
-          }
+      const rel = r - startRow;
+      const earthCols: number[] = [];
+      for (let c = 1; c < GRID_COLS - 1; c++) {
+        const type = row[c].type;
+        if (type === 'dirt' || type === 'clay' || type === 'rock') {
+          earthCols.push(c);
         }
-        if (candidates.length > 0) {
-          const col = candidates[Math.floor(Math.random() * candidates.length)];
-          const pickup = toggleSharp ? 'sharp_edge' : 'lantern_flare';
-          row[col] = { type: pickup, hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
-          toggleSharp = !toggleSharp;
+      }
+
+      // Inject both a Jackhammer and a Flare into separate earth blocks on rows ahead
+      const pickRandomCol = (): number | null => {
+        if (earthCols.length === 0) return null;
+        const idx = Math.floor(Math.random() * earthCols.length);
+        return earthCols.splice(idx, 1)[0];
+      };
+
+      if (!row.some((t) => t.type === 'sharp_edge')) {
+        const col = pickRandomCol();
+        if (col !== null) {
+          row[col] = { type: 'sharp_edge', hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
         }
-      } else if (rel % 3 === 0) {
-        // Sprinkle extra coin piles in remaining rows
-        const candidates: number[] = [];
-        for (let c = 1; c < GRID_COLS - 1; c++) {
-          if (row[c].type === 'dirt' || row[c].type === 'clay') {
-            candidates.push(c);
-          }
+      }
+
+      if (!row.some((t) => t.type === 'lantern_flare')) {
+        const col = pickRandomCol();
+        if (col !== null) {
+          row[col] = {
+            type: 'lantern_flare',
+            hp: 0,
+            maxHp: 0,
+            variant: Math.floor(Math.random() * 4),
+          };
         }
-        if (candidates.length > 0) {
-          const col = candidates[Math.floor(Math.random() * candidates.length)];
+      }
+
+      // Also sprinkle extra coin piles every 3 rows in a remaining earth block
+      if (rel % 3 === 0) {
+        const col = pickRandomCol();
+        if (col !== null) {
           row[col] = { type: 'loot', hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
         }
       }
@@ -1732,6 +1805,7 @@ export class DiggerGameEngine {
       introBeat: this.introBeat,
       muted: soundFx.isMuted(),
       mobAlerted: this.mobAlerted,
+      controlMode: this.controlMode,
     };
   }
 

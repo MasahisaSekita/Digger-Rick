@@ -55,6 +55,10 @@ body {
   touch-action: none;
 }
 
+.game-canvas.keyboard-only {
+  cursor: default;
+}
+
 .overlay-backdrop {
   position: absolute;
   inset: 0;
@@ -300,6 +304,47 @@ body {
   font-size: 12.5px;
   color: #cbd5e1;
   align-items: center;
+}
+
+.mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 3px;
+  background: #0b0f18;
+  border: 1px solid #1e293b;
+  border-radius: 9px;
+  margin-bottom: 12px;
+}
+
+.mode-toggle-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-toggle-btn:hover {
+  color: #e2e8f0;
+}
+
+.mode-toggle-btn.active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
+.mode-hint {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.4;
 }
 
 kbd {

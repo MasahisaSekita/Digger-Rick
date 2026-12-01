@@ -1,5 +1,7 @@
 export type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'dying' | 'gameover';
 
+export type ControlMode = 'mouse_keyboard' | 'keyboard';
+
 export type StratumId = 'topsoil' | 'clay_mains' | 'crypts' | 'bedrock';
 
 export type TileType =
@@ -95,6 +97,7 @@ export interface HudSnapshot {
   introBeat: number;
   muted: boolean;
   mobAlerted: boolean;
+  controlMode: ControlMode;
 }
 
 export interface Particle {

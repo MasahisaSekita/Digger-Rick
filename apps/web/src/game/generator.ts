@@ -37,6 +37,10 @@ export function isPassableOrBreakable(type: TileType): boolean {
   return !isSolidTile(type) || isDestructibleTile(type);
 }
 
+export function isSafeEscapeTile(type: TileType): boolean {
+  return isPassableOrBreakable(type) && type !== 'dynamite';
+}
+
 export function isBrushCarvableTile(type: TileType): boolean {
   return type === 'dirt' || type === 'clay' || type === 'rock';
 }
@@ -338,6 +342,7 @@ export class WorldGenerator {
   private pathCol = Math.floor(GRID_COLS / 2);
   private rowsSinceLastSharp = 6;
   private rowsSinceLastFlare = 4;
+  private prevRow: Tile[] | null = null;
 
   constructor(rng: RngFn = Math.random) {
     this.rng = rng;
@@ -356,7 +361,7 @@ export class WorldGenerator {
       if (depthRow >= CHECKPOINT_INTERVAL_ROWS && depthRow % CHECKPOINT_INTERVAL_ROWS === 0) {
         const chamber = this.buildCheckpointChamber(depthRow);
         for (let i = 0; i < chamber.length && r < endRow; i++) {
-          rows.push(chamber[i]);
+          rows.push(this.finalizeRow(chamber[i], r));
           r++;
         }
         continue;
@@ -370,17 +375,102 @@ export class WorldGenerator {
       ) {
         const crypt = this.buildCryptRoom();
         for (let i = 0; i < crypt.length && r < endRow; i++) {
-          rows.push(crypt[i]);
+          rows.push(this.finalizeRow(crypt[i], r));
           r++;
         }
         continue;
       }
 
-      rows.push(this.generateSingleRow(r, goldRushActive));
+      rows.push(this.finalizeRow(this.generateSingleRow(r, goldRushActive), r));
       r++;
     }
 
     return rows;
+  }
+
+  private finalizeRow(row: Tile[], rowIndex: number): Tile[] {
+    if (this.prevRow && rowIndex > SURFACE_GROUND_ROW) {
+      const depthMeters = Math.max(0, rowIndex - (SURFACE_GROUND_ROW - 1));
+      const stratum = getStratumForDepth(depthMeters);
+      this.enforceNoPocketTraps(this.prevRow, row, stratum);
+    }
+    this.prevRow = row;
+    return row;
+  }
+
+  private wouldSealPrevRow(candidateRow: Tile[]): boolean {
+    const prev = this.prevRow;
+    if (!prev) return false;
+
+    let col = 0;
+    while (col < GRID_COLS) {
+      if (!isPassableOrBreakable(prev[col].type)) {
+        col++;
+        continue;
+      }
+      const start = col;
+      while (col < GRID_COLS && isPassableOrBreakable(prev[col].type)) {
+        col++;
+      }
+      const end = col - 1;
+
+      let hasExit = false;
+      for (let c = start; c <= end; c++) {
+        if (isSafeEscapeTile(candidateRow[c].type)) {
+          hasExit = true;
+          break;
+        }
+      }
+      if (!hasExit) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private enforceNoPocketTraps(
+    prevRow: Tile[],
+    row: Tile[],
+    stratum: ReturnType<typeof getStratumForDepth>
+  ): void {
+    let col = 0;
+    while (col < GRID_COLS) {
+      if (!isPassableOrBreakable(prevRow[col].type)) {
+        col++;
+        continue;
+      }
+      const start = col;
+      while (col < GRID_COLS && isPassableOrBreakable(prevRow[col].type)) {
+        col++;
+      }
+      const end = col - 1;
+
+      let hasSafeExit = false;
+      for (let c = start; c <= end; c++) {
+        if (isSafeEscapeTile(row[c].type)) {
+          hasSafeExit = true;
+          break;
+        }
+      }
+
+      if (!hasSafeExit) {
+        // Open a safe downward exit inside [start..end], preferring dynamite/boulders near pathCol
+        let bestCol = start;
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (let c = start; c <= end; c++) {
+          const t = row[c].type;
+          const typePenalty = t === 'dynamite' ? 0 : t === 'boulder' ? 10 : 20;
+          const distPenalty = Math.abs(c - this.pathCol);
+          const score = typePenalty + distPenalty;
+          if (score < bestScore) {
+            bestScore = score;
+            bestCol = c;
+          }
+        }
+        row[bestCol] = createTile(this.baseFillForStratum(stratum), this.rng);
+      }
+    }
   }
 
   private generateSingleRow(rowIndex: number, goldRushActive = false): Tile[] {
@@ -410,15 +500,35 @@ export class WorldGenerator {
       row.push(this.pickTileForStratum(stratum, rowIndex, col));
     }
 
-    // Inject occasional horizontal utility pipe in clay_mains / bedrock
+    // Never stack boulders directly underneath another indestructible tile (prevents unjumpable 2-high pillars)
+    if (this.prevRow) {
+      for (let col = 0; col < GRID_COLS; col++) {
+        if (row[col].type === 'boulder' && !isPassableOrBreakable(this.prevRow[col].type)) {
+          row[col] = createTile(this.baseFillForStratum(stratum), this.rng);
+        }
+      }
+    }
+
+    // Inject occasional horizontal utility pipe in clay_mains / bedrock (only on a side that won't trap prevRow)
     const isPipeRow = (stratum === 'clay_mains' || stratum === 'bedrock') && rowIndex % 11 === 0;
     if (isPipeRow) {
-      const fromLeft = this.rng() < 0.5;
+      const firstFromLeft = this.rng() < 0.5;
       const pipeLen = 2 + Math.floor(this.rng() * 2);
-      for (let i = 0; i < pipeLen; i++) {
-        const c = fromLeft ? i : GRID_COLS - 1 - i;
-        const isTip = i === pipeLen - 1;
-        row[c] = createTile(isTip && this.rng() < 0.72 ? 'steam_pipe' : 'pipe', this.rng);
+      const trySides = [firstFromLeft, !firstFromLeft];
+
+      for (const fromLeft of trySides) {
+        const candidate = row.slice();
+        for (let i = 0; i < pipeLen; i++) {
+          const c = fromLeft ? i : GRID_COLS - 1 - i;
+          const isTip = i === pipeLen - 1;
+          candidate[c] = createTile(isTip && this.rng() < 0.72 ? 'steam_pipe' : 'pipe', this.rng);
+        }
+        if (!this.wouldSealPrevRow(candidate)) {
+          for (let c = 0; c < GRID_COLS; c++) {
+            row[c] = candidate[c];
+          }
+          break;
+        }
       }
     }
 
@@ -436,46 +546,58 @@ export class WorldGenerator {
       this.rowsSinceLastSharp++;
       this.rowsSinceLastFlare++;
 
-      const sharpMin = goldRushActive ? 4 : 15;
-      const sharpMax = goldRushActive ? 7 : 24;
-      const flareMin = goldRushActive ? 4 : 17;
-      const flareMax = goldRushActive ? 7 : 26;
+      const sharpMin = goldRushActive ? 1 : 15;
+      const sharpMax = goldRushActive ? 2 : 24;
+      const flareMin = goldRushActive ? 1 : 17;
+      const flareMax = goldRushActive ? 2 : 26;
 
       let spawnedPickupThisRow = false;
+      let sharpCol = -1;
+      let flareCol = -1;
 
       if (this.rowsSinceLastSharp >= sharpMin) {
         const chance =
           this.rowsSinceLastSharp >= sharpMax
             ? 1
-            : (this.rowsSinceLastSharp - (sharpMin - 1)) * (goldRushActive ? 0.35 : 0.14);
+            : (this.rowsSinceLastSharp - (sharpMin - 1)) * (goldRushActive ? 0.72 : 0.14);
         if (this.rng() < chance) {
           const offset = Math.floor(this.rng() * 5) - 2; // pathCol - 2 .. +2
           const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
           row[col] = createTile('sharp_edge', this.rng);
           this.rowsSinceLastSharp = 0;
+          sharpCol = col;
           spawnedPickupThisRow = true;
         }
       }
 
-      if (!spawnedPickupThisRow && this.rowsSinceLastFlare >= flareMin) {
+      if ((!spawnedPickupThisRow || goldRushActive) && this.rowsSinceLastFlare >= flareMin) {
         const chance =
           this.rowsSinceLastFlare >= flareMax
             ? 1
-            : (this.rowsSinceLastFlare - (flareMin - 1)) * (goldRushActive ? 0.35 : 0.14);
+            : (this.rowsSinceLastFlare - (flareMin - 1)) * (goldRushActive ? 0.72 : 0.14);
         if (this.rng() < chance) {
           const offset = Math.floor(this.rng() * 5) - 2;
-          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          if (col === sharpCol) {
+            col = col < GRID_COLS - 2 ? col + 1 : col - 1;
+          }
           row[col] = createTile('lantern_flare', this.rng);
           this.rowsSinceLastFlare = 0;
+          flareCol = col;
           spawnedPickupThisRow = true;
         }
       }
 
       // Bonus gold coin piles during Gold Rush
-      if (goldRushActive && !spawnedPickupThisRow && this.rng() < 0.28) {
+      if (goldRushActive && this.rng() < 0.35) {
         const offset = Math.floor(this.rng() * 5) - 2;
         const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
-        if (isPassableOrBreakable(row[col].type) && row[col].type !== 'coffin') {
+        if (
+          col !== sharpCol &&
+          col !== flareCol &&
+          isPassableOrBreakable(row[col].type) &&
+          row[col].type !== 'coffin'
+        ) {
           row[col] = createTile('loot', this.rng);
         }
       }

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { DeathIllustration } from './components/DeathIllustration';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS } from './game/constants';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS, GOLD_RUSH_DURATION } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
-import { loadGuestProfile } from './game/storage';
-import type { GuestProfile, HudSnapshot } from './game/types';
+import { loadControlMode, loadGuestProfile } from './game/storage';
+import type { ControlMode, GuestProfile, HudSnapshot } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -28,13 +28,17 @@ const INITIAL_HUD: HudSnapshot = {
   introBeat: 0,
   muted: false,
   mobAlerted: false,
+  controlMode: 'mouse_keyboard',
 };
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<DiggerGameEngine | null>(null);
 
-  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [hud, setHud] = useState<HudSnapshot>(() => ({
+    ...INITIAL_HUD,
+    controlMode: loadControlMode(),
+  }));
   const [guest, setGuest] = useState<GuestProfile>(() => loadGuestProfile());
 
   useEffect(() => {
@@ -145,6 +149,37 @@ export default function App() {
     };
   };
 
+  const selectControlMode = (mode: ControlMode, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    engineRef.current?.setControlMode(mode);
+  };
+
+  const renderControlModeToggle = (compact = false) => (
+    <div
+      className="mode-toggle"
+      role="group"
+      aria-label="Control mode"
+      style={compact ? { marginTop: 14, marginBottom: 4 } : undefined}
+    >
+      <button
+        type="button"
+        className={`mode-toggle-btn ${hud.controlMode === 'mouse_keyboard' ? 'active' : ''}`}
+        aria-pressed={hud.controlMode === 'mouse_keyboard'}
+        onClick={(e) => selectControlMode('mouse_keyboard', e)}
+      >
+        Mouse + Keys
+      </button>
+      <button
+        type="button"
+        className={`mode-toggle-btn ${hud.controlMode === 'keyboard' ? 'active' : ''}`}
+        aria-pressed={hud.controlMode === 'keyboard'}
+        onClick={(e) => selectControlMode('keyboard', e)}
+      >
+        Keyboard Only
+      </button>
+    </div>
+  );
+
   const endMeta = hud.lastRun ? CAUSE_LABELS[hud.lastRun.causeOfEnd] : null;
 
   return (
@@ -155,16 +190,16 @@ export default function App() {
             ref={canvasRef}
             width={CANVAS_WIDTH}
             height={CANVAS_HEIGHT}
-            className="game-canvas"
+            className={`game-canvas ${hud.controlMode === 'keyboard' ? 'keyboard-only' : ''}`}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
-              if (hud.phase !== 'playing') return;
+              if (hud.phase !== 'playing' || hud.controlMode === 'keyboard') return;
               const { x, y } = toCanvasCoords(e);
               const isPower = e.button === 2;
               engineRef.current?.setPointerState(x, y, !isPower, isPower);
             }}
             onPointerMove={(e) => {
-              if (hud.phase !== 'playing') return;
+              if (hud.phase !== 'playing' || hud.controlMode === 'keyboard') return;
               const { x, y } = toCanvasCoords(e);
               engineRef.current?.updatePointerPosition(x, y);
             }}
@@ -191,11 +226,33 @@ export default function App() {
                     Escape [E]
                   </button>
                 )}
-                <button className="icon-btn" onClick={() => engineRef.current?.toggleMute()}>
+                <button
+                  className="icon-btn"
+                  title="Switch between Mouse + Keyboard and Keyboard Only controls"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    engineRef.current?.toggleControlMode();
+                  }}
+                >
+                  {hud.controlMode === 'keyboard' ? 'Keys Only' : 'Mouse+Keys'}
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    engineRef.current?.toggleMute();
+                  }}
+                >
                   {hud.muted ? 'Unmute' : 'Sound'}
                 </button>
                 {(hud.phase === 'playing' || hud.phase === 'paused') && (
-                  <button className="icon-btn" onClick={() => engineRef.current?.togglePause()}>
+                  <button
+                    className="icon-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      engineRef.current?.togglePause();
+                    }}
+                  >
                     {hud.phase === 'paused' ? 'Resume' : 'Pause'}
                   </button>
                 )}
@@ -228,6 +285,8 @@ export default function App() {
                     Instant Drop
                   </button>
                 </div>
+
+                {renderControlModeToggle(true)}
 
                 <p className="guest-note">
                   Guest-first mode: zero login required. Personal bests saved locally.
@@ -285,6 +344,7 @@ export default function App() {
                   Current depth: <strong>{hud.depthMeters}m</strong> • Score:{' '}
                   <strong>{hud.score.toLocaleString()}</strong>
                 </p>
+                {renderControlModeToggle()}
                 <div className="btn-row">
                   <button
                     className="btn btn-primary"
@@ -449,7 +509,7 @@ export default function App() {
                   style={{
                     width: `${
                       hud.goldRushTimer > 0
-                        ? Math.min(100, Math.round((hud.goldRushTimer / 14) * 100))
+                        ? Math.min(100, Math.round((hud.goldRushTimer / GOLD_RUSH_DURATION) * 100))
                         : hud.goldRushCharge
                     }%`,
                     background:
@@ -501,16 +561,38 @@ export default function App() {
 
           <div className="panel">
             <h3 className="panel-heading">Controls</h3>
+            {renderControlModeToggle()}
+            <p className="mode-hint">
+              {hud.controlMode === 'keyboard'
+                ? 'Trackpad & mouse input disabled on the game canvas.'
+                : 'Aim & dig freely with mouse, or switch to Keyboard Only for trackpads.'}
+            </p>
             <div className="controls-list">
-              <span>
-                <kbd>Hold Click</kbd>
-              </span>
-              <span>Aim &amp; dig (8-way / diagonal)</span>
+              {hud.controlMode === 'mouse_keyboard' ? (
+                <>
+                  <span>
+                    <kbd>Hold Click</kbd>
+                  </span>
+                  <span>Aim &amp; dig (8-way / diagonal)</span>
 
-              <span>
-                <kbd>Right-Click</kbd> / <kbd>Space</kbd>
-              </span>
-              <span>Power shovel strike (2x dmg)</span>
+                  <span>
+                    <kbd>Right-Click</kbd> / <kbd>Space</kbd>
+                  </span>
+                  <span>Power shovel strike (2x dmg)</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    <kbd>S</kbd> + <kbd>A</kbd>/<kbd>D</kbd>
+                  </span>
+                  <span>Dig diagonally down-left / down-right</span>
+
+                  <span>
+                    <kbd>Space</kbd>
+                  </span>
+                  <span>Power shovel strike (2x dmg)</span>
+                </>
+              )}
 
               <span>
                 <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd>

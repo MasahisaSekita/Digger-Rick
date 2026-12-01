@@ -29,6 +29,11 @@ export const JUMP_VELOCITY = -470;
 export const DIG_COOLDOWN = 0.145;
 export const POWER_DIG_COOLDOWN = 0.24;
 
+export const GOLD_RUSH_DURATION = 20;
+export const GOLD_RUSH_LOOT_CHARGE = 3;
+export const GOLD_RUSH_GOLD_TEETH_CHARGE = 2;
+export const GOLD_RUSH_COFFIN_CHARGE = 0;
+
 export const STRATA_CONFIG: Record<
   StratumId,
   {
