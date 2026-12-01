@@ -17,6 +17,7 @@ import {
   isPassableOrBreakable,
   isSafeEscapeTile,
   isSubCellSolid,
+  revertGoldRushBonusTiles,
 } from './generator';
 
 function createSeededRng(seed: number): () => number {
@@ -183,6 +184,21 @@ describe('WorldGenerator', () => {
     expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 10);
     expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 10);
     expect(rushFlares + rushSharps).toBeGreaterThanOrEqual(120);
+
+    // Reverting Gold Rush bonus tiles immediately restores normal pickup density
+    const reverted = revertGoldRushBonusTiles(rushRows, createSeededRng(77));
+    expect(reverted).toBeGreaterThanOrEqual(100);
+
+    const remainingFlares = countType(rushRows, 'lantern_flare');
+    const remainingSharps = countType(rushRows, 'sharp_edge');
+    const remainingBonusTags = rushRows.reduce(
+      (sum, row) => sum + row.filter((t) => t.goldRushBonus).length,
+      0
+    );
+
+    expect(remainingBonusTags).toBe(0);
+    expect(remainingFlares).toBeLessThanOrEqual(normalFlares + 3);
+    expect(remainingSharps).toBeLessThanOrEqual(normalSharps + 3);
   });
 
   it('never generates unjumpable boulder stacks or sealed dead-end pockets across chunks', () => {

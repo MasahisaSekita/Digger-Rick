@@ -43,6 +43,7 @@ import {
   isPointInShovelSweep,
   isSolidTile,
   isSubCellSolid,
+  revertGoldRushBonusTiles,
 } from './generator';
 import { renderGame } from './renderer';
 import { loadControlMode, saveControlMode, saveGuestRun } from './storage';
@@ -437,6 +438,7 @@ export class DiggerGameEngine {
       this.goldRushTimer = Math.max(0, this.goldRushTimer - dt);
       if (this.goldRushTimer === 0) {
         this.goldRushCharge = 0;
+        this.clearGoldRushBonusTiles();
       }
     }
     if (this.pointer.moveImpulseTimer > 0) {
@@ -1692,18 +1694,29 @@ export class DiggerGameEngine {
       if (!row.some((t) => t.type === 'sharp_edge')) {
         const col = pickRandomCol();
         if (col !== null) {
-          row[col] = { type: 'sharp_edge', hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
+          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
+          row[col] = {
+            type: 'sharp_edge',
+            hp: 0,
+            maxHp: 0,
+            variant: Math.floor(Math.random() * 4),
+            goldRushBonus: true,
+            goldRushOriginalType: orig,
+          };
         }
       }
 
       if (!row.some((t) => t.type === 'lantern_flare')) {
         const col = pickRandomCol();
         if (col !== null) {
+          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
           row[col] = {
             type: 'lantern_flare',
             hp: 0,
             maxHp: 0,
             variant: Math.floor(Math.random() * 4),
+            goldRushBonus: true,
+            goldRushOriginalType: orig,
           };
         }
       }
@@ -1712,10 +1725,49 @@ export class DiggerGameEngine {
       if (rel % 3 === 0) {
         const col = pickRandomCol();
         if (col !== null) {
-          row[col] = { type: 'loot', hp: 0, maxHp: 0, variant: Math.floor(Math.random() * 4) };
+          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
+          row[col] = {
+            type: 'loot',
+            hp: 0,
+            maxHp: 0,
+            variant: Math.floor(Math.random() * 4),
+            goldRushBonus: true,
+            goldRushOriginalType: orig,
+          };
         }
       }
     }
+  }
+
+  private clearGoldRushBonusTiles(): void {
+    const pLeft = this.player.x;
+    const pRight = this.player.x + PLAYER_WIDTH;
+    const pTop = this.player.y;
+    const pBottom = this.player.y + PLAYER_HEIGHT;
+
+    revertGoldRushBonusTiles(this.rows, Math.random, {
+      isOverlappingPlayer: (r, c) => {
+        const tLeft = c * TILE_SIZE;
+        const tRight = tLeft + TILE_SIZE;
+        const tTop = r * TILE_SIZE;
+        const tBottom = tTop + TILE_SIZE;
+        return pRight > tLeft && pLeft < tRight && pBottom > tTop && pTop < tBottom;
+      },
+      onTileReverted: (r, c) => {
+        const cy = r * TILE_SIZE + TILE_SIZE / 2;
+        if (cy >= this.cameraY - TILE_SIZE && cy <= this.cameraY + CANVAS_HEIGHT + TILE_SIZE) {
+          this.spawnParticles(c * TILE_SIZE + TILE_SIZE / 2, cy, '#facc15', 4);
+        }
+      },
+    });
+
+    this.addFloatingText(
+      this.player.x + PLAYER_WIDTH / 2,
+      this.player.y - 20,
+      'GOLD RUSH OVER!',
+      '#cbd5e1'
+    );
+    this.emitHud();
   }
 
   private materialForTile(type: Tile['type']): DigMaterial {

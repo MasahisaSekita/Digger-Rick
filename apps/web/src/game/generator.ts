@@ -337,11 +337,57 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
   }
 }
 
+export function revertGoldRushBonusTiles(
+  rows: Tile[][],
+  rng: RngFn = Math.random,
+  options?: {
+    isOverlappingPlayer?: (row: number, col: number) => boolean;
+    onTileReverted?: (row: number, col: number) => void;
+  }
+): number {
+  let revertedCount = 0;
+
+  for (let r = SURFACE_GROUND_ROW; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row) continue;
+
+    for (let c = 0; c < GRID_COLS; c++) {
+      const tile = row[c];
+      if (!tile || !tile.goldRushBonus) continue;
+
+      let openNeighbors = 0;
+      if (rows[r - 1]?.[c]?.type === 'empty') openNeighbors++;
+      if (rows[r + 1]?.[c]?.type === 'empty') openNeighbors++;
+      if (c > 0 && row[c - 1]?.type === 'empty') openNeighbors++;
+      if (c < GRID_COLS - 1 && row[c + 1]?.type === 'empty') openNeighbors++;
+
+      const overlapsPlayer = options?.isOverlappingPlayer?.(r, c) ?? false;
+      if (overlapsPlayer || tile.playerDug || openNeighbors >= 3) {
+        row[c] = createTile('empty', rng);
+        if (tile.playerDug) row[c].playerDug = true;
+      } else {
+        const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
+        const stratum = getStratumForDepth(depthMeters);
+        const fallback: 'dirt' | 'clay' | 'rock' =
+          stratum === 'topsoil' ? 'dirt' : stratum === 'bedrock' ? 'rock' : 'clay';
+        row[c] = createTile(tile.goldRushOriginalType ?? fallback, rng);
+      }
+
+      options?.onTileReverted?.(r, c);
+      revertedCount++;
+    }
+  }
+
+  return revertedCount;
+}
+
 export class WorldGenerator {
   private rng: RngFn;
   private pathCol = Math.floor(GRID_COLS / 2);
   private rowsSinceLastSharp = 6;
   private rowsSinceLastFlare = 4;
+  private rowsSinceRushSharp = 1;
+  private rowsSinceRushFlare = 1;
   private prevRow: Tile[] | null = null;
 
   constructor(rng: RngFn = Math.random) {
@@ -541,17 +587,17 @@ export class WorldGenerator {
       row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
     }
 
-    // Regular, anti-clump pacing for Jackhammer & Lantern Flare pickups (boosted during Gold Rush)
+    // Regular, anti-clump pacing for permanent Jackhammer & Lantern Flare pickups
     if (depthMeters >= 10 && !isPipeRow) {
       this.rowsSinceLastSharp++;
       this.rowsSinceLastFlare++;
 
-      const sharpMin = goldRushActive ? 1 : 15;
-      const sharpMax = goldRushActive ? 2 : 24;
-      const flareMin = goldRushActive ? 1 : 17;
-      const flareMax = goldRushActive ? 2 : 26;
+      const sharpMin = 15;
+      const sharpMax = 24;
+      const flareMin = 17;
+      const flareMax = 26;
 
-      let spawnedPickupThisRow = false;
+      let spawnedNormalPickupThisRow = false;
       let sharpCol = -1;
       let flareCol = -1;
 
@@ -559,47 +605,103 @@ export class WorldGenerator {
         const chance =
           this.rowsSinceLastSharp >= sharpMax
             ? 1
-            : (this.rowsSinceLastSharp - (sharpMin - 1)) * (goldRushActive ? 0.72 : 0.14);
+            : (this.rowsSinceLastSharp - (sharpMin - 1)) * 0.14;
         if (this.rng() < chance) {
           const offset = Math.floor(this.rng() * 5) - 2; // pathCol - 2 .. +2
           const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
           row[col] = createTile('sharp_edge', this.rng);
           this.rowsSinceLastSharp = 0;
           sharpCol = col;
-          spawnedPickupThisRow = true;
+          spawnedNormalPickupThisRow = true;
         }
       }
 
-      if ((!spawnedPickupThisRow || goldRushActive) && this.rowsSinceLastFlare >= flareMin) {
+      if (!spawnedNormalPickupThisRow && this.rowsSinceLastFlare >= flareMin) {
         const chance =
           this.rowsSinceLastFlare >= flareMax
             ? 1
-            : (this.rowsSinceLastFlare - (flareMin - 1)) * (goldRushActive ? 0.72 : 0.14);
+            : (this.rowsSinceLastFlare - (flareMin - 1)) * 0.14;
         if (this.rng() < chance) {
           const offset = Math.floor(this.rng() * 5) - 2;
-          let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
-          if (col === sharpCol) {
-            col = col < GRID_COLS - 2 ? col + 1 : col - 1;
-          }
+          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
           row[col] = createTile('lantern_flare', this.rng);
           this.rowsSinceLastFlare = 0;
           flareCol = col;
-          spawnedPickupThisRow = true;
+          spawnedNormalPickupThisRow = true;
         }
       }
 
-      // Bonus gold coin piles during Gold Rush
-      if (goldRushActive && this.rng() < 0.35) {
-        const offset = Math.floor(this.rng() * 5) - 2;
-        const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
-        if (
-          col !== sharpCol &&
-          col !== flareCol &&
-          isPassableOrBreakable(row[col].type) &&
-          row[col].type !== 'coffin'
-        ) {
-          row[col] = createTile('loot', this.rng);
+      // Temporary Gold Rush bonus spawns (tagged so they vanish back into earth when Gold Rush ends)
+      if (goldRushActive) {
+        this.rowsSinceRushSharp++;
+        this.rowsSinceRushFlare++;
+
+        const toEarthType = (t: TileType): 'dirt' | 'clay' | 'rock' => {
+          if (t === 'dirt' || t === 'clay' || t === 'rock') return t;
+          const fill = this.baseFillForStratum(stratum);
+          return fill === 'clay' || fill === 'rock' ? fill : 'dirt';
+        };
+
+        if (sharpCol === -1 && this.rowsSinceRushSharp >= 1) {
+          const chance = this.rowsSinceRushSharp >= 2 ? 1 : 0.72;
+          if (this.rng() < chance) {
+            const offset = Math.floor(this.rng() * 5) - 2;
+            let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+            if (col === flareCol) {
+              col = col < GRID_COLS - 2 ? col + 1 : col - 1;
+            }
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('sharp_edge', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushSharp = 0;
+            sharpCol = col;
+          }
         }
+
+        if (flareCol === -1 && this.rowsSinceRushFlare >= 1) {
+          const chance = this.rowsSinceRushFlare >= 2 ? 1 : 0.72;
+          if (this.rng() < chance) {
+            const offset = Math.floor(this.rng() * 5) - 2;
+            let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+            if (col === sharpCol) {
+              col = col < GRID_COLS - 2 ? col + 1 : col - 1;
+            }
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('lantern_flare', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushFlare = 0;
+            flareCol = col;
+          }
+        }
+
+        // Bonus gold coin piles during Gold Rush
+        if (this.rng() < 0.35) {
+          const offset = Math.floor(this.rng() * 5) - 2;
+          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          if (
+            col !== sharpCol &&
+            col !== flareCol &&
+            isPassableOrBreakable(row[col].type) &&
+            row[col].type !== 'coffin' &&
+            row[col].type !== 'loot'
+          ) {
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('loot', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+          }
+        }
+      } else {
+        this.rowsSinceRushSharp = 1;
+        this.rowsSinceRushFlare = 1;
       }
     }
 

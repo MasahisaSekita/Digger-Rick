@@ -40,6 +40,10 @@ export interface Tile {
   subMask?: number;
   /** True when the player actually dug or passed through this tile */
   playerDug?: boolean;
+  /** True when this pickup was spawned exclusively as a Gold Rush bonus */
+  goldRushBonus?: boolean;
+  /** Original earth tile replaced by a Gold Rush bonus pickup so it reverts cleanly */
+  goldRushOriginalType?: 'dirt' | 'clay' | 'rock';
 }
 
 export type CauseOfEnd =
