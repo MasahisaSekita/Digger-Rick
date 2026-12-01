@@ -27,8 +27,8 @@ export const GRAVITY = 1280;
 export const MAX_FALL_SPEED = 560;
 export const MOVE_SPEED = 245;
 export const JUMP_VELOCITY = -470;
-export const DIG_COOLDOWN = 0.145;
-export const POWER_DIG_COOLDOWN = 0.24;
+export const DIG_COOLDOWN = 0.175;
+export const POWER_DIG_COOLDOWN = 0.175;
 
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_LOOT_CHARGE = 6;

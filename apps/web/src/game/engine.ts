@@ -1,6 +1,5 @@
 import { soundFx, type DigMaterial, type MusicMode } from './audio';
 import {
-  BRUSH_RADIUS,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   CHECKPOINT_INTERVAL_ROWS,
@@ -22,7 +21,6 @@ import {
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
   POWER_BRUSH_RADIUS,
-  POWER_DIG_COOLDOWN,
   POWER_SWEEP_RADIUS,
   SHOVEL_REACH,
   STALL_CREEP_BASE_SPEED,
@@ -34,7 +32,6 @@ import {
   SURFACE_GROUND_ROW,
   SURFACE_LOITER_GRACE_SECONDS,
   SURFACE_LOITER_LIMIT_SECONDS,
-  SWEEP_RADIUS,
   TILE_SIZE,
   pickCauseQuip,
 } from './constants';
@@ -904,7 +901,7 @@ export class DiggerGameEngine {
   private computeAimTarget(): AimTarget | null {
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
-    const radius = this.sharpEdgeTimer > 0 ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
+    const radius = POWER_BRUSH_RADIUS;
 
     if (this.controlMode === 'keyboard') {
       this.updateKeyboardAimAngle();
@@ -974,11 +971,10 @@ export class DiggerGameEngine {
     this.pointer.powerQueued = false;
 
     const isSuperTrip = this.moonshineTimer > 0 && this.nauseaTimer > 0;
-    const damage = this.sharpEdgeTimer > 0 ? 3 : isPower ? 2 : 1;
-    const baseCooldown =
-      this.sharpEdgeTimer > 0 ? 0.09 : isPower ? POWER_DIG_COOLDOWN : DIG_COOLDOWN;
+    const damage = this.sharpEdgeTimer > 0 ? 3 : 2;
+    const baseCooldown = this.sharpEdgeTimer > 0 ? 0.09 : DIG_COOLDOWN;
     const cooldown = isSuperTrip ? baseCooldown * 0.6 : baseCooldown;
-    const radius = this.sharpEdgeTimer > 0 || isPower ? POWER_BRUSH_RADIUS : BRUSH_RADIUS;
+    const radius = POWER_BRUSH_RADIUS;
 
     // 0. Mouse hold-click / right-click directional carving (always clamped to shovel reach around Rick)
     let didSwingInAir = false;
@@ -1031,8 +1027,7 @@ export class DiggerGameEngine {
   ): boolean {
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
-    const sweepRadius =
-      this.sharpEdgeTimer > 0 || isPower ? POWER_SWEEP_RADIUS : SWEEP_RADIUS;
+    const sweepRadius = POWER_SWEEP_RADIUS;
     const aimAngle = this.player.aimAngle;
 
     const minRow = Math.max(
@@ -1184,11 +1179,11 @@ export class DiggerGameEngine {
         if (this.sharpEdgeTimer > 0) {
           soundFx.playJackhammer();
           this.shakeAmount = Math.max(this.shakeAmount, 2.4);
-        } else if (isPower) {
-          soundFx.playPowerStrike();
-          this.shakeAmount = Math.max(this.shakeAmount, 4.2);
         } else {
           soundFx.playDig(primaryMaterial);
+          if (primaryMaterial === 'stone' || primaryMaterial === 'root') {
+            this.shakeAmount = Math.max(this.shakeAmount, 1.8);
+          }
         }
       }
       this.spawnParticles(brushX, brushY, primaryColor, totalCarvedSubCells > 0 ? 7 : 4);
@@ -1308,11 +1303,11 @@ export class DiggerGameEngine {
     if (this.sharpEdgeTimer > 0) {
       soundFx.playJackhammer();
       this.shakeAmount = Math.max(this.shakeAmount, 2.4);
-    } else if (isPower) {
-      soundFx.playPowerStrike();
-      this.shakeAmount = Math.max(this.shakeAmount, 4.5);
     } else {
       soundFx.playDig(this.materialForTile(tile.type));
+      if (tile.type !== 'dirt' && tile.type !== 'clay' && tile.type !== 'moss_earth') {
+        this.shakeAmount = Math.max(this.shakeAmount, 2.0);
+      }
     }
 
     const cx = col * TILE_SIZE + TILE_SIZE / 2;

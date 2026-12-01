@@ -510,9 +510,9 @@ export default function App() {
                   <span>Aim &amp; dig (8-way / diagonal)</span>
 
                   <span>
-                    <kbd>Right-Click</kbd> / <kbd>Space</kbd>
+                    <kbd>Space</kbd> / <kbd>Right-Click</kbd>
                   </span>
-                  <span>Power shovel strike (2x dmg)</span>
+                  <span>Dig in place</span>
                 </>
               ) : (
                 <>
@@ -524,7 +524,7 @@ export default function App() {
                   <span>
                     <kbd>Space</kbd>
                   </span>
-                  <span>Power shovel strike (2x dmg)</span>
+                  <span>Dig in place (optional)</span>
                 </>
               )}
 
@@ -546,7 +546,7 @@ export default function App() {
               <span>
                 <kbd>E</kbd>
               </span>
-              <span>Take Escape Hatch (at 150m, 300m...)</span>
+              <span>Take Escape Hatch (at 200m, 400m...)</span>
 
               <span>
                 <kbd>P</kbd> / <kbd>M</kbd>
