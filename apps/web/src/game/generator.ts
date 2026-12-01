@@ -17,7 +17,8 @@ export function isSolidTile(type: TileType): boolean {
     type !== 'escape_hatch' &&
     type !== 'loot' &&
     type !== 'sharp_edge' &&
-    type !== 'lantern_flare'
+    type !== 'lantern_flare' &&
+    type !== 'bore_bomb'
   );
 }
 
@@ -302,6 +303,7 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'loot':
     case 'sharp_edge':
     case 'lantern_flare':
+    case 'bore_bomb':
       return { type, hp: 0, maxHp: 0, variant };
     case 'dirt':
       return { type, hp: 1, maxHp: 1, variant, subMask: SUB_FULL_MASK };
@@ -386,8 +388,10 @@ export class WorldGenerator {
   private pathCol = Math.floor(GRID_COLS / 2);
   private rowsSinceLastSharp = 6;
   private rowsSinceLastFlare = 4;
+  private rowsSinceLastBore = 5;
   private rowsSinceRushSharp = 1;
   private rowsSinceRushFlare = 1;
+  private rowsSinceRushBore = 1;
   private prevRow: Tile[] | null = null;
 
   constructor(rng: RngFn = Math.random) {
@@ -587,19 +591,25 @@ export class WorldGenerator {
       row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
     }
 
-    // Regular, anti-clump pacing for permanent Jackhammer & Lantern Flare pickups
+    // Regular, anti-clump pacing for permanent Jackhammer, Lantern Flare & Bore Charge pickups
     if (depthMeters >= 10 && !isPipeRow) {
       this.rowsSinceLastSharp++;
       this.rowsSinceLastFlare++;
+      if (depthMeters >= 14) {
+        this.rowsSinceLastBore++;
+      }
 
       const sharpMin = 15;
       const sharpMax = 24;
       const flareMin = 17;
       const flareMax = 26;
+      const boreMin = 18;
+      const boreMax = 28;
 
       let spawnedNormalPickupThisRow = false;
       let sharpCol = -1;
       let flareCol = -1;
+      let boreCol = -1;
 
       if (this.rowsSinceLastSharp >= sharpMin) {
         const chance =
@@ -631,10 +641,26 @@ export class WorldGenerator {
         }
       }
 
+      if (!spawnedNormalPickupThisRow && depthMeters >= 14 && this.rowsSinceLastBore >= boreMin) {
+        const chance =
+          this.rowsSinceLastBore >= boreMax
+            ? 1
+            : (this.rowsSinceLastBore - (boreMin - 1)) * 0.12;
+        if (this.rng() < chance) {
+          const offset = Math.floor(this.rng() * 5) - 2;
+          const col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          row[col] = createTile('bore_bomb', this.rng);
+          this.rowsSinceLastBore = 0;
+          boreCol = col;
+          spawnedNormalPickupThisRow = true;
+        }
+      }
+
       // Temporary Gold Rush bonus spawns (tagged so they vanish back into earth when Gold Rush ends)
       if (goldRushActive) {
         this.rowsSinceRushSharp++;
         this.rowsSinceRushFlare++;
+        this.rowsSinceRushBore++;
 
         const toEarthType = (t: TileType): 'dirt' | 'clay' | 'rock' => {
           if (t === 'dirt' || t === 'clay' || t === 'rock') return t;
@@ -642,14 +668,23 @@ export class WorldGenerator {
           return fill === 'clay' || fill === 'rock' ? fill : 'dirt';
         };
 
+        const pickDistinctCol = (avoid: number[]): number => {
+          const offset = Math.floor(this.rng() * 5) - 2;
+          let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
+          if (!avoid.includes(col)) return col;
+          for (let delta = 1; delta < GRID_COLS - 1; delta++) {
+            const right = col + delta;
+            if (right <= GRID_COLS - 2 && !avoid.includes(right)) return right;
+            const left = col - delta;
+            if (left >= 1 && !avoid.includes(left)) return left;
+          }
+          return col;
+        };
+
         if (sharpCol === -1 && this.rowsSinceRushSharp >= 1) {
           const chance = this.rowsSinceRushSharp >= 2 ? 1 : 0.72;
           if (this.rng() < chance) {
-            const offset = Math.floor(this.rng() * 5) - 2;
-            let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
-            if (col === flareCol) {
-              col = col < GRID_COLS - 2 ? col + 1 : col - 1;
-            }
+            const col = pickDistinctCol([flareCol, boreCol]);
             const origType = toEarthType(row[col].type);
             row[col] = {
               ...createTile('sharp_edge', this.rng),
@@ -664,11 +699,7 @@ export class WorldGenerator {
         if (flareCol === -1 && this.rowsSinceRushFlare >= 1) {
           const chance = this.rowsSinceRushFlare >= 2 ? 1 : 0.72;
           if (this.rng() < chance) {
-            const offset = Math.floor(this.rng() * 5) - 2;
-            let col = Math.max(1, Math.min(GRID_COLS - 2, this.pathCol + offset));
-            if (col === sharpCol) {
-              col = col < GRID_COLS - 2 ? col + 1 : col - 1;
-            }
+            const col = pickDistinctCol([sharpCol, boreCol]);
             const origType = toEarthType(row[col].type);
             row[col] = {
               ...createTile('lantern_flare', this.rng),
@@ -680,6 +711,21 @@ export class WorldGenerator {
           }
         }
 
+        if (boreCol === -1 && this.rowsSinceRushBore >= 2) {
+          const chance = this.rowsSinceRushBore >= 3 ? 1 : 0.65;
+          if (this.rng() < chance) {
+            const col = pickDistinctCol([sharpCol, flareCol]);
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('bore_bomb', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushBore = 0;
+            boreCol = col;
+          }
+        }
+
         // Bonus gold coin piles during Gold Rush
         if (this.rng() < 0.35) {
           const offset = Math.floor(this.rng() * 5) - 2;
@@ -687,6 +733,7 @@ export class WorldGenerator {
           if (
             col !== sharpCol &&
             col !== flareCol &&
+            col !== boreCol &&
             isPassableOrBreakable(row[col].type) &&
             row[col].type !== 'coffin' &&
             row[col].type !== 'loot'
@@ -702,6 +749,7 @@ export class WorldGenerator {
       } else {
         this.rowsSinceRushSharp = 1;
         this.rowsSinceRushFlare = 1;
+        this.rowsSinceRushBore = 1;
       }
     }
 

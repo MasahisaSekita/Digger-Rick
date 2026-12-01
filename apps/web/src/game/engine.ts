@@ -49,6 +49,7 @@ import { renderGame } from './renderer';
 import { loadControlMode, saveControlMode, saveGuestRun } from './storage';
 import type {
   AimTarget,
+  BoreBlastEffect,
   CauseOfEnd,
   ControlMode,
   DeathSequence,
@@ -63,6 +64,7 @@ import type {
   MobBarkTone,
   Particle,
   PlayerState,
+  RicochetBullet,
   RunStats,
   Tile,
 } from './types';
@@ -130,6 +132,11 @@ export class DiggerGameEngine {
   private activeFlares: FlareProjectile[] = [];
   private flareBursts: FlareBurst[] = [];
   private discardedTools: DiscardedTool[] = [];
+  private ricochetBullets: RicochetBullet[] = [];
+  private boreBlasts: BoreBlastEffect[] = [];
+  private knockbackVx = 0;
+  private mobShotCooldown = 0;
+  private goldDeflectCooldown = 0;
   private nearEscapeHatch = false;
   private lastRun: RunStats | null = null;
   private pendingRun: RunStats | null = null;
@@ -369,6 +376,11 @@ export class DiggerGameEngine {
     this.activeFlares = [];
     this.flareBursts = [];
     this.discardedTools = [];
+    this.ricochetBullets = [];
+    this.boreBlasts = [];
+    this.knockbackVx = 0;
+    this.mobShotCooldown = 0;
+    this.goldDeflectCooldown = 0;
     this.nearEscapeHatch = false;
     this.pendingRun = null;
     this.deathSequence = null;
@@ -441,6 +453,15 @@ export class DiggerGameEngine {
         this.clearGoldRushBonusTiles();
       }
     }
+    if (this.mobShotCooldown > 0) this.mobShotCooldown = Math.max(0, this.mobShotCooldown - dt);
+    if (this.goldDeflectCooldown > 0) {
+      this.goldDeflectCooldown = Math.max(0, this.goldDeflectCooldown - dt);
+    }
+    if (Math.abs(this.knockbackVx) > 1) {
+      this.knockbackVx *= Math.max(0, 1 - dt * 8.5);
+    } else {
+      this.knockbackVx = 0;
+    }
     if (this.pointer.moveImpulseTimer > 0) {
       this.pointer.moveImpulseTimer = Math.max(0, this.pointer.moveImpulseTimer - dt);
     }
@@ -510,7 +531,7 @@ export class DiggerGameEngine {
       this.updateKeyboardAimAngle();
     }
 
-    this.player.vx = moveDir * MOVE_SPEED;
+    this.player.vx = moveDir * MOVE_SPEED + this.knockbackVx;
     if (moveDir !== 0 && this.player.grounded) {
       this.player.walkPhase += dt;
     }
@@ -1148,6 +1169,10 @@ export class DiggerGameEngine {
             duration: 0.38,
             arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
           });
+        } else if (tile.type === 'bore_bomb') {
+          const isGolden = Boolean(tile.goldRushBonus) || this.goldRushTimer > 0;
+          row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+          this.detonateBoreBomb(r, c, isGolden);
         }
       }
     }
@@ -1210,8 +1235,15 @@ export class DiggerGameEngine {
               pyCenter >= jetTop &&
               pyCenter <= jetBottom
             ) {
-              this.finishRun('steam_pipe');
-              return;
+              if (this.goldRushTimer > 0) {
+                if (this.goldDeflectCooldown <= 0) {
+                  this.goldDeflectCooldown = 0.25;
+                  this.spawnParticles(pxCenter, pyCenter, '#fde047', 6);
+                }
+              } else {
+                this.finishRun('steam_pipe');
+                return;
+              }
             }
           }
         }
@@ -1222,10 +1254,23 @@ export class DiggerGameEngine {
     for (let i = this.fallingRubble.length - 1; i >= 0; i--) {
       const rubble = this.fallingRubble[i];
       rubble.vy = Math.min(540, rubble.vy + 760 * dt);
+      rubble.x += (rubble.vx ?? 0) * dt;
       rubble.y += rubble.vy * dt;
 
       const dist = Math.hypot(rubble.x - pxCenter, rubble.y - pyCenter);
-      if (dist < 20) {
+      if (dist < 22 && !rubble.bounced) {
+        if (this.goldRushTimer > 0) {
+          rubble.bounced = true;
+          rubble.vy = -250;
+          rubble.vx = (rubble.x >= pxCenter ? 1 : -1) * (135 + Math.random() * 80);
+          soundFx.playDig('clang');
+          this.spawnParticles(rubble.x, rubble.y, '#fde047', 8);
+          if (this.goldDeflectCooldown <= 0) {
+            this.goldDeflectCooldown = 0.35;
+            this.addFloatingText(pxCenter, this.player.y - 16, 'PING!', '#fde047');
+          }
+          continue;
+        }
         this.finishRun('falling_rubble');
         return;
       }
@@ -1234,12 +1279,110 @@ export class DiggerGameEngine {
       const rSubCol = Math.floor(rubble.x / SUB_SIZE);
       if (
         isSubCellSolid(this.rows, rSubRow, rSubCol) ||
-        rubble.y > this.cameraY + CANVAS_HEIGHT + 120
+        rubble.y > this.cameraY + CANVAS_HEIGHT + 120 ||
+        rubble.x < -20 ||
+        rubble.x > PLAYFIELD_WIDTH + 20
       ) {
         this.spawnParticles(rubble.x, rubble.y, '#8b7b6b', 6);
         this.fallingRubble.splice(i, 1);
       }
     }
+  }
+
+  private detonateBoreBomb(centerRow: number, centerCol: number, golden: boolean): void {
+    soundFx.playBoreBlast();
+    this.shakeAmount = Math.max(this.shakeAmount, 7.5);
+    // Tiny safe upward recoil hop — never hurts Rick!
+    this.player.vy = Math.min(this.player.vy, -110);
+
+    const bx = centerCol * TILE_SIZE + TILE_SIZE / 2;
+    const by = centerRow * TILE_SIZE + TILE_SIZE / 2;
+
+    this.boreBlasts.push({
+      x: bx,
+      y: by,
+      timer: 0,
+      duration: 0.38,
+      golden,
+    });
+
+    // Directional downward blast sparks
+    for (let i = 0; i < 26; i++) {
+      const spread = (Math.random() - 0.5) * 1.1;
+      const angle = Math.PI / 2 + spread;
+      const speed = 130 + Math.random() * 220;
+      const life = 0.24 + Math.random() * 0.26;
+      this.particles.push({
+        x: bx + (Math.random() - 0.5) * 16,
+        y: by + 8,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
+        maxLife: life,
+        color: golden
+          ? Math.random() < 0.55
+            ? '#fde047'
+            : '#67e8f9'
+          : Math.random() < 0.65
+          ? '#38bdf8'
+          : '#fef08a',
+        size: 3.5 + Math.random() * 4,
+      });
+    }
+
+    const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+    let cleared = 0;
+
+    // Blast ONLY strictly underneath (rows +1..+3), forming a clean downward V-crater
+    const blastPattern: Array<[number, number]> = [
+      [1, -1],
+      [1, 0],
+      [1, 1],
+      [2, -1],
+      [2, 0],
+      [2, 1],
+      [3, 0],
+    ];
+
+    for (const [dr, dc] of blastPattern) {
+      const rr = centerRow + dr;
+      const cc = centerCol + dc;
+      if (cc < 0 || cc >= GRID_COLS) continue;
+      const t = this.rows[rr]?.[cc];
+      if (!t) continue;
+      if (
+        t.type === 'empty' ||
+        t.type === 'escape_hatch' ||
+        t.type === 'crypt_brick' ||
+        t.type === 'pipe' ||
+        t.type === 'steam_pipe' ||
+        t.type === 'loot' ||
+        t.type === 'sharp_edge' ||
+        t.type === 'lantern_flare' ||
+        t.type === 'bore_bomb'
+      ) {
+        continue;
+      }
+
+      this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+      this.obstaclesCleared++;
+      cleared++;
+      this.spawnParticles(
+        cc * TILE_SIZE + TILE_SIZE / 2,
+        rr * TILE_SIZE + TILE_SIZE / 2,
+        this.colorForTile(t.type),
+        5
+      );
+    }
+
+    if (cleared > 0) {
+      this.combo = Math.min(8, this.combo + 1);
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.comboTimer = 1.85;
+      this.score += cleared * 25 * this.combo * rushMult;
+    }
+
+    this.addFloatingText(bx, by - 12, 'BORE BLAST! ▼', golden ? '#fde047' : '#38bdf8');
   }
 
   private detonateDynamite(centerRow: number, centerCol: number): void {
@@ -1283,7 +1426,16 @@ export class DiggerGameEngine {
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
     if (Math.hypot(px - ex, py - ey) < TILE_SIZE * 1.35) {
-      this.finishRun('dynamite', ex, ey);
+      if (this.goldRushTimer > 0) {
+        const pushDir = px >= ex ? 1 : -1;
+        this.knockbackVx = pushDir * 240;
+        this.player.vy = -270;
+        this.player.grounded = false;
+        this.spawnParticles(px, py, '#fde047', 14);
+        this.addFloatingText(px, py - 24, 'NOT A SCRATCH!', '#fde047');
+      } else {
+        this.finishRun('dynamite', ex, ey);
+      }
     }
   }
 
@@ -1320,8 +1472,16 @@ export class DiggerGameEngine {
     }
 
     if (this.collapseY >= this.player.y + 8) {
-      this.finishRun('cave_in');
-      return;
+      if (this.goldRushTimer > 0) {
+        this.collapseY = this.player.y - 10;
+        if (this.goldDeflectCooldown <= 0) {
+          this.goldDeflectCooldown = 0.28;
+          this.spawnParticles(this.player.x + PLAYER_WIDTH / 2, this.player.y, '#fde047', 6);
+        }
+      } else {
+        this.finishRun('cave_in');
+        return;
+      }
     }
 
     // 2. Gangster Spotlight follows the dug opening at the top & probes down the tunnel
@@ -1356,11 +1516,44 @@ export class DiggerGameEngine {
 
     if (inSpotlightCone) {
       this.suspicion = Math.min(100, this.suspicion + 40 * dt);
-      if (this.suspicion > 55) {
-        soundFx.playWarning();
-      }
-      if (this.suspicion > 68) {
-        this.triggerMobBark('alert', 'alert', 2.4);
+      if (this.goldRushTimer > 0) {
+        if (this.suspicion >= 72 && this.mobShotCooldown <= 0) {
+          this.mobShotCooldown = 0.22 + Math.random() * 0.14;
+          const hitX = playerCenterX + (Math.random() - 0.5) * 14;
+          const hitY = this.player.y + 8 + Math.random() * 18;
+          const deflectSide = Math.random() < 0.5 ? -1 : 1;
+          const endX = hitX + deflectSide * (90 + Math.random() * 90);
+          const endY = hitY - (25 + Math.random() * 75);
+          this.ricochetBullets.push({
+            startX: rayTopX,
+            startY: span.openingY,
+            hitX,
+            hitY,
+            endX,
+            endY,
+            timer: 0,
+            duration: 0.24,
+          });
+          soundFx.playRicochet();
+          this.spawnParticles(hitX, hitY, '#fef08a', 6);
+          if (this.goldDeflectCooldown <= 0) {
+            this.goldDeflectCooldown = 0.65;
+            this.addFloatingText(
+              playerCenterX,
+              this.player.y - 18,
+              Math.random() < 0.5 ? 'TING!' : 'BULLETPROOF!',
+              '#fde047'
+            );
+          }
+          this.triggerMobBark('immortal', 'angry', 2.8);
+        }
+      } else {
+        if (this.suspicion > 55) {
+          soundFx.playWarning();
+        }
+        if (this.suspicion > 68) {
+          this.triggerMobBark('alert', 'alert', 2.4);
+        }
       }
     } else {
       this.suspicion = Math.max(0, this.suspicion - 24 * dt);
@@ -1369,7 +1562,7 @@ export class DiggerGameEngine {
       }
     }
 
-    if (this.suspicion >= 100) {
+    if (this.suspicion >= 100 && this.goldRushTimer <= 0) {
       this.finishRun('spotlight');
     }
   }
@@ -1454,6 +1647,22 @@ export class DiggerGameEngine {
       }
     }
 
+    for (let i = this.ricochetBullets.length - 1; i >= 0; i--) {
+      const b = this.ricochetBullets[i];
+      b.timer += dt;
+      if (b.timer >= b.duration) {
+        this.ricochetBullets.splice(i, 1);
+      }
+    }
+
+    for (let i = this.boreBlasts.length - 1; i >= 0; i--) {
+      const blast = this.boreBlasts[i];
+      blast.timer += dt;
+      if (blast.timer >= blast.duration) {
+        this.boreBlasts.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -1518,6 +1727,7 @@ export class DiggerGameEngine {
 
   private finishRun(cause: CauseOfEnd, impactX?: number, impactY?: number): void {
     if (this.phase === 'gameover' || this.phase === 'dying') return;
+    if (cause !== 'escaped' && this.goldRushTimer > 0) return;
     this.phase = 'dying';
 
     const escaped = cause === 'escaped';
@@ -1656,7 +1866,7 @@ export class DiggerGameEngine {
       this.addFloatingText(
         this.player.x + PLAYER_WIDTH / 2,
         this.player.y - 18,
-        'GOLD RUSH! 2x GOLD & PICKUPS!',
+        'GOLD RUSH! IMMORTAL + 2x GOLD!',
         '#facc15'
       );
       this.boostRowsForGoldRush();
@@ -1721,6 +1931,22 @@ export class DiggerGameEngine {
         }
       }
 
+      // Sprinkle Bore Charges every 3 rows in a separate earth block
+      if (rel % 3 === 1 && !row.some((t) => t.type === 'bore_bomb')) {
+        const col = pickRandomCol();
+        if (col !== null) {
+          const orig = row[col].type as 'dirt' | 'clay' | 'rock';
+          row[col] = {
+            type: 'bore_bomb',
+            hp: 0,
+            maxHp: 0,
+            variant: Math.floor(Math.random() * 4),
+            goldRushBonus: true,
+            goldRushOriginalType: orig,
+          };
+        }
+      }
+
       // Also sprinkle extra coin piles every 3 rows in a remaining earth block
       if (rel % 3 === 0) {
         const col = pickRandomCol();
@@ -1760,6 +1986,12 @@ export class DiggerGameEngine {
         }
       },
     });
+
+    // Give Rick a brief grace cushion when immortality fades
+    this.suspicion = Math.min(this.suspicion, 25);
+    if (this.mobAlerted) {
+      this.collapseY = Math.min(this.collapseY, this.player.y - TILE_SIZE * 2);
+    }
 
     this.addFloatingText(
       this.player.x + PLAYER_WIDTH / 2,
@@ -1824,6 +2056,8 @@ export class DiggerGameEngine {
       activeFlares: this.activeFlares,
       flareBursts: this.flareBursts,
       discardedTools: this.discardedTools,
+      ricochetBullets: this.ricochetBullets,
+      boreBlasts: this.boreBlasts,
     });
   }
 

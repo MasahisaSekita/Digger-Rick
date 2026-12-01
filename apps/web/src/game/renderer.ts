@@ -57,7 +57,12 @@ function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
 
 function isBuriedCollectible(rows: Tile[][], r: number, c: number, tile: Tile | undefined): boolean {
   if (!tile) return false;
-  if (tile.type !== 'loot' && tile.type !== 'sharp_edge' && tile.type !== 'lantern_flare') {
+  if (
+    tile.type !== 'loot' &&
+    tile.type !== 'sharp_edge' &&
+    tile.type !== 'lantern_flare' &&
+    tile.type !== 'bore_bomb'
+  ) {
     return false;
   }
   return isBuriedInStratum(rows, r, c);
@@ -151,6 +156,21 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     Math.ceil((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 1
   );
 
+  const goldRushActive = state.goldRushTimer > 0 && state.phase === 'playing';
+  let goldRushVisualOn = goldRushActive;
+  let goldRushStrength = goldRushActive ? 1 : 0;
+  let goldRushBonusFade = false;
+
+  if (goldRushActive && state.goldRushTimer <= 3.5) {
+    const urgency = 1 - state.goldRushTimer / 3.5; // 0 -> 1 as timer nears 0
+    const freq = 10 + urgency * 26;
+    const wave = Math.sin(state.time * freq + urgency * 14);
+    const threshold = -0.35 + urgency * 0.7;
+    goldRushVisualOn = wave > threshold;
+    goldRushStrength = goldRushVisualOn ? 0.55 + (1 - urgency) * 0.45 : 0.1;
+    goldRushBonusFade = !goldRushVisualOn;
+  }
+
   for (let r = firstRow; r <= lastRow; r++) {
     const row = state.rows[r];
     if (!row) continue;
@@ -160,7 +180,19 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       const tile = row[c];
       const screenX = WALL_WIDTH + c * TILE_SIZE;
       const neighbors = getNeighborMask(state.rows, r, c);
-      drawTile(ctx, state.rows, r, c, tile, screenX, screenY, state.time, neighbors);
+      drawTile(
+        ctx,
+        state.rows,
+        r,
+        c,
+        tile,
+        screenX,
+        screenY,
+        state.time,
+        neighbors,
+        goldRushVisualOn,
+        goldRushBonusFade
+      );
     }
   }
 
@@ -197,6 +229,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     state.player,
     state.cameraY,
     state.sharpEdgeTimer > 0,
+    goldRushVisualOn,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
@@ -233,8 +266,14 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     state.cameraY,
     surfaceAmbient,
     state.flareBlindTimer > 0,
-    closingPressure
+    closingPressure,
+    goldRushVisualOn
   );
+
+  // 9b. Gold Vision x-ray glints shining through the dark on pickups during Gold Rush
+  if (goldRushVisualOn) {
+    drawGoldVisionBeacons(ctx, state.rows, firstRow, lastRow, state.cameraY, state.time);
+  }
 
   // 10. Gangster spotlight cone & descending cave-in ceiling (only once alerted!)
   if (
@@ -245,8 +284,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawSpotlightAndGangsters(ctx, state);
   }
 
-  // 10b. Flying flare projectiles & blinding flashbang burst at the light
+  // 10b. Flying flare projectiles, blinding flashbang burst, bore blasts & golden ricochets
   drawFlareEffects(ctx, state);
+  drawBoreBlasts(ctx, state);
+  drawRicochetBullets(ctx, state);
 
   // 11. Floating combat/score popups & escape prompt
   ctx.textAlign = 'center';
@@ -279,10 +320,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   }
 
   // 12. Gold Rush shimmer border & Suspicion edge danger pulse
-  if (state.goldRushTimer > 0 && state.phase === 'playing') {
+  if (goldRushActive) {
     const shimmer = 0.55 + 0.35 * Math.sin(state.time * 10);
-    ctx.strokeStyle = `rgba(250, 204, 21, ${0.42 * shimmer})`;
-    ctx.lineWidth = 10;
+    ctx.strokeStyle = `rgba(250, 204, 21, ${(0.42 * shimmer * goldRushStrength).toFixed(3)})`;
+    ctx.lineWidth = goldRushVisualOn ? 10 : 6;
     ctx.strokeRect(5, 5, CANVAS_WIDTH - 10, CANVAS_HEIGHT - 10);
   }
 
@@ -911,6 +952,44 @@ function drawCavernBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.fillRect(x, y, s, s);
 }
 
+function drawGoldVisionGlow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  time: number,
+  phase: number
+): void {
+  const pulse = 0.65 + 0.35 * Math.sin(time * 9 + phase);
+  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
+  grad.addColorStop(0, `rgba(254, 240, 138, ${(0.55 * pulse).toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(250, 204, 21, ${(0.28 * pulse).toFixed(3)})`);
+  grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawGoldSparkle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  alpha: number
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = '#fef9c3';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size);
+  ctx.lineTo(cx, cy + size);
+  ctx.moveTo(cx - size, cy);
+  ctx.lineTo(cx + size, cy);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawTile(
   ctx: CanvasRenderingContext2D,
   rows: Tile[][],
@@ -920,7 +999,9 @@ function drawTile(
   x: number,
   y: number,
   time: number,
-  n: NeighborMask
+  n: NeighborMask,
+  goldRushActive = false,
+  goldRushBonusFade = false
 ): void {
   const s = TILE_SIZE;
   const tl = !n.top && !n.left ? 14 : 0;
@@ -1406,6 +1487,13 @@ function drawTile(
       const bob = buried ? 0 : Math.sin(time * 5 + x) * 3;
       const cx = x + s / 2;
       const cy = y + s / 2 + bob + 2;
+      const fadeBonus = Boolean(tile.goldRushBonus && goldRushBonusFade);
+
+      ctx.save();
+      if (fadeBonus) ctx.globalAlpha = 0.28;
+      if (goldRushActive || (tile.goldRushBonus && !fadeBonus)) {
+        drawGoldVisionGlow(ctx, cx, cy, time, x + y);
+      }
 
       // Pile of stacked gold coins
       const coins = [
@@ -1442,6 +1530,7 @@ function drawTile(
         ctx.lineTo(cx + 3, cy - 7);
         ctx.stroke();
       }
+      ctx.restore();
 
       if (buried) {
         ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
@@ -1454,19 +1543,30 @@ function drawTile(
 
     case 'sharp_edge': {
       const buried = isBuriedInStratum(rows, r, c);
+      const fadeBonus = Boolean(tile.goldRushBonus && goldRushBonusFade);
+      const isGolden = goldRushActive || Boolean(tile.goldRushBonus && !fadeBonus);
       let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
-        ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
+        ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(10, 7, 6, 0.58)';
         ctx.beginPath();
         ctx.arc(x + s / 2, y + s / 2 + 1, 15, 0, Math.PI * 2);
         ctx.fill();
       }
       const bob = buried ? 0 : Math.sin(time * 5 + y) * 3;
       ctx.save();
+      if (fadeBonus) ctx.globalAlpha = 0.25;
+      if (isGolden) {
+        drawGoldVisionGlow(ctx, x + s / 2, y + s / 2 + bob, time, x * 0.7 + y);
+      }
+      ctx.save();
       ctx.translate(x + s / 2, y + s / 2 + bob - 5);
       ctx.rotate(-0.22);
-      drawJackhammerSprite(ctx, false);
+      drawJackhammerSprite(ctx, false, isGolden);
+      ctx.restore();
+      if (isGolden && Math.sin(time * 8 + x + y) > 0.2) {
+        drawGoldSparkle(ctx, x + s / 2 + 9, y + s / 2 - 9 + bob, 4.5, 0.95);
+      }
       ctx.restore();
       if (buried) {
         ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
@@ -1479,34 +1579,136 @@ function drawTile(
 
     case 'lantern_flare': {
       const buried = isBuriedInStratum(rows, r, c);
+      const fadeBonus = Boolean(tile.goldRushBonus && goldRushBonusFade);
+      const isGolden = goldRushActive || Boolean(tile.goldRushBonus && !fadeBonus);
       let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
-        ctx.fillStyle = 'rgba(10, 7, 6, 0.58)';
+        ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(10, 7, 6, 0.58)';
         ctx.beginPath();
         ctx.arc(x + s / 2, y + s / 2 + 1, 14, 0, Math.PI * 2);
         ctx.fill();
       }
       const bob = buried ? 0 : Math.sin(time * 5 + x) * 3;
-      // Brass & orange flare lantern / stick
-      ctx.fillStyle = '#ea580c';
+      ctx.save();
+      if (fadeBonus) ctx.globalAlpha = 0.25;
+      if (isGolden) {
+        drawGoldVisionGlow(ctx, x + s / 2, y + s / 2 + bob, time, x + y * 0.7);
+      }
+      // Solid 24k gold canister during Gold Rush, brass & orange flare normally
+      ctx.fillStyle = isGolden ? '#facc15' : '#ea580c';
       ctx.beginPath();
       ctx.roundRect(x + s / 2 - 7, y + s / 2 - 11 + bob, 14, 21, 4);
       ctx.fill();
-      ctx.strokeStyle = '#7c2d12';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = isGolden ? '#a16207' : '#7c2d12';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
+      if (isGolden) {
+        // Metallic gold highlight stripe
+        ctx.fillStyle = 'rgba(254, 249, 195, 0.65)';
+        ctx.fillRect(x + s / 2 - 4.5, y + s / 2 - 9 + bob, 2.5, 16);
+      }
       // Top cap & glowing flame window
-      ctx.fillStyle = '#fbbf24';
+      ctx.fillStyle = isGolden ? '#fef08a' : '#fbbf24';
       ctx.fillRect(x + s / 2 - 5, y + s / 2 - 13 + bob, 10, 3);
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = isGolden ? '#ffffff' : '#fef08a';
       ctx.beginPath();
-      ctx.arc(x + s / 2, y + s / 2 + bob, 4.5, 0, Math.PI * 2);
+      ctx.arc(x + s / 2, y + s / 2 + bob, isGolden ? 5 : 4.5, 0, Math.PI * 2);
       ctx.fill();
+      if (isGolden && Math.sin(time * 8 + x * 1.3) > 0.2) {
+        drawGoldSparkle(ctx, x + s / 2 - 8, y + s / 2 - 10 + bob, 4.5, 0.95);
+      }
+      ctx.restore();
       if (buried) {
         ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
         ctx.beginPath();
         ctx.ellipse(x + s / 2, y + s / 2 + 10, 11, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'bore_bomb': {
+      const buried = isBuriedInStratum(rows, r, c);
+      const fadeBonus = Boolean(tile.goldRushBonus && goldRushBonusFade);
+      const isGolden = goldRushActive || Boolean(tile.goldRushBonus && !fadeBonus);
+      let bgKind: 'dirt' | 'clay' | 'rock' = 'dirt';
+      if (buried) {
+        bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+        ctx.fillStyle = isGolden ? 'rgba(42, 28, 6, 0.62)' : 'rgba(8, 22, 34, 0.62)';
+        ctx.beginPath();
+        ctx.arc(x + s / 2, y + s / 2 + 1, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const bob = buried ? 0 : Math.sin(time * 5.2 + x + y) * 2.5;
+      const cx = x + s / 2;
+      const cy = y + s / 2 + bob;
+
+      ctx.save();
+      if (fadeBonus) ctx.globalAlpha = 0.25;
+      if (isGolden) {
+        drawGoldVisionGlow(ctx, cx, cy, time, x * 0.9 + y * 0.5);
+      } else {
+        // Cool cyan safe-charge glow on the downward face
+        const pulse = 0.65 + 0.35 * Math.sin(time * 7 + y);
+        const glow = ctx.createRadialGradient(cx, cy + 7, 1, cx, cy + 6, 17);
+        glow.addColorStop(0, `rgba(103, 232, 249, ${(0.55 * pulse).toFixed(3)})`);
+        glow.addColorStop(1, 'rgba(14, 165, 233, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 6, 17, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Top safety plunger & brass cap
+      ctx.fillStyle = isGolden ? '#fef08a' : '#38bdf8';
+      ctx.fillRect(cx - 4, cy - 15, 8, 3);
+      ctx.fillStyle = isGolden ? '#ca8a04' : '#b45309';
+      ctx.beginPath();
+      ctx.roundRect(cx - 8, cy - 12, 16, 5, 2.5);
+      ctx.fill();
+
+      // Downward-pointing conical shaped-charge body
+      ctx.fillStyle = isGolden ? '#facc15' : '#0284c7';
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 7);
+      ctx.lineTo(cx + 10, cy - 7);
+      ctx.lineTo(cx + 7, cy + 8);
+      ctx.lineTo(cx, cy + 13);
+      ctx.lineTo(cx - 7, cy + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = isGolden ? '#a16207' : '#0c4a6e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Brass/gold collar band
+      ctx.fillStyle = isGolden ? '#fef9c3' : '#f59e0b';
+      ctx.fillRect(cx - 9, cy - 6, 18, 2.5);
+
+      // Glowing downward chevron (▼) signaling downward-only blast
+      ctx.fillStyle = isGolden ? '#ffffff' : '#e0f2fe';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 1);
+      ctx.lineTo(cx + 5, cy - 1);
+      ctx.lineTo(cx, cy + 6);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing directional blast lens at bottom tip
+      ctx.fillStyle = '#67e8f9';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 11.5, 4.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isGolden && Math.sin(time * 8 + x * 0.9 + y) > 0.2) {
+        drawGoldSparkle(ctx, cx + 9, cy - 10, 4.5, 0.95);
+      }
+      ctx.restore();
+      if (buried) {
+        ctx.fillStyle = bgKind === 'clay' ? '#8f3c20' : bgKind === 'rock' ? '#434d5c' : '#4e311d';
+        ctx.beginPath();
+        ctx.ellipse(cx, y + s / 2 + 13, 12, 3.5, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -1535,6 +1737,7 @@ function drawPlayer(
   player: PlayerState,
   cameraY: number,
   buffActive: boolean,
+  goldRushActive: boolean,
   time: number,
   death: DeathSequence | null
 ): void {
@@ -1592,6 +1795,18 @@ function drawPlayer(
     ctx.rotate(digLean);
   }
 
+  if (goldRushActive && !death) {
+    const rushPulse = 0.6 + 0.4 * Math.sin(time * 12);
+    const auraGrad = ctx.createRadialGradient(0, -6, 6, 0, -4, 30);
+    auraGrad.addColorStop(0, `rgba(254, 240, 138, ${(0.32 * rushPulse).toFixed(3)})`);
+    auraGrad.addColorStop(0.6, `rgba(250, 204, 21, ${(0.18 * rushPulse).toFixed(3)})`);
+    auraGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = auraGrad;
+    ctx.beginPath();
+    ctx.arc(0, -4, 30, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   if (buffActive && !death) {
     ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + Math.sin(time * 18) * 0.25})`;
     ctx.lineWidth = 2.5;
@@ -1626,6 +1841,56 @@ function drawPlayer(
   ctx.beginPath();
   ctx.arc(0, -11, 9, 0, Math.PI * 2);
   ctx.fill();
+
+  // Flashing Gold Vision eyes during Gold Rush
+  if (goldRushActive && !death) {
+    const flash = 0.55 + 0.45 * Math.sin(time * 18);
+    const eyeCenterX = player.facing * 2.2;
+    const eyeY = -12.6;
+    const leftEyeX = eyeCenterX - 2.6;
+    const rightEyeX = eyeCenterX + 2.6;
+
+    // Warm glowing gold halo around Rick's eyes
+    for (const ex of [leftEyeX, rightEyeX]) {
+      const eyeGlow = ctx.createRadialGradient(ex, eyeY, 0.5, ex, eyeY, 7);
+      eyeGlow.addColorStop(0, `rgba(254, 249, 195, ${(0.95 * flash).toFixed(3)})`);
+      eyeGlow.addColorStop(0.45, `rgba(250, 204, 21, ${(0.65 * flash).toFixed(3)})`);
+      eyeGlow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = eyeGlow;
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Solid flashing gold iris + bright white-gold pupil glint
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, 1.05, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Horizontal gold-vision flare streak on peak flash
+    if (flash > 0.72) {
+      const flareAlpha = Math.min(1, (flash - 0.72) / 0.28);
+      ctx.save();
+      ctx.globalAlpha = flareAlpha * 0.9;
+      ctx.strokeStyle = '#fef9c3';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(eyeCenterX - 11, eyeY);
+      ctx.lineTo(eyeCenterX + 11, eyeY);
+      ctx.moveTo(leftEyeX, eyeY - 4.5);
+      ctx.lineTo(leftEyeX, eyeY + 4.5);
+      ctx.moveTo(rightEyeX, eyeY - 4.5);
+      ctx.lineTo(rightEyeX, eyeY + 4.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // Grizzled mustache
   ctx.fillStyle = '#cbd5e1';
@@ -1668,7 +1933,7 @@ function drawPlayer(
     ctx.save();
     ctx.translate(pivotX, pivotY);
     ctx.rotate(toolRot);
-    drawJackhammerSprite(ctx, isHammering);
+    drawJackhammerSprite(ctx, isHammering, goldRushActive);
     ctx.restore();
   } else if (drawShovel) {
     const isSwinging = player.digSwingTimer > 0;
@@ -1852,31 +2117,40 @@ function drawDeathOverlayEffects(
   }
 }
 
-function drawJackhammerSprite(ctx: CanvasRenderingContext2D, activeSpark: boolean): void {
+function drawJackhammerSprite(
+  ctx: CanvasRenderingContext2D,
+  activeSpark: boolean,
+  golden = false
+): void {
   // T-handle grips
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = golden ? '#b45309' : '#0f172a';
   ctx.fillRect(-9, -11, 18, 3.5);
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = golden ? '#f59e0b' : '#334155';
   ctx.fillRect(-2, -9, 4, 4);
 
-  // Yellow pneumatic housing
-  ctx.fillStyle = '#facc15';
+  // Pneumatic housing (gleaming 24k gold during Gold Rush)
+  ctx.fillStyle = golden ? '#fde047' : '#facc15';
   ctx.beginPath();
   ctx.roundRect(-5, -5, 10, 15, 2.5);
   ctx.fill();
-  ctx.strokeStyle = '#a16207';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = golden ? '#ca8a04' : '#a16207';
+  ctx.lineWidth = golden ? 1.6 : 1.4;
   ctx.stroke();
 
-  // Dark vents on casing
-  ctx.fillStyle = '#713f12';
+  if (golden) {
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.72)';
+    ctx.fillRect(-3.5, -4, 2.2, 13);
+  }
+
+  // Vents on casing
+  ctx.fillStyle = golden ? '#a16207' : '#713f12';
   ctx.fillRect(-3, -1, 6, 2);
   ctx.fillRect(-3, 3, 6, 2);
 
-  // Steel chuck & chisel bit
-  ctx.fillStyle = '#64748b';
+  // Chuck & chisel bit (solid gold-plated during Gold Rush)
+  ctx.fillStyle = golden ? '#eab308' : '#64748b';
   ctx.fillRect(-2.5, 10, 5, 3);
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = golden ? '#fef08a' : '#e2e8f0';
   ctx.beginPath();
   ctx.moveTo(-2, 13);
   ctx.lineTo(2, 13);
@@ -1910,23 +2184,79 @@ function drawLanternAndDarkness(
   cameraY: number,
   darkness: number,
   flareActive: boolean,
-  closingPressure: number
+  closingPressure: number,
+  goldRushActive = false
 ): void {
   const cx = WALL_WIDTH + player.x + PLAYER_WIDTH / 2;
   const cy = player.y - cameraY + PLAYER_HEIGHT / 2;
 
-  const baseRadius = flareActive ? 340 : 225;
+  const baseRadius = flareActive ? 340 : goldRushActive ? 275 : 225;
   const radius = flareActive ? 340 : baseRadius - closingPressure * 116; // squeezes down to ~109px
-  const innerRadius = flareActive ? 48 : 42 - closingPressure * 24; // tightens clear center to ~18px
-  const outerAlpha = Math.min(0.96, darkness + 0.28 + closingPressure * 0.42);
-  const midAlpha = Math.min(0.86, darkness * 0.6 + closingPressure * 0.36);
+  const innerRadius = flareActive ? 48 : (goldRushActive ? 54 : 42) - closingPressure * 24;
+  const outerAlpha = Math.min(
+    0.96,
+    (goldRushActive ? darkness * 0.82 : darkness) + 0.26 + closingPressure * 0.42
+  );
+  const midAlpha = Math.min(
+    0.86,
+    (goldRushActive ? darkness * 0.48 : darkness * 0.6) + closingPressure * 0.36
+  );
 
   const grad = ctx.createRadialGradient(cx, cy, innerRadius, cx, cy, radius);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  grad.addColorStop(0.62, `rgba(6, 5, 10, ${midAlpha.toFixed(3)})`);
-  grad.addColorStop(1, `rgba(6, 4, 8, ${outerAlpha.toFixed(3)})`);
+  grad.addColorStop(0, goldRushActive ? 'rgba(250, 204, 21, 0.04)' : 'rgba(0, 0, 0, 0)');
+  grad.addColorStop(
+    0.62,
+    goldRushActive
+      ? `rgba(24, 16, 4, ${midAlpha.toFixed(3)})`
+      : `rgba(6, 5, 10, ${midAlpha.toFixed(3)})`
+  );
+  grad.addColorStop(
+    1,
+    goldRushActive
+      ? `rgba(14, 10, 4, ${outerAlpha.toFixed(3)})`
+      : `rgba(6, 4, 8, ${outerAlpha.toFixed(3)})`
+  );
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+}
+
+function drawGoldVisionBeacons(
+  ctx: CanvasRenderingContext2D,
+  rows: Tile[][],
+  firstRow: number,
+  lastRow: number,
+  cameraY: number,
+  time: number
+): void {
+  for (let r = firstRow; r <= lastRow; r++) {
+    const row = rows[r];
+    if (!row) continue;
+    const cy = r * TILE_SIZE - cameraY + TILE_SIZE / 2;
+
+    for (let c = 0; c < GRID_COLS; c++) {
+      const tile = row[c];
+      if (!tile) continue;
+      if (
+        tile.type !== 'sharp_edge' &&
+        tile.type !== 'lantern_flare' &&
+        tile.type !== 'bore_bomb' &&
+        tile.type !== 'loot'
+      ) {
+        continue;
+      }
+      const cx = WALL_WIDTH + c * TILE_SIZE + TILE_SIZE / 2;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 9 + r * 0.8 + c * 1.1);
+      const radius = tile.type === 'loot' ? 14 : 18;
+      const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, radius);
+      grad.addColorStop(0, `rgba(254, 249, 195, ${(0.34 * pulse).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(250, 204, 21, ${(0.18 * pulse).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderState): void {
@@ -2152,6 +2482,110 @@ function drawFlareEffects(ctx: CanvasRenderingContext2D, state: RenderState): vo
     ctx.beginPath();
     ctx.arc(bx, by, 12 + p * 82, 0, Math.PI * 2);
     ctx.stroke();
+  }
+}
+
+function drawBoreBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  for (const blast of state.boreBlasts) {
+    const p = Math.min(1, blast.timer / blast.duration);
+    const alpha = Math.max(0, 1 - p);
+    const sx = WALL_WIDTH + blast.x;
+    const sy = blast.y - state.cameraY + 6;
+    const depth = 24 + p * TILE_SIZE * 2.85;
+    const spread = 24 + p * TILE_SIZE * 1.45;
+
+    ctx.save();
+
+    // Downward V-shaped shockwave cone (never above the bomb!)
+    const grad = ctx.createLinearGradient(sx, sy, sx, sy + depth);
+    if (blast.golden) {
+      grad.addColorStop(0, `rgba(254, 249, 195, ${(0.85 * alpha).toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(250, 204, 21, ${(0.5 * alpha).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    } else {
+      grad.addColorStop(0, `rgba(224, 242, 254, ${(0.88 * alpha).toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(56, 189, 248, ${(0.52 * alpha).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(sx - 12, sy);
+    ctx.lineTo(sx + 12, sy);
+    ctx.lineTo(sx + spread, sy + depth);
+    ctx.lineTo(sx, sy + depth + 16);
+    ctx.lineTo(sx - spread, sy + depth);
+    ctx.closePath();
+    ctx.fill();
+
+    // Expanding downward seismic wave arcs
+    ctx.strokeStyle = blast.golden
+      ? `rgba(254, 240, 138, ${(0.9 * alpha).toFixed(3)})`
+      : `rgba(103, 232, 249, ${(0.9 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 3 * (1 - p * 0.5);
+    for (let ring = 0; ring < 2; ring++) {
+      const rp = Math.max(0, p - ring * 0.14);
+      if (rp <= 0) continue;
+      const rRadius = 14 + rp * TILE_SIZE * 2.1;
+      ctx.beginPath();
+      ctx.arc(sx, sy, rRadius, Math.PI * 0.18, Math.PI * 0.82);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawRicochetBullets(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  for (const b of state.ricochetBullets) {
+    const p = Math.min(1, b.timer / b.duration);
+    const sx = WALL_WIDTH + b.startX;
+    const sy = b.startY - state.cameraY;
+    const hx = WALL_WIDTH + b.hitX;
+    const hy = b.hitY - state.cameraY;
+    const ex = WALL_WIDTH + b.endX;
+    const ey = b.endY - state.cameraY;
+
+    ctx.save();
+    if (p < 0.42) {
+      // Incoming mobster tracer streaking down toward Rick
+      const t = p / 0.42;
+      const tailT = Math.max(0, t - 0.35);
+      const x1 = sx + (hx - sx) * tailT;
+      const y1 = sy + (hy - sy) * tailT;
+      const x2 = sx + (hx - sx) * t;
+      const y2 = sy + (hy - sy) * t;
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.92)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    } else {
+      // Impact golden flash + ricocheting bullet bouncing off Rick!
+      const t = (p - 0.42) / 0.58;
+      const alpha = Math.max(0, 1 - t);
+
+      if (t < 0.45) {
+        const sparkAlpha = 1 - t / 0.45;
+        ctx.fillStyle = `rgba(254, 249, 195, ${sparkAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 7 * sparkAlpha + 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const tailT = Math.max(0, t - 0.45);
+      const x1 = hx + (ex - hx) * tailT;
+      const y1 = hy + (ey - hy) * tailT;
+      const x2 = hx + (ex - hx) * t;
+      const y2 = hy + (ey - hy) * t;
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(0.95 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 

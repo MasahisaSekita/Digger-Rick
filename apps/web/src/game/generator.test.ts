@@ -180,7 +180,11 @@ describe('WorldGenerator', () => {
     const rushFlares = countType(rushRows, 'lantern_flare');
     const normalSharps = countType(normalRows, 'sharp_edge');
     const rushSharps = countType(rushRows, 'sharp_edge');
+    const normalBores = countType(normalRows, 'bore_bomb');
+    const rushBores = countType(rushRows, 'bore_bomb');
 
+    expect(normalBores).toBeGreaterThanOrEqual(3);
+    expect(rushBores).toBeGreaterThanOrEqual(normalBores * 5);
     expect(rushFlares).toBeGreaterThanOrEqual(normalFlares * 10);
     expect(rushSharps).toBeGreaterThanOrEqual(normalSharps * 10);
     expect(rushFlares + rushSharps).toBeGreaterThanOrEqual(120);
@@ -191,6 +195,7 @@ describe('WorldGenerator', () => {
 
     const remainingFlares = countType(rushRows, 'lantern_flare');
     const remainingSharps = countType(rushRows, 'sharp_edge');
+    const remainingBores = countType(rushRows, 'bore_bomb');
     const remainingBonusTags = rushRows.reduce(
       (sum, row) => sum + row.filter((t) => t.goldRushBonus).length,
       0
@@ -199,6 +204,7 @@ describe('WorldGenerator', () => {
     expect(remainingBonusTags).toBe(0);
     expect(remainingFlares).toBeLessThanOrEqual(normalFlares + 3);
     expect(remainingSharps).toBeLessThanOrEqual(normalSharps + 3);
+    expect(remainingBores).toBeLessThanOrEqual(normalBores + 3);
   });
 
   it('never generates unjumpable boulder stacks or sealed dead-end pockets across chunks', () => {

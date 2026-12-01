@@ -20,7 +20,8 @@ export type TileType =
   | 'escape_hatch'
   | 'loot'
   | 'sharp_edge'
-  | 'lantern_flare';
+  | 'lantern_flare'
+  | 'bore_bomb';
 
 export interface Tile {
   type: TileType;
@@ -127,7 +128,28 @@ export interface FloatingText {
 export interface FallingRubble {
   x: number;
   y: number;
+  vx?: number;
   vy: number;
+  bounced?: boolean;
+}
+
+export interface RicochetBullet {
+  startX: number;
+  startY: number;
+  hitX: number;
+  hitY: number;
+  endX: number;
+  endY: number;
+  timer: number;
+  duration: number;
+}
+
+export interface BoreBlastEffect {
+  x: number;
+  y: number;
+  timer: number;
+  duration: number;
+  golden: boolean;
 }
 
 export interface PlayerState {
@@ -231,4 +253,6 @@ export interface RenderState {
   activeFlares: FlareProjectile[];
   flareBursts: FlareBurst[];
   discardedTools: DiscardedTool[];
+  ricochetBullets: RicochetBullet[];
+  boreBlasts: BoreBlastEffect[];
 }

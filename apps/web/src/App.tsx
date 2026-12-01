@@ -505,7 +505,9 @@ export default function App() {
               </div>
               <div className="meter-track">
                 <div
-                  className="meter-fill"
+                  className={`meter-fill ${
+                    hud.goldRushTimer > 0 && hud.goldRushTimer <= 3.5 ? 'gold-rush-ending' : ''
+                  }`}
                   style={{
                     width: `${
                       hud.goldRushTimer > 0
@@ -541,7 +543,12 @@ export default function App() {
             {(hud.sharpEdgeTimer > 0 || hud.flareBlindTimer > 0 || hud.goldRushTimer > 0) && (
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                 {hud.goldRushTimer > 0 && (
-                  <span className="title-badge" style={{ marginBottom: 0, color: '#fde047' }}>
+                  <span
+                    className={`title-badge ${
+                      hud.goldRushTimer <= 3.5 ? 'gold-rush-ending' : ''
+                    }`}
+                    style={{ marginBottom: 0, color: '#fde047' }}
+                  >
                     Gold Rush {hud.goldRushTimer.toFixed(1)}s
                   </span>
                 )}

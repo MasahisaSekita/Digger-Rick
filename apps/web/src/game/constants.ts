@@ -168,6 +168,12 @@ export const MOB_BARKS = {
     'WAS THAT DYNAMITE?!',
     "WHERE'D THE OLD MAN GET TNT?!",
   ],
+  immortal: [
+    'THE BULLETS ARE BOUNCING OFF HIM?!',
+    'IS THE OLD MAN SOLID GOLD?!',
+    "HE'S BULLETPROOF?!",
+    "NOTHING'S EVEN SCRATCHING HIM!",
+  ],
   ambient: [
     "WHERE'D THE OLD MAN GO?!",
     "STOP DIGGIN' AND GET BACK HERE!",
