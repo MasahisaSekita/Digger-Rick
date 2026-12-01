@@ -29,6 +29,7 @@ export const MOVE_SPEED = 245;
 export const JUMP_VELOCITY = -470;
 export const DIG_COOLDOWN = 0.175;
 export const POWER_DIG_COOLDOWN = 0.175;
+export const MAX_STORED_FLARES = 2;
 
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_LOOT_CHARGE = 6;
@@ -162,12 +163,12 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
     ],
   },
   cave_in: {
-    title: 'Buried by Cave-In',
+    title: 'Cornered by the Hit Squad',
     quips: [
-      'Looks like you finally hit that six-foot quota after all.',
-      "Free burial, zero paperwork. St. Jude's Cemetery thanks you.",
-      'The dirt above had one rule: dig faster than gravity.',
-      'The graveyard dirt finally settled its tab.',
+      '"End of the shaft, old-timer. Boys on the ropes got you dead to rights."',
+      'You slowed down just long enough for the rappelling mobsters to hit firing range.',
+      'Turns out gravity isn’t the only thing chasing you—pack more flares next time.',
+      'Point-blank Tommy guns beat thirty years with a shovel.',
     ],
   },
   steam_pipe: {

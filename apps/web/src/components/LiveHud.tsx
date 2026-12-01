@@ -1,14 +1,65 @@
 import { useSyncExternalStore } from 'react';
-import { GOLD_RUSH_DURATION } from '../game/constants';
+import { GOLD_RUSH_DURATION, MAX_STORED_FLARES } from '../game/constants';
 import type { HudSnapshot } from '../game/types';
 
 export type HudSubscribe = (listener: () => void) => () => void;
 export type HudGetter = () => HudSnapshot;
 
+function FlareItemIcon({
+  active,
+  compact = false,
+}: {
+  active: boolean;
+  compact?: boolean;
+}) {
+  const width = compact ? 10 : 13;
+  const height = compact ? 16 : 20;
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox="0 0 14 22"
+      aria-hidden="true"
+      style={{
+        display: 'block',
+        flexShrink: 0,
+        filter: active ? 'drop-shadow(0 0 4px rgba(251, 146, 60, 0.75))' : 'none',
+      }}
+    >
+      {/* Brass ignition cap (solid gold when filled, hollow outline when empty) */}
+      <rect
+        x="3"
+        y="1"
+        width="8"
+        height="3"
+        rx="1"
+        fill={active ? '#fbbf24' : 'transparent'}
+        stroke={active ? 'none' : '#64748b'}
+        strokeWidth="1"
+      />
+      {/* Flare canister cylinder (lit orange when filled, empty dashed slot when empty) */}
+      <rect
+        x="2"
+        y="3.5"
+        width="10"
+        height="16.5"
+        rx="3"
+        fill={active ? '#ea580c' : 'rgba(15, 23, 42, 0.65)'}
+        stroke={active ? '#7c2d12' : '#64748b'}
+        strokeWidth="1.4"
+        strokeDasharray={active ? undefined : '2.2 1.6'}
+      />
+      {/* Lit yellow core spark */}
+      {active && <circle cx="7" cy="11.5" r="3" fill="#fef08a" />}
+    </svg>
+  );
+}
+
 interface FloatingHudBarProps {
   subscribe: HudSubscribe;
   getSnapshot: HudGetter;
   onEscape: () => void;
+  onThrowFlare: () => void;
   onToggleControlMode: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
@@ -18,6 +69,7 @@ export function FloatingHudBar({
   subscribe,
   getSnapshot,
   onEscape,
+  onThrowFlare,
   onToggleControlMode,
   onToggleMute,
   onTogglePause,
@@ -25,14 +77,37 @@ export function FloatingHudBar({
   const hud = useSyncExternalStore(subscribe, getSnapshot);
   if (hud.phase === 'title') return null;
 
+  const flaresReady = hud.storedFlares > 0;
+
   return (
     <div className="hud-bar">
       <div className="hud-pill">
         <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
-        <span style={{ color: '#94a3b8', marginLeft: 8 }}>{hud.stratumLabel}</span>
+        <span style={{ color: '#94a3b8', marginLeft: 6 }}>{hud.stratumLabel}</span>
       </div>
 
       <div className="hud-actions">
+        {(hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') && (
+          <button
+            type="button"
+            className={`icon-btn hud-flare-chip ${flaresReady ? 'ready' : ''}`}
+            title="Flares — press Space to throw (stores up to 2; 3rd auto-throws)"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onThrowFlare();
+            }}
+          >
+            <span>Flares</span>
+            <span className="hud-flare-icons">
+              {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
+                <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
+              ))}
+            </span>
+            <span className="hud-flare-count">
+              {hud.storedFlares}/{MAX_STORED_FLARES}
+            </span>
+          </button>
+        )}
         {hud.nearEscapeHatch && hud.phase === 'playing' && (
           <button
             className="icon-btn"
@@ -188,10 +263,32 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
       >
         <span>
           {hud.mobAlerted
-            ? `Cave-In Lead: ${hud.heatDistanceMeters}m`
+            ? `Mob Squad Lead: ${hud.heatDistanceMeters}m`
             : `Chase starts at: ${hud.depthMeters + hud.heatDistanceMeters}m`}
         </span>
         <span>Checkpoints: {hud.checkpointsReached}</span>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginTop: 8,
+          fontSize: 12,
+          color: hud.storedFlares > 0 ? '#fdba74' : '#94a3b8',
+        }}
+      >
+        <span>Stored Flares [Space]</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
+            <FlareItemIcon key={idx} active={idx < hud.storedFlares} />
+          ))}
+          <strong>
+            {hud.storedFlares}/{MAX_STORED_FLARES}
+            {hud.storedFlares >= MAX_STORED_FLARES ? ' (MAX)' : ''}
+          </strong>
+        </span>
       </div>
 
       {hud.longestEnlightenedSeconds > 0 && (

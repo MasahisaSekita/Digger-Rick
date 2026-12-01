@@ -132,6 +132,7 @@ export interface HudSnapshot {
   stratumLabel: string;
   sharpEdgeTimer: number;
   flareBlindTimer: number;
+  storedFlares: number;
   goldRushCharge: number; // 0..100
   goldRushTimer: number; // >0 when active
   moonshineTimer: number; // >0 when invulnerable
@@ -313,6 +314,7 @@ export interface RenderState {
   spotlightX: number;
   suspicion: number;
   flareBlindTimer: number;
+  storedFlares: number;
   sharpEdgeTimer: number;
   goldRushTimer: number;
   moonshineTimer: number;

@@ -13,6 +13,7 @@ import {
   GRID_COLS,
   JUMP_VELOCITY,
   MAX_FALL_SPEED,
+  MAX_STORED_FLARES,
   METERS_PER_ROW,
   MOB_ALERT_DEPTH_METERS,
   MOB_BARKS,
@@ -159,6 +160,8 @@ export class DiggerGameEngine {
   private suspicion = 0;
   private sharpEdgeTimer = 0;
   private flareBlindTimer = 0;
+  private storedFlares = 0;
+  private emptyFlareHintCooldown = 0;
   private goldRushCharge = 0;
   private goldRushTimer = 0;
   private moonshineTimer = 0;
@@ -342,6 +345,23 @@ export class DiggerGameEngine {
     }
   }
 
+  triggerFlare(): boolean {
+    if (this.phase !== 'playing') return false;
+    const originX = this.player.x + PLAYER_WIDTH / 2;
+    const originY = this.player.y + 8;
+    if (this.storedFlares <= 0) {
+      if (this.emptyFlareHintCooldown <= 0) {
+        this.emptyFlareHintCooldown = 0.9;
+        this.addFloatingText(originX, originY - 12, 'NO FLARES!', '#94a3b8');
+      }
+      return false;
+    }
+    this.storedFlares--;
+    this.launchFlare(originX, originY, 'FLARE AWAY!');
+    this.emitHud();
+    return true;
+  }
+
   skipDeathToGameOver(): void {
     if (this.phase === 'dying') {
       this.completeDeathToGameOver();
@@ -426,6 +446,8 @@ export class DiggerGameEngine {
     this.mobBarkCooldown = 0;
     this.sharpEdgeTimer = 0;
     this.flareBlindTimer = 0;
+    this.storedFlares = 0;
+    this.emptyFlareHintCooldown = 0;
     this.goldRushCharge = 0;
     this.goldRushTimer = 0;
     this.moonshineTimer = 0;
@@ -534,6 +556,9 @@ export class DiggerGameEngine {
       }
     }
     if (this.flareBlindTimer > 0) this.flareBlindTimer = Math.max(0, this.flareBlindTimer - dt);
+    if (this.emptyFlareHintCooldown > 0) {
+      this.emptyFlareHintCooldown = Math.max(0, this.emptyFlareHintCooldown - dt);
+    }
     if (this.goldRushTimer > 0) {
       this.goldRushTimer = Math.max(0, this.goldRushTimer - dt);
       if (this.goldRushTimer === 0) {
@@ -1399,18 +1424,20 @@ export class DiggerGameEngine {
       soundFx.playPickup('buff');
       this.addFloatingText(worldX, worldY - 12, 'JACKHAMMER!', '#fb923c');
     } else if (type === 'lantern_flare') {
-      this.suspicion = 0;
-      soundFx.playPickup('flare');
-      this.addFloatingText(worldX, worldY - 12, 'FLARE AWAY!', '#fb923c');
-      this.activeFlares.push({
-        startX: worldX,
-        startY: worldY,
-        x: worldX,
-        y: worldY,
-        timer: 0,
-        duration: 0.38,
-        arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
-      });
+      if (this.storedFlares < MAX_STORED_FLARES) {
+        this.storedFlares++;
+        soundFx.playPickup('flare');
+        this.spawnParticles(worldX, worldY, '#fb923c', 8);
+        this.addFloatingText(
+          worldX,
+          worldY - 12,
+          `FLARE STORED (${this.storedFlares}/${MAX_STORED_FLARES})`,
+          '#fdba74'
+        );
+        this.emitHud();
+      } else {
+        this.launchFlare(worldX, worldY, 'MAX FLARES! FLARE AWAY!');
+      }
     } else if (type === 'bore_bomb') {
       const px = this.player.x + PLAYER_WIDTH / 2;
       const py = this.player.y + PLAYER_HEIGHT / 2;
@@ -2296,7 +2323,7 @@ export class DiggerGameEngine {
       }
     }
 
-    // 1. Cave-In Ceiling descent (smooth scaling through deep cycled zones + extra heat in Infernal Core)
+    // 1. Rappelling Hit Squad descent (smooth scaling through deep cycled zones + extra heat in Infernal Core)
     if (!this.nearEscapeHatch) {
       const zone = this.generator.getStratumForDepth(depth);
       const baseSpeed =
@@ -2314,17 +2341,39 @@ export class DiggerGameEngine {
     if (this.collapseY >= this.player.y + 8) {
       if (this.isInvulnerable()) {
         this.collapseY = this.player.y - 10;
+        const px = this.player.x + PLAYER_WIDTH / 2;
+        const pingColor = this.goldRushTimer > 0 ? '#fde047' : '#34d399';
+        if (this.mobShotCooldown <= 0) {
+          this.mobShotCooldown = 0.22 + Math.random() * 0.14;
+          const shooterX = px + (Math.random() < 0.5 ? -36 : 36);
+          const shooterY = this.collapseY - 12;
+          const hitX = px + (Math.random() - 0.5) * 14;
+          const hitY = this.player.y + 8 + Math.random() * 14;
+          const deflectSide = Math.random() < 0.5 ? -1 : 1;
+          this.ricochetBullets.push({
+            startX: shooterX,
+            startY: shooterY,
+            hitX,
+            hitY,
+            endX: hitX + deflectSide * (85 + Math.random() * 85),
+            endY: hitY - (20 + Math.random() * 65),
+            timer: 0,
+            duration: 0.24,
+          });
+          soundFx.playRicochet();
+          this.spawnParticles(hitX, hitY, pingColor, 6);
+        }
         if (this.goldDeflectCooldown <= 0) {
-          this.goldDeflectCooldown = 0.28;
-          this.spawnParticles(
-            this.player.x + PLAYER_WIDTH / 2,
-            this.player.y,
-            this.goldRushTimer > 0 ? '#fde047' : '#34d399',
-            6
+          this.goldDeflectCooldown = 0.55;
+          this.addFloatingText(
+            px,
+            this.player.y - 16,
+            Math.random() < 0.5 ? 'TING!' : 'BULLETPROOF!',
+            pingColor
           );
         }
       } else {
-        this.finishRun('cave_in');
+        this.finishRun('cave_in', this.player.x + PLAYER_WIDTH / 2, this.collapseY - 14);
         return;
       }
     }
@@ -2536,6 +2585,21 @@ export class DiggerGameEngine {
     }
   }
 
+  private launchFlare(originX: number, originY: number, announcement = 'FLARE AWAY!'): void {
+    this.suspicion = 0;
+    soundFx.playPickup('flare');
+    this.addFloatingText(originX, originY - 12, announcement, '#fb923c');
+    this.activeFlares.push({
+      startX: originX,
+      startY: originY,
+      x: originX,
+      y: originY,
+      timer: 0,
+      duration: 0.38,
+      arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
+    });
+  }
+
   private detonateFlareAtLight(x: number, y: number): void {
     this.flareBlindTimer = 5.5;
     this.suspicion = 0;
@@ -2638,7 +2702,7 @@ export class DiggerGameEngine {
       this.spawnParticles(px, py, '#f97316', 24);
       this.spawnParticles(px, py, '#3f3f46', 18);
       this.addFloatingText(px, py - 24, 'KABOOM!', '#fde047');
-    } else if (cause === 'cave_in' || cause === 'falling_rubble') {
+    } else if (cause === 'falling_rubble') {
       this.player.vx = 0;
       this.player.vy = 0;
       this.shakeAmount = 12;
@@ -2646,6 +2710,15 @@ export class DiggerGameEngine {
       this.spawnParticles(px, py, '#78716c', 22);
       this.spawnParticles(px, py, '#57534e', 14);
       this.addFloatingText(px, py - 24, 'SQUASHED!', '#f87171');
+    } else if (cause === 'cave_in') {
+      const dir = px >= (impactX ?? px) ? 1 : -1;
+      this.player.vx = dir * 55;
+      this.player.vy = -155;
+      this.shakeAmount = 11;
+      soundFx.playTommyBurst();
+      this.spawnParticles(px, py, '#fde047', 14);
+      this.spawnParticles(px, py, '#fb7185', 10);
+      this.addFloatingText(px, py - 28, 'CORNERED!!', '#fb7185');
     } else if (cause === 'steam_pipe') {
       this.player.vx = 0;
       this.player.vy = 0;
@@ -2707,7 +2780,7 @@ export class DiggerGameEngine {
       }
     } else if (death.cause === 'spotlight') {
       this.spotlightX += (px - this.spotlightX) * Math.min(1, dt * 14);
-    } else if (death.cause === 'tommy_gun') {
+    } else if (death.cause === 'tommy_gun' || death.cause === 'cave_in') {
       this.player.vy = Math.min(MAX_FALL_SPEED, this.player.vy + GRAVITY * 0.75 * dt);
       this.player.x = Math.max(
         0,
@@ -2954,6 +3027,7 @@ export class DiggerGameEngine {
       spotlightX: this.spotlightX,
       suspicion: this.suspicion,
       flareBlindTimer: this.flareBlindTimer,
+      storedFlares: this.storedFlares,
       sharpEdgeTimer: this.sharpEdgeTimer,
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,
@@ -2999,6 +3073,7 @@ export class DiggerGameEngine {
       stratumLabel: STRATA_CONFIG[stratum].label,
       sharpEdgeTimer: this.sharpEdgeTimer,
       flareBlindTimer: this.flareBlindTimer,
+      storedFlares: this.storedFlares,
       goldRushCharge: Math.round(this.goldRushCharge),
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,

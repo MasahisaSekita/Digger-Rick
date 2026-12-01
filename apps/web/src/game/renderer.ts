@@ -423,6 +423,7 @@ function renderWorldScene(
       ? Math.min(1, state.moonshineTimer / 1.5)
       : 0,
     nauseaIntensity,
+    state.storedFlares,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
@@ -484,12 +485,12 @@ function renderWorldScene(
     );
   }
 
-  // 10. Gangster spotlight cone & descending cave-in ceiling (only once alerted!)
+  // 10. Gangster spotlight cone & rappelling hit-squad pursuit line (only once alerted!)
   if (
     state.mobAlerted &&
     (state.phase === 'playing' || state.phase === 'paused' || state.phase === 'dying')
   ) {
-    drawCollapseCeiling(ctx, state.collapseY - state.cameraY, state.cameraX, state.time);
+    drawMobPursuitLine(ctx, state);
     drawSpotlightAndGangsters(ctx, state);
   }
 
@@ -1467,7 +1468,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     }
   }
 
-  // Cave-in threat marker on the depth gauge once mob is alerted
+  // Mob hit-squad pursuit line marker on the depth gauge once alerted
   if (state.mobAlerted) {
     const cy = Math.max(29, Math.min(CANVAS_HEIGHT - 8, state.collapseY - state.cameraY));
     ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
@@ -4739,6 +4740,7 @@ function drawPlayer(
   goldRushIntensity: number,
   moonshineIntensity: number,
   nauseaIntensity: number,
+  storedFlares: number,
   time: number,
   death: DeathSequence | null
 ): void {
@@ -4765,8 +4767,8 @@ function drawPlayer(
       coatTint = '#1c1917';
       drawHat = false;
       drawShovel = false;
-    } else if (death.cause === 'cave_in' || death.cause === 'falling_rubble') {
-      // Squashed flat beneath rock/gravel
+    } else if (death.cause === 'falling_rubble') {
+      // Squashed flat beneath falling gravel
       const crush = Math.min(1, t / 0.16);
       ctx.translate(0, crush * 12);
       ctx.scale(1 + crush * 0.48, 1 - crush * 0.65);
@@ -4779,8 +4781,8 @@ function drawPlayer(
       // Surrender with arms raised
       handsUp = true;
       drawShovel = false;
-    } else if (death.cause === 'tommy_gun') {
-      // Shot down by surface Tommy-gunner: shocked flail, hat knocked off
+    } else if (death.cause === 'tommy_gun' || death.cause === 'cave_in') {
+      // Shot down by mobster Tommy guns: shocked flail, hat knocked off
       ctx.rotate(-0.35 * Math.min(1, t / 0.25));
       handsUp = true;
       drawHat = false;
@@ -4860,6 +4862,48 @@ function drawPlayer(
 
   ctx.fillStyle = '#1e293b';
   ctx.fillRect(-7, 2, 14, 15);
+
+  // Leather utility belt + brass buckle around waist
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(-11, 5.5, 22, 2.8);
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(-2, 5.3, 4, 3.2);
+
+  // Up to 2 stored flare canisters hanging off Rick's belt hips
+  const beltFlares = Math.min(2, storedFlares);
+  if (beltFlares > 0 && death?.cause !== 'escaped') {
+    const walkSwing =
+      player.grounded && Math.abs(player.vx) > 20 ? Math.sin(player.walkPhase * 14) * 0.1 : 0;
+    const slots = [-player.facing, player.facing];
+    for (let i = 0; i < beltFlares; i++) {
+      const hipDir = slots[i];
+      ctx.save();
+      ctx.translate(hipDir * 8.6, 7.6);
+      ctx.rotate(hipDir * 0.16 + walkSwing * (i === 0 ? 1 : -1));
+
+      // Belt holster strap loop
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-1.4, -1.5, 2.8, 2.5);
+
+      // Mini orange flare canister + brass collar + lit yellow tip
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.roundRect(-2.3, 0.5, 4.6, 8.2, 1.4);
+      ctx.fill();
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-1.8, 0.2, 3.6, 1.8);
+
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(0, 4.4, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   if (handsUp) {
     ctx.strokeStyle = coatTint;
@@ -5085,8 +5129,11 @@ function drawPlayer(
 
   ctx.restore();
 
-  // Flying flat cap during dynamite or tommy_gun death
-  if (death && (death.cause === 'dynamite' || death.cause === 'tommy_gun')) {
+  // Flying flat cap during dynamite, tommy_gun, or cornered hit-squad death
+  if (
+    death &&
+    (death.cause === 'dynamite' || death.cause === 'tommy_gun' || death.cause === 'cave_in')
+  ) {
     ctx.save();
     ctx.translate(
       death.originX + PLAYER_WIDTH / 2 + death.hatVx * death.timer - cameraX,
@@ -5128,7 +5175,7 @@ function drawDeathOverlayEffects(
       ctx.arc(ex, ey, 28 * (1 - p), 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (death.cause === 'falling_rubble' || death.cause === 'cave_in') {
+  } else if (death.cause === 'falling_rubble') {
     // Pile of heavy rock/rubble slabs resting directly on Rick
     const crush = Math.min(1, t / 0.16);
     const dropY = py - 24 * (1 - crush);
@@ -5149,6 +5196,25 @@ function drawDeathOverlayEffects(
       ctx.stroke();
     }
     ctx.restore();
+  } else if (death.cause === 'cave_in') {
+    // Point-blank tracers & muzzle flashes from the rappelling hit squad overhead
+    const originY = Math.max(12, (death.impactY ?? death.originY - 26) - cameraY);
+    if (t < 0.85 && Math.sin(t * 44) > -0.25) {
+      const muzzles = [px - 32, px + 32];
+      for (const mx of muzzles) {
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.92)';
+        ctx.beginPath();
+        ctx.arc(mx, originY, 6 + Math.sin(t * 58) * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(mx, originY);
+        ctx.lineTo(px + Math.sin(t * 33 + mx) * 6, py - 2);
+        ctx.stroke();
+      }
+    }
   } else if (death.cause === 'steam_pipe') {
     // Comic billowing steam puffs around Rick
     for (let i = 0; i < 4; i++) {
@@ -6307,38 +6373,134 @@ function drawRicochetBullets(ctx: CanvasRenderingContext2D, state: RenderState):
   }
 }
 
-function drawCollapseCeiling(
-  ctx: CanvasRenderingContext2D,
-  screenCollapseY: number,
-  cameraX: number,
-  time: number
-): void {
-  const leftX = Math.max(0, -cameraX);
-  const rightX = Math.min(CANVAS_WIDTH, PLAYFIELD_WIDTH - cameraX);
+function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const screenLineY = state.collapseY - state.cameraY;
+  const leftX = Math.max(0, -state.cameraX);
+  const rightX = Math.min(CANVAS_WIDTH, PLAYFIELD_WIDTH - state.cameraX);
   const spanW = Math.max(0, rightX - leftX);
   if (spanW <= 0) return;
 
-  if (screenCollapseY < -10) {
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.25)';
-    ctx.fillRect(leftX, 0, spanW, 6);
+  const blinded = state.flareBlindTimer > 0;
+  const centerX = Math.max(
+    leftX + 54,
+    Math.min(rightX - 54, state.spotlightX - state.cameraX)
+  );
+  const ropeOffsets = [-124, 0, 124];
+
+  if (screenLineY < -10) {
+    // Pulsing crimson overhead indicator while hit squad is rappelling down off-screen
+    const pulse = blinded ? 0.18 : 0.26 + 0.12 * Math.sin(state.time * 5);
+    ctx.fillStyle = `rgba(220, 38, 38, ${pulse.toFixed(3)})`;
+    ctx.fillRect(leftX, 0, spanW, 5);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1.5;
+    for (const offset of ropeOffsets) {
+      const rx = centerX + offset;
+      if (rx < leftX + 20 || rx > rightX - 20) continue;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx, 10);
+      ctx.stroke();
+    }
     return;
   }
 
-  const h = Math.max(0, screenCollapseY);
-  ctx.fillStyle = '#1c1512';
+  const h = Math.min(CANVAS_HEIGHT, Math.max(0, screenLineY));
+
+  // Dark mob-controlled overhead zone
+  const shadowGrad = ctx.createLinearGradient(0, 0, 0, Math.max(20, h));
+  shadowGrad.addColorStop(0, 'rgba(6, 7, 13, 0.90)');
+  shadowGrad.addColorStop(1, blinded ? 'rgba(67, 24, 14, 0.68)' : 'rgba(36, 10, 16, 0.72)');
+  ctx.fillStyle = shadowGrad;
   ctx.fillRect(leftX, 0, spanW, h);
 
-  ctx.fillStyle = '#36271e';
+  // Dashed point-blank firing boundary at exact collapseY
+  ctx.save();
+  ctx.strokeStyle = blinded ? 'rgba(251, 146, 60, 0.55)' : 'rgba(239, 68, 68, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
   ctx.beginPath();
-  ctx.moveTo(leftX, h - 10);
-  for (let i = 0; i <= 16; i++) {
-    const px = leftX + (i / 16) * spanW;
-    const worldSample = (px + cameraX) * 0.04;
-    const py = h + Math.sin(worldSample + time * 10) * 6;
-    ctx.lineTo(px, py);
+  ctx.moveTo(leftX, screenLineY);
+  ctx.lineTo(rightX, screenLineY);
+  ctx.stroke();
+  ctx.restore();
+
+  const playerScreenX = state.player.x + PLAYER_WIDTH / 2 - state.cameraX;
+  const playerScreenY = state.player.y + PLAYER_HEIGHT / 2 - state.cameraY;
+
+  // Rappelling mobster hitmen on ropes along the pursuit line
+  for (let i = 0; i < ropeOffsets.length; i++) {
+    const gx = centerX + ropeOffsets[i];
+    if (gx < leftX + 20 || gx > rightX - 20) continue;
+
+    const bob = Math.sin(state.time * 2.8 + i * 2.1) * 4;
+    const recoil = blinded ? -9 : 0;
+    const gy = screenLineY - 14 + bob + recoil;
+
+    // Climbing rope anchored above
+    if (gy > 0) {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.68)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, gy);
+      ctx.stroke();
+    }
+
+    if (gy < -24 || gy > CANVAS_HEIGHT + 16) continue;
+
+    const aimAngle = Math.atan2(
+      Math.max(40, playerScreenY - gy),
+      Math.max(-140, Math.min(140, playerScreenX - gx))
+    );
+
+    ctx.save();
+    ctx.translate(gx, gy);
+
+    // Coat & fedora silhouette
+    ctx.fillStyle = '#06080f';
+    ctx.beginPath();
+    ctx.roundRect(-9, -4, 18, 21, 4);
+    ctx.fill();
+
+    // Head & fedora hat
+    ctx.beginPath();
+    ctx.arc(0, -10, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-10, -15, 20, 2.5);
+    ctx.fillRect(-6, -21, 12, 6.5);
+
+    if (blinded) {
+      // Flared orange rim as hitmen recoil from flare glare
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, -8, 12, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Aimed Tommy gun barrel & drum magazine
+      ctx.save();
+      ctx.rotate(aimAngle);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, -2, 19, 3.8);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(9, 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle crimson targeting sightline downward
+      const sightGrad = ctx.createLinearGradient(19, 0, 72, 0);
+      sightGrad.addColorStop(0, 'rgba(248, 113, 113, 0.42)');
+      sightGrad.addColorStop(1, 'rgba(248, 113, 113, 0)');
+      ctx.strokeStyle = sightGrad;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(19, 0);
+      ctx.lineTo(72, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
-  ctx.lineTo(rightX, 0);
-  ctx.lineTo(leftX, 0);
-  ctx.closePath();
-  ctx.fill();
 }

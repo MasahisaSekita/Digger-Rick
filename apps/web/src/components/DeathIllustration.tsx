@@ -92,20 +92,55 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
-        {(cause === 'cave_in' || cause === 'falling_rubble') && (
+        {cause === 'cave_in' && (
+          <g>
+            {/* Ropes & rappelling mobsters descending from overhead */}
+            <line x1="68" y1="0" x2="68" y2="30" stroke="#94a3b8" strokeWidth="2" />
+            <line x1="172" y1="0" x2="172" y2="26" stroke="#94a3b8" strokeWidth="2" />
+            <g transform="translate(68, 30)">
+              <rect x="-10" y="-12" width="20" height="22" rx="4" fill="#05070c" />
+              <circle cx="0" cy="-16" r="7" fill="#05070c" />
+              <rect x="-11" y="-21" width="22" height="3" fill="#05070c" />
+              <line x1="6" y1="2" x2="20" y2="16" stroke="#1e293b" strokeWidth="4" strokeLinecap="round" />
+              <circle cx="22" cy="18" r="4" fill="#fde047" />
+            </g>
+            <g transform="translate(172, 26)">
+              <rect x="-10" y="-12" width="20" height="22" rx="4" fill="#05070c" />
+              <circle cx="0" cy="-16" r="7" fill="#05070c" />
+              <rect x="-11" y="-21" width="22" height="3" fill="#05070c" />
+              <line x1="-6" y1="2" x2="-20" y2="18" stroke="#1e293b" strokeWidth="4" strokeLinecap="round" />
+              <circle cx="-22" cy="20" r="4" fill="#fde047" />
+            </g>
+            {/* Point-blank tracer streaks toward cornered Rick */}
+            <path
+              d="M90 48 L112 72 M150 46 L128 72 M96 52 L116 80"
+              stroke="#fef08a"
+              strokeWidth="2"
+              strokeDasharray="5 3"
+              strokeLinecap="round"
+            />
+            {/* Cornered Rick with knocked-off hat & dropped shovel */}
+            <rect x="109" y="76" width="22" height="24" rx="5" fill="#334155" />
+            <circle cx="120" cy="66" r="9.5" fill="#e2b89b" />
+            <rect x="114" y="67" width="12" height="3" fill="#cbd5e1" />
+            <path d="M109 80 L97 64 M131 80 L143 64" stroke="#334155" strokeWidth="4.5" strokeLinecap="round" />
+            <ellipse cx="92" cy="96" rx="11" ry="4" fill="#475569" transform="rotate(-16 92 96)" />
+            <text x="120" y="22" textAnchor="middle" fill="#fb7185" fontSize="11" fontWeight="900">
+              CORNERED!
+            </text>
+          </g>
+        )}
+
+        {cause === 'falling_rubble' && (
           <g>
             {/* Mound of dirt and boulders */}
             <path d="M22,106 Q68,54 120,58 Q172,54 218,106 Z" fill="#4e311d" />
             <circle cx="88" cy="76" r="16" fill="#64748b" stroke="#1e293b" strokeWidth="2" />
             <circle cx="124" cy="68" r="19" fill="#78716c" stroke="#292524" strokeWidth="2" />
             <circle cx="152" cy="80" r="14" fill="#475569" stroke="#1e293b" strokeWidth="2" />
-            {cause === 'falling_rubble' && (
-              <>
-                <circle cx="102" cy="28" r="7" fill="#a8a29e" stroke="#292524" strokeWidth="1.5" />
-                <circle cx="142" cy="20" r="6" fill="#78716c" stroke="#292524" strokeWidth="1.5" />
-                <path d="M102 10 L102 20 M142 6 L142 13" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="3 2" />
-              </>
-            )}
+            <circle cx="102" cy="28" r="7" fill="#a8a29e" stroke="#292524" strokeWidth="1.5" />
+            <circle cx="142" cy="20" r="6" fill="#78716c" stroke="#292524" strokeWidth="1.5" />
+            <path d="M102 10 L102 20 M142 6 L142 13" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="3 2" />
             {/* Rick's boots & shovel sticking out */}
             <rect x="64" y="88" width="14" height="8" rx="3" fill="#0f172a" transform="rotate(-14 64 88)" />
             <rect x="158" y="92" width="14" height="8" rx="3" fill="#0f172a" transform="rotate(16 158 92)" />

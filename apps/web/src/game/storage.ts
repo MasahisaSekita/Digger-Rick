@@ -35,7 +35,7 @@ export const DEATH_CAUSE_META: ReadonlyArray<{
   { cause: 'dynamite', label: 'TNT Blast', shortLabel: 'TNT', color: '#ef4444' },
   { cause: 'spotlight', label: 'Spotlight', shortLabel: 'Spotlight', color: '#facc15' },
   { cause: 'tommy_gun', label: 'Tommy Gun (Lawn)', shortLabel: 'Tommy Gun', color: '#fb7185' },
-  { cause: 'cave_in', label: 'Cave-In', shortLabel: 'Cave-In', color: '#f97316' },
+  { cause: 'cave_in', label: 'Hit Squad', shortLabel: 'Hit Squad', color: '#f97316' },
   { cause: 'steam_pipe', label: 'Steam Pipe', shortLabel: 'Steam', color: '#38bdf8' },
   { cause: 'falling_rubble', label: 'Falling Gravel', shortLabel: 'Gravel', color: '#94a3b8' },
 ];

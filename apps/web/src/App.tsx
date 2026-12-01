@@ -26,6 +26,7 @@ const INITIAL_HUD: HudSnapshot = {
   stratumLabel: 'Graveyard Loam',
   sharpEdgeTimer: 0,
   flareBlindTimer: 0,
+  storedFlares: 0,
   moonshineTimer: 0,
   nauseaTimer: 0,
   enlightenedStreakSeconds: 0,
@@ -195,7 +196,9 @@ export default function App() {
       if (key === 'd' || key === 'arrowright') engine.setControl('right', true);
       if (key === 's' || key === 'arrowdown') engine.setControl('down', true);
       if (key === 'w' || key === 'arrowup') engine.setControl('up', true);
-      if (key === ' ') engine.setControl('powerDig', true);
+      if (key === ' ') {
+        if (!e.repeat) engine.triggerFlare();
+      }
       if (key === 'e') engine.setControl('escape', true);
     };
 
@@ -208,7 +211,6 @@ export default function App() {
       if (key === 'd' || key === 'arrowright') engine.setControl('right', false);
       if (key === 's' || key === 'arrowdown') engine.setControl('down', false);
       if (key === 'w' || key === 'arrowup') engine.setControl('up', false);
-      if (key === ' ') engine.setControl('powerDig', false);
       if (key === 'e') engine.setControl('escape', false);
     };
 
@@ -306,6 +308,7 @@ export default function App() {
             subscribe={subscribeHud}
             getSnapshot={getLiveHud}
             onEscape={() => engineRef.current?.triggerEscape()}
+            onThrowFlare={() => engineRef.current?.triggerFlare()}
             onToggleControlMode={() => engineRef.current?.toggleControlMode()}
             onToggleMute={() => engineRef.current?.toggleMute()}
             onTogglePause={() => engineRef.current?.togglePause()}
@@ -510,7 +513,7 @@ export default function App() {
                   <span>Aim &amp; dig (8-way / diagonal)</span>
 
                   <span>
-                    <kbd>Space</kbd> / <kbd>Right-Click</kbd>
+                    <kbd>Right-Click</kbd>
                   </span>
                   <span>Dig in place</span>
                 </>
@@ -520,13 +523,13 @@ export default function App() {
                     <kbd>S</kbd> + <kbd>A</kbd>/<kbd>D</kbd>
                   </span>
                   <span>Dig diagonally down-left / down-right</span>
-
-                  <span>
-                    <kbd>Space</kbd>
-                  </span>
-                  <span>Dig in place (optional)</span>
                 </>
               )}
+
+              <span>
+                <kbd>Space</kbd>
+              </span>
+              <span>Throw stored flare (max 2; blinds mobsters)</span>
 
               <span>
                 <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd>
@@ -792,6 +795,16 @@ export default function App() {
         <div className="touch-group">
           <button className="touch-btn" {...bindTouch('up')}>
             Hop
+          </button>
+          <button
+            className="touch-btn"
+            style={{ background: '#9a3412', borderColor: '#fb923c' }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              engineRef.current?.triggerFlare();
+            }}
+          >
+            Flare
           </button>
           <button
             className="touch-btn"
