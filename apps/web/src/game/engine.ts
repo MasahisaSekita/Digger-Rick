@@ -285,8 +285,12 @@ export class DiggerGameEngine {
     );
   }
 
+  private isFullImmortal(): boolean {
+    return this.goldRushTimer > 0 || this.enlightenedActive;
+  }
+
   private isInvulnerable(): boolean {
-    return this.goldRushTimer > 0 || this.enlightenedActive || this.graceInvulnTimer > 0;
+    return this.isFullImmortal() || this.graceInvulnTimer > 0;
   }
 
   private getDepthMeters(): number {
@@ -1359,7 +1363,7 @@ export class DiggerGameEngine {
     const shouldSwingDiscrete =
       hitDiscreteProp !== null &&
       (totalCarvedSubCells === 0 ||
-        ((this.canBreachSolids() || (this.isInvulnerable() && hitPropIsDynamite)) &&
+        ((this.canBreachSolids() || (this.isFullImmortal() && hitPropIsDynamite)) &&
           Math.sqrt(hitDiscreteProp.distSq) <= radius + TILE_SIZE * 0.4));
 
     if (hitAnything) {
@@ -1464,9 +1468,9 @@ export class DiggerGameEngine {
       return;
     }
 
-    // Trigger dynamite: instant blast during Gold Rush, Moonshine Invincible, or Enlightened; timed fuse normally
+    // Trigger dynamite: instant blast only during Gold Rush or Enlightened; timed fuse normally (including solo Moonshine)
     if (tile.type === 'dynamite') {
-      if (this.isInvulnerable()) {
+      if (this.isFullImmortal()) {
         this.detonateDynamite(row, col, 0);
         return;
       }
