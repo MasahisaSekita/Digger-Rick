@@ -48,6 +48,7 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 4. **Improved Death Visuals:** Upgrade in-canvas death animations and Game Over cause visuals for more impact and polish.
 5. **Top-Bar Active Effects HUD:** Move active buff/effect indicators out of the right sidebar box into a clean top-bar display (on-canvas HUD) showing all ongoing effects (Gold Rush, Enlightened, Moonshine, Nausea II, Jackhammer, Mob Blinded, etc.) with live remaining durations where players keep their eyes during runs.
 6. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop:** Arcade progression unlocks (cosmetic hats / light perks tied to stats milestones like deep depth, Enlightened streaks, and escapes) plus a seeded Daily Drop mode.
+7. **Tutorial Section (High Priority):** We really should have a dedicated tutorial section—either an interactive guided first-run sequence or a quick-reference playable/visual guide—teaching new players core mechanics clearly (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush ignition/clutch extensions, storing & firing Flares with `Space`, avoiding spotlight/hazards, and using Escape Hatches).
 
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
