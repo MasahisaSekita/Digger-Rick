@@ -170,6 +170,7 @@ export class DiggerGameEngine {
   private sharpEdgeTimer = 0;
   private flareBlindTimer = 0;
   private storedFlares = 0;
+  private flareCooldown = 0;
   private emptyFlareHintCooldown = 0;
   private goldRushCharge = 0;
   private goldRushTimer = 0;
@@ -397,7 +398,9 @@ export class DiggerGameEngine {
       }
       return false;
     }
+    if (this.flareCooldown > 0) return false;
     this.storedFlares--;
+    this.flareCooldown = 0.75;
     this.launchFlare(originX, originY, 'FLARE AWAY!');
     this.emitHud();
     return true;
@@ -514,6 +517,7 @@ export class DiggerGameEngine {
     this.sharpEdgeTimer = 0;
     this.flareBlindTimer = 0;
     this.storedFlares = 0;
+    this.flareCooldown = 0;
     this.emptyFlareHintCooldown = 0;
     this.goldRushCharge = 0;
     this.goldRushTimer = 0;
@@ -638,6 +642,7 @@ export class DiggerGameEngine {
       }
     }
     if (this.flareBlindTimer > 0) this.flareBlindTimer = Math.max(0, this.flareBlindTimer - dt);
+    if (this.flareCooldown > 0) this.flareCooldown = Math.max(0, this.flareCooldown - dt);
     if (this.emptyFlareHintCooldown > 0) {
       this.emptyFlareHintCooldown = Math.max(0, this.emptyFlareHintCooldown - dt);
     }
