@@ -136,7 +136,8 @@ export interface HudSnapshot {
   storedFlares: number;
   goldRushCharge: number; // 0..100
   goldRushTimer: number; // >0 when active
-  moonshineTimer: number; // >0 when invulnerable
+  moonshineTimer: number; // >0 when Moonshine fast dig is active
+  moonshineGrace: boolean; // true while Moonshine 1-hit shield is intact
   nauseaTimer: number; // >0 when dizzy from mushrooms
   enlightenedStreakSeconds: number; // active continuous Moonshine + Mushroom streak
   longestEnlightenedSeconds: number; // longest Enlightened streak in this run
@@ -330,6 +331,8 @@ export interface RenderState {
   sharpEdgeTimer: number;
   goldRushTimer: number;
   moonshineTimer: number;
+  moonshineGrace: boolean;
+  graceInvulnTimer: number;
   nauseaTimer: number;
   enlightenedActive: boolean;
   enlightenedChain: number;

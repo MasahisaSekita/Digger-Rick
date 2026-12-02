@@ -174,6 +174,8 @@ export class DiggerGameEngine {
   private goldRushCharge = 0;
   private goldRushTimer = 0;
   private moonshineTimer = 0;
+  private moonshineGrace = false;
+  private graceInvulnTimer = 0;
   private nauseaTimer = 0;
   private currentEnlightenedSeconds = 0;
   private longestEnlightenedSeconds = 0;
@@ -284,7 +286,7 @@ export class DiggerGameEngine {
   }
 
   private isInvulnerable(): boolean {
-    return this.goldRushTimer > 0 || this.moonshineTimer > 0 || this.enlightenedActive;
+    return this.goldRushTimer > 0 || this.enlightenedActive || this.graceInvulnTimer > 0;
   }
 
   private getDepthMeters(): number {
@@ -512,6 +514,8 @@ export class DiggerGameEngine {
     this.goldRushCharge = 0;
     this.goldRushTimer = 0;
     this.moonshineTimer = 0;
+    this.moonshineGrace = false;
+    this.graceInvulnTimer = 0;
     this.nauseaTimer = 0;
     this.currentEnlightenedSeconds = 0;
     this.longestEnlightenedSeconds = 0;
@@ -640,9 +644,15 @@ export class DiggerGameEngine {
         this.clearGoldRushBonusTiles();
       }
     }
+    if (this.graceInvulnTimer > 0) {
+      this.graceInvulnTimer = Math.max(0, this.graceInvulnTimer - dt);
+    }
     const prevMoonshine = this.moonshineTimer;
     if (this.moonshineTimer > 0) {
       this.moonshineTimer = Math.max(0, this.moonshineTimer - dt);
+      if (this.moonshineTimer === 0) {
+        this.moonshineGrace = false;
+      }
     }
     if (this.nauseaTimer > 0) {
       this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
@@ -657,7 +667,7 @@ export class DiggerGameEngine {
       this.goldRushTimer <= 0 &&
       !stillEnlightened
     ) {
-      this.suspicion = Math.min(this.suspicion, 0);
+      this.moonshineGrace = false;
       this.addFloatingText(
         this.player.x + PLAYER_WIDTH / 2,
         this.player.y - 18,
@@ -1145,9 +1155,14 @@ export class DiggerGameEngine {
     this.pointer.powerQueued = false;
 
     const isSuperTrip = this.isEnlightenedActive();
+    const hasMoonshineSpeed = this.moonshineTimer > 0;
     const damage = this.sharpEdgeTimer > 0 ? 3 : 2;
     const baseCooldown = this.sharpEdgeTimer > 0 ? 0.09 : DIG_COOLDOWN;
-    const cooldown = isSuperTrip ? baseCooldown * 0.6 : baseCooldown;
+    const cooldown = isSuperTrip
+      ? baseCooldown * 0.6
+      : hasMoonshineSpeed
+      ? baseCooldown * 0.72
+      : baseCooldown;
     const radius = POWER_BRUSH_RADIUS;
 
     // 0. Touch-drag or mouse hold-click directional carving (always clamped to shovel reach around Rick)
@@ -1625,15 +1640,16 @@ export class DiggerGameEngine {
         ? Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION)
         : Math.max(this.moonshineTimer, 7.5);
       this.moonshineTimer = combinedDuration;
-      this.suspicion = 0;
       soundFx.playMoonshine();
       this.spawnParticles(worldX, worldY, '#34d399', 14);
       if (hadNausea) {
+        this.suspicion = 0;
         this.nauseaTimer = combinedDuration;
         this.enlightenedActive = true;
         this.handleEnlightenedFusionOrChain(worldX, worldY, 'moonshine', wasEnlightened);
       } else {
-        this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! INVINCIBLE!', '#34d399');
+        this.moonshineGrace = true;
+        this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! FAST DIG + 1-HIT GRACE!', '#34d399');
       }
     } else if (type === 'mushroom') {
       soundFx.playMushroomNausea();
@@ -2026,8 +2042,14 @@ export class DiggerGameEngine {
           }
           continue;
         }
-        this.finishRun('falling_rubble');
-        return;
+        this.finishRun('falling_rubble', rubble.x, rubble.y);
+        if ((this.phase as GamePhase) === 'playing') {
+          rubble.bounced = true;
+          rubble.vy = -250;
+          rubble.vx = (rubble.x >= pxCenter ? 1 : -1) * (135 + Math.random() * 80);
+        } else {
+          return;
+        }
       }
 
       const rSubRow = Math.floor(rubble.y / SUB_SIZE);
@@ -2990,9 +3012,52 @@ export class DiggerGameEngine {
     });
   }
 
+  private tryConsumeMoonshineGrace(
+    cause: CauseOfEnd,
+    impactX?: number,
+    _impactY?: number
+  ): boolean {
+    if (cause === 'escaped' || !this.moonshineGrace || this.moonshineTimer <= 0) {
+      return false;
+    }
+
+    this.moonshineGrace = false;
+    this.graceInvulnTimer = 1.25;
+    this.shakeAmount = Math.max(this.shakeAmount, 7.5);
+    soundFx.playDig('clang');
+    soundFx.playRicochet();
+
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+    this.spawnParticles(px, py, '#34d399', 16);
+    this.addFloatingText(px, py - 24, 'LIQUID COURAGE! GRACE SAVED!', '#6ee7b7');
+
+    if (cause === 'dynamite') {
+      const pushDir = px >= (impactX ?? px) ? 1 : -1;
+      this.knockbackVx = pushDir * 240;
+      this.player.vy = -270;
+      this.player.grounded = false;
+    } else if (cause === 'steam_pipe') {
+      this.player.vy = -210;
+      this.player.grounded = false;
+    } else if (cause === 'spotlight') {
+      this.suspicion = 0;
+    } else if (cause === 'tommy_gun') {
+      this.surfaceLoiterTimer = Math.max(0, SURFACE_LOITER_LIMIT_SECONDS - 3.5);
+      this.suspicion = 35;
+    } else if (cause === 'cave_in') {
+      this.collapseY = this.player.y - TILE_SIZE * 2.2;
+      this.player.vy = 140;
+    }
+
+    this.emitHud();
+    return true;
+  }
+
   private finishRun(cause: CauseOfEnd, impactX?: number, impactY?: number): void {
     if (this.phase === 'gameover' || this.phase === 'dying') return;
     if (cause !== 'escaped' && this.isInvulnerable()) return;
+    if (this.tryConsumeMoonshineGrace(cause, impactX, impactY)) return;
     this.phase = 'dying';
 
     const escaped = cause === 'escaped';
@@ -3390,6 +3455,8 @@ export class DiggerGameEngine {
       sharpEdgeTimer: this.sharpEdgeTimer,
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,
+      moonshineGrace: this.moonshineGrace,
+      graceInvulnTimer: this.graceInvulnTimer,
       nauseaTimer: this.nauseaTimer,
       enlightenedActive: this.enlightenedActive,
       enlightenedChain: this.enlightenedChain,
@@ -3441,6 +3508,7 @@ export class DiggerGameEngine {
       goldRushCharge: Math.round(this.goldRushCharge),
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,
+      moonshineGrace: this.moonshineGrace,
       nauseaTimer: this.nauseaTimer,
       enlightenedStreakSeconds: this.currentEnlightenedSeconds,
       longestEnlightenedSeconds: this.longestEnlightenedSeconds,

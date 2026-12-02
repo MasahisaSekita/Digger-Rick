@@ -735,6 +735,8 @@ function renderWorldScene(
     state.sharpEdgeTimer > 0,
     goldRushIntensity,
     moonshineIntensity,
+    state.moonshineGrace,
+    state.graceInvulnTimer,
     nauseaIntensity,
     state.storedFlares,
     state.enlightenedChain,
@@ -5343,12 +5345,17 @@ function drawPlayer(
   buffActive: boolean,
   goldRushIntensity: number,
   moonshineIntensity: number,
+  moonshineGrace: boolean,
+  graceInvulnTimer: number,
   nauseaIntensity: number,
   storedFlares: number,
   enlightenedChain: number,
   time: number,
   death: DeathSequence | null
 ): void {
+  if (graceInvulnTimer > 0 && Math.sin(time * 42) < 0 && !death) {
+    return;
+  }
   const px = player.x - cameraX;
   const py = player.y - cameraY;
   const cx = px + PLAYER_WIDTH / 2;
@@ -5422,21 +5429,28 @@ function drawPlayer(
   }
 
   if (moonshineIntensity > 0 && !death) {
+    const isEnlightenedGlow = nauseaIntensity > 0 || enlightenedChain > 0;
     const shinePulse = (0.62 + 0.38 * Math.sin(time * 10)) * moonshineIntensity;
-    const shieldGrad = ctx.createRadialGradient(0, -4, 6, 0, -4, 30);
-    shieldGrad.addColorStop(0, `rgba(167, 243, 208, ${(0.34 * shinePulse).toFixed(3)})`);
-    shieldGrad.addColorStop(0.6, `rgba(52, 211, 153, ${(0.22 * shinePulse).toFixed(3)})`);
-    shieldGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
-    ctx.fillStyle = shieldGrad;
-    ctx.beginPath();
-    ctx.arc(0, -4, 30, 0, Math.PI * 2);
-    ctx.fill();
+    if (isEnlightenedGlow || moonshineGrace) {
+      const shieldGrad = ctx.createRadialGradient(0, -4, 6, 0, -4, 30);
+      shieldGrad.addColorStop(0, `rgba(167, 243, 208, ${(0.34 * shinePulse).toFixed(3)})`);
+      shieldGrad.addColorStop(0.6, `rgba(52, 211, 153, ${(0.22 * shinePulse).toFixed(3)})`);
+      shieldGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+      ctx.fillStyle = shieldGrad;
+      ctx.beginPath();
+      ctx.arc(0, -4, 30, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.strokeStyle = `rgba(110, 231, 183, ${(0.72 * shinePulse).toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, -2, 25 + Math.sin(time * 9) * 1.4, 0, Math.PI * 2);
-    ctx.stroke();
+      ctx.strokeStyle = `rgba(110, 231, 183, ${(0.72 * shinePulse).toFixed(3)})`;
+      ctx.lineWidth = isEnlightenedGlow ? 2.2 : 1.7;
+      if (!isEnlightenedGlow) {
+        ctx.setLineDash([6, 4]);
+      }
+      ctx.beginPath();
+      ctx.arc(0, -2, 25 + Math.sin(time * 9) * 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     // Floating moonshine fizz bubbles around Rick
     for (let i = 0; i < 4; i++) {

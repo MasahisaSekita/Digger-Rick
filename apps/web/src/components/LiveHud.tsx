@@ -419,7 +419,8 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
             <>
               {hud.moonshineTimer > 0 && (
                 <span className="title-badge" style={{ marginBottom: 0, color: '#34d399' }}>
-                  Moonshine {hud.moonshineTimer.toFixed(1)}s
+                  Moonshine {hud.moonshineTimer.toFixed(1)}s • Fast Dig
+                  {hud.moonshineGrace ? ' + 1-Hit' : ''}
                 </span>
               )}
               {hud.nauseaTimer > 0 && (
