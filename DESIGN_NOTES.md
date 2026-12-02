@@ -19,6 +19,7 @@ Game balance is built around alternating between two distinct, high-contrast gam
   - Players time flare throws (`Space`) to blind the squad, knock back their pursuit line, and clear breathing room long enough to locate Moonshine, Mushrooms, or Loot to ignite the next Hot Streak.
 
 ## Tuning Guidelines
+- **Harder to Ignite, Easier to Sustain:** Hitting a Hot Streak (especially Enlightened + Gold Rush chaining) should take deliberate effort and lucky/smart routing to ignite, while maintaining it once rolling should feel fast and forgiving (e.g., Gold Rush refreshing/pausing Enlightened decay, final-3s `+0.5s` clutch gold extensions, Hot-Streak gold magnet).
 - Keep **Enlightened** and **Gold Rush** impactful and chainable once rolling, without making them so effortless to maintain forever that stored flares lose value.
 - Scale deep-zone Hit Squad pressure so that surviving "down" phases at high depth genuinely rewards carrying `1–2` flares out of each Hot Streak.
 - Keep normal shovel digging streamlined (full power swing on directional movement/aim) so players focus cognitive load during Normal phases on routing, hazard dodging, and flare timing.
@@ -45,5 +46,11 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 2. **Roaming Giant Worm Enemy:** A tunneling boss/chaser enemy that stalks and follows Digger Rick underground.
 3. **Opening Cutscene:** Expand the surface mobster confrontation into a dedicated animated opening cutscene before digging begins.
 4. **Improved Death Visuals:** Upgrade in-canvas death animations and Game Over cause visuals for more impact and polish.
+5. **Top-Bar Active Effects HUD:** Move active buff/effect indicators out of the right sidebar box into a clean top-bar display (on-canvas HUD) showing all ongoing effects (Gold Rush, Enlightened, Moonshine, Nausea II, Jackhammer, Mob Blinded, etc.) with live remaining durations where players keep their eyes during runs.
+6. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop:** Arcade progression unlocks (cosmetic hats / light perks tied to stats milestones like deep depth, Enlightened streaks, and escapes) plus a seeded Daily Drop mode.
+
+## Tentative / Under Consideration (Unsure)
+- **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
+
 
 

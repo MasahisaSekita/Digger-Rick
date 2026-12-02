@@ -467,4 +467,43 @@ describe('WorldGenerator', () => {
     expect(mushroomCount).toBeGreaterThan(0);
     expect(moonshineCount).toBeLessThan(mushroomCount + 12);
   });
+
+  it('spawns sealed treasure vault chambers in crypts/ancient_ruins and bouncy mushrooms in hollow_earth', () => {
+    const gen = new WorldGenerator(createSeededRng(77));
+    const rows = gen.generateRows(0, 1400);
+
+    // Every generated row including vaults & bounce_caps remains navigable
+    for (let r = SURFACE_GROUND_ROW; r < rows.length; r++) {
+      const navCols = rows[r].filter((t) => isPassableOrBreakable(t.type)).length;
+      expect(navCols).toBeGreaterThanOrEqual(2);
+    }
+
+    // Treasure vault at depth 160..299 (e.g. depthRow 226 -> 226 % 53 === 14) places moonshine/loot/flare inside brick walls
+    let foundVaultInterior = false;
+    for (let r = SURFACE_GROUND_ROW + 185; r < SURFACE_GROUND_ROW + 295; r++) {
+      const row = rows[r];
+      for (let c = 2; c < GRID_COLS - 4; c++) {
+        if (
+          row[c - 1].type === 'crypt_brick' &&
+          row[c].type === 'moonshine' &&
+          row[c + 1].type === 'loot' &&
+          row[c + 2].type === 'lantern_flare' &&
+          row[c + 3].type === 'crypt_brick'
+        ) {
+          foundVaultInterior = true;
+        }
+      }
+    }
+    expect(foundVaultInterior).toBe(true);
+
+    // Hollow Earth bounce caps appear cleanly and are passable/non-blocking
+    let bounceCapCount = 0;
+    for (let r = 460; r < rows.length; r++) {
+      for (const tile of rows[r]) {
+        if (tile.type === 'bounce_cap') bounceCapCount++;
+      }
+    }
+    expect(isPassableOrBreakable('bounce_cap')).toBe(true);
+    expect(bounceCapCount).toBeGreaterThan(0);
+  });
 });

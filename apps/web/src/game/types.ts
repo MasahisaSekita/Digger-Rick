@@ -42,7 +42,8 @@ export type TileType =
   | 'lantern_flare'
   | 'bore_bomb'
   | 'moonshine'
-  | 'mushroom';
+  | 'mushroom'
+  | 'bounce_cap';
 
 export interface Tile {
   type: TileType;
@@ -176,7 +177,8 @@ export type PickupTileType =
   | 'lantern_flare'
   | 'bore_bomb'
   | 'moonshine'
-  | 'mushroom';
+  | 'mushroom'
+  | 'bounce_cap';
 
 export interface FallingPickup {
   type: PickupTileType;
@@ -326,6 +328,8 @@ export interface RenderState {
   fallingPickups: FallingPickup[];
   nearEscapeHatch: boolean;
   depthMeters: number;
+  bestDepthMeters: number;
+  passedBestDepth: boolean;
   zoneSegments: readonly ZoneSegment[];
   deathSequence: DeathSequence | null;
   aimTarget: AimTarget | null;

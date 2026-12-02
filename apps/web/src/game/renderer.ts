@@ -60,7 +60,12 @@ function isMergeableEarth(type: Tile['type']): boolean {
 }
 
 function isOpenCavernTile(type: Tile['type'] | undefined): boolean {
-  return type === 'empty' || type === 'escape_hatch' || type === 'crypt_brick';
+  return (
+    type === 'empty' ||
+    type === 'escape_hatch' ||
+    type === 'crypt_brick' ||
+    type === 'bounce_cap'
+  );
 }
 
 function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
@@ -410,6 +415,9 @@ function renderWorldScene(
 
   // 5b. Freed pickups tumbling/falling to the bottom of blast craters
   drawFallingPickups(ctx, state, goldRushIntensity);
+
+  // 5c. In-world Personal Best Depth banner line
+  drawBestDepthBanner(ctx, state);
 
   // 6. Player (Digger Rick) + Death-specific character animation + Discarded tools
   drawPlayer(
@@ -1465,6 +1473,17 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     } else {
       ctx.fillStyle = tickTheme.minorTick;
       ctx.fillRect(w - 6, y, 5, 1);
+    }
+  }
+
+  // Personal Best record tick on the left depth rail
+  if (state.bestDepthMeters >= 20) {
+    const pbY = depthToY(state.bestDepthMeters);
+    if (pbY >= 24 && pbY <= CANVAS_HEIGHT + 10) {
+      ctx.fillStyle = state.passedBestDepth ? '#34d399' : '#facc15';
+      ctx.fillRect(2, pbY - 1, w - 3, 2);
+      ctx.font = 'bold 8px ui-monospace, SFMono-Regular, monospace';
+      ctx.fillText('PB', w - 5, pbY - 3);
     }
   }
 
@@ -4712,6 +4731,75 @@ function drawTile(
       }
       break;
     }
+
+    case 'bounce_cap': {
+      const cx = x + s / 2;
+      const baseBottom = y + s - 2;
+      const squish =
+        tile.fuseTimer !== undefined && tile.fuseTimer > 0
+          ? Math.sin(Math.min(1, tile.fuseTimer / 0.26) * Math.PI)
+          : 0;
+      const pulse = 0.72 + 0.28 * Math.sin(time * 4.5 + cx * 0.05);
+
+      ctx.save();
+      ctx.translate(cx, baseBottom);
+      ctx.scale(1 + squish * 0.24, 1 - squish * 0.34);
+
+      // Soft bioluminescent teal aura
+      const glow = ctx.createRadialGradient(0, -20, 3, 0, -20, 26);
+      glow.addColorStop(0, `rgba(94, 234, 212, ${(0.28 * pulse).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(45, 212, 191, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, -20, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sturdy pale-cream mushroom stalk
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.roundRect(-7, -20, 14, 20, 4);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(1, -20, 6, 20);
+
+      // Wide springy dome cap
+      ctx.fillStyle = '#0d9488';
+      ctx.beginPath();
+      ctx.ellipse(0, -20, 21, 13, 0, Math.PI, Math.PI * 2);
+      ctx.lineTo(21, -16);
+      ctx.quadraticCurveTo(0, -13, -21, -16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#115e59';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Bright teal top highlight & glowing spots
+      ctx.fillStyle = '#2dd4bf';
+      ctx.beginPath();
+      ctx.ellipse(0, -24, 16, 7, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ccfbf1';
+      ctx.beginPath();
+      ctx.arc(-9, -23, 2.5, 0, Math.PI * 2);
+      ctx.arc(2, -27, 3, 0, Math.PI * 2);
+      ctx.arc(11, -22, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle upward bounce chevron
+      ctx.strokeStyle = `rgba(153, 246, 228, ${(0.65 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-4, -36);
+      ctx.lineTo(0, -40);
+      ctx.lineTo(4, -36);
+      ctx.stroke();
+
+      ctx.restore();
+      break;
+    }
   }
 
   // Damage cracks on partially damaged blocks
@@ -6371,6 +6459,54 @@ function drawRicochetBullets(ctx: CanvasRenderingContext2D, state: RenderState):
     }
     ctx.restore();
   }
+}
+
+function drawBestDepthBanner(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.bestDepthMeters < 20) return;
+
+  const worldY = (SURFACE_GROUND_ROW - 1 + state.bestDepthMeters) * TILE_SIZE;
+  const screenY = worldY - state.cameraY;
+  if (screenY < -30 || screenY > CANVAS_HEIGHT + 30) return;
+
+  const leftX = Math.max(DEPTH_BAR_WIDTH, -state.cameraX);
+  const rightX = Math.min(CANVAS_WIDTH, PLAYFIELD_WIDTH - state.cameraX);
+  if (rightX <= leftX + 20) return;
+
+  const color = state.passedBestDepth ? '#34d399' : '#facc15';
+  const label = state.passedBestDepth
+    ? `NEW BEST! (> ${state.bestDepthMeters}m)`
+    : `BEST: ${state.bestDepthMeters}m`;
+
+  ctx.save();
+  ctx.strokeStyle = state.passedBestDepth
+    ? 'rgba(52, 211, 153, 0.72)'
+    : 'rgba(250, 204, 21, 0.58)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.moveTo(leftX, screenY);
+  ctx.lineTo(rightX, screenY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.font = '800 10px ui-monospace, SFMono-Regular, monospace';
+  const textW = ctx.measureText(label).width;
+  const pillW = textW + 14;
+  const pillX = rightX - pillW - 10;
+  const pillY = screenY - 19;
+
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(pillX, pillY, pillW, 17, 5);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText(label, pillX + pillW / 2, pillY + 12);
+  ctx.restore();
 }
 
 function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderState): void {

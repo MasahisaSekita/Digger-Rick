@@ -60,9 +60,10 @@ export const ACTIVE_MUSHROOM_PRESET: 'low' | 'high' = 'low';
 export const MUSHROOM_SPAWN_RATES: Record<StratumId, number> =
   MUSHROOM_SPAWN_PRESETS[ACTIVE_MUSHROOM_PRESET];
 
+export const ENLIGHTENED_DURATION = 15;
 export const GOLD_RUSH_DURATION = 10;
-export const GOLD_RUSH_CLUTCH_WINDOW = 1.0;
-export const GOLD_RUSH_CLUTCH_EXTEND = 0.3;
+export const GOLD_RUSH_CLUTCH_WINDOW = 3.0;
+export const GOLD_RUSH_CLUTCH_EXTEND = 0.5;
 export const GOLD_RUSH_LOOT_CHARGE = 6;
 export const GOLD_RUSH_GOLD_TEETH_CHARGE = 4;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;

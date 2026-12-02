@@ -33,7 +33,8 @@ export function isSolidTile(type: TileType): boolean {
     type !== 'lantern_flare' &&
     type !== 'bore_bomb' &&
     type !== 'moonshine' &&
-    type !== 'mushroom'
+    type !== 'mushroom' &&
+    type !== 'bounce_cap'
   );
 }
 
@@ -415,6 +416,7 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'bore_bomb':
     case 'moonshine':
     case 'mushroom':
+    case 'bounce_cap':
       return { type, hp: 0, maxHp: 0, variant };
     case 'dirt':
       return { type, hp: 1, maxHp: 1, variant, subMask: SUB_FULL_MASK };
@@ -667,6 +669,32 @@ export class WorldGenerator {
         continue;
       }
 
+      // Sealed Treasure Vault Chambers in Crypts & Ancient Ruins
+      const vaultStratum = this.getStratumForDepth(depthRow);
+      const nearCheckpoint =
+        depthRow % CHECKPOINT_INTERVAL_ROWS <= 8 ||
+        depthRow % CHECKPOINT_INTERVAL_ROWS >= CHECKPOINT_INTERVAL_ROWS - 8;
+      const nearCrypt =
+        depthRow % 29 === 0 || (depthRow + 1) % 29 === 0 || (depthRow + 2) % 29 === 0;
+      if (
+        depthRow >= 185 &&
+        (vaultStratum === 'crypts' || vaultStratum === 'ancient_ruins') &&
+        depthRow % 53 === 14 &&
+        !nearCheckpoint &&
+        !nearCrypt
+      ) {
+        const vault = this.buildVaultChamber(vaultStratum, r);
+        for (let i = 0; i < vault.length; i++) {
+          if (r < endRow) {
+            rows.push(this.finalizeRow(vault[i], r));
+            r++;
+          } else {
+            this.queuedRows.push(vault[i]);
+          }
+        }
+        continue;
+      }
+
       rows.push(this.finalizeRow(this.generateSingleRow(r, goldRushActive), r));
       r++;
     }
@@ -678,6 +706,11 @@ export class WorldGenerator {
     if (this.prevRow && rowIndex > SURFACE_GROUND_ROW) {
       const depthMeters = Math.max(0, rowIndex - (SURFACE_GROUND_ROW - 1));
       const stratum = this.getStratumForDepth(depthMeters);
+      for (let col = 0; col < GRID_COLS; col++) {
+        if (row[col].type === 'boulder' && !isPassableOrBreakable(this.prevRow[col].type)) {
+          row[col] = createTile(this.baseFillForStratum(stratum), this.rng);
+        }
+      }
       this.enforceNoPocketTraps(this.prevRow, row, stratum);
     }
     this.prevRow = row;
@@ -1088,34 +1121,46 @@ export class WorldGenerator {
 
         let firstRushBoreLane = -1;
         if (this.rowsSinceRushBore >= 1) {
-          const chance = this.rowsSinceRushBore >= 2 ? 1 : 0.88;
-          if (this.rng() < chance) {
-            const { col, laneIdx } = pickNextRushLaneCol();
-            if (col !== -1) {
-              const origType = toEarthType(row[col].type);
-              row[col] = {
-                ...createTile('bore_bomb', this.rng),
-                goldRushBonus: true,
-                goldRushOriginalType: origType,
-              };
-              this.rowsSinceRushBore = 0;
-              firstRushBoreLane = laneIdx;
-            }
-          }
-        }
-
-        // Second Bore Detonator in a different horizontal lane so whichever side Rick digs has juicy chains
-        if (firstRushBoreLane !== -1 && this.rng() < 0.72) {
-          const offset = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
-          const otherLane = (firstRushBoreLane + offset) % PICKUP_LANES.length;
-          const { col: col2 } = pickNextRushLaneCol(otherLane);
-          if (col2 !== -1) {
-            const origType = toEarthType(row[col2].type);
-            row[col2] = {
+          const { col, laneIdx } = pickNextRushLaneCol();
+          if (col !== -1) {
+            const origType = toEarthType(row[col].type);
+            row[col] = {
               ...createTile('bore_bomb', this.rng),
               goldRushBonus: true,
               goldRushOriginalType: origType,
             };
+            this.rowsSinceRushBore = 0;
+            firstRushBoreLane = laneIdx;
+          }
+        }
+
+        // Second & occasional third Bore Detonators across other horizontal lanes for bigger chains
+        if (firstRushBoreLane !== -1) {
+          const laneStep = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
+          const secondLane = (firstRushBoreLane + laneStep) % PICKUP_LANES.length;
+          if (this.rng() < 0.92) {
+            const { col: col2 } = pickNextRushLaneCol(secondLane);
+            if (col2 !== -1) {
+              const origType = toEarthType(row[col2].type);
+              row[col2] = {
+                ...createTile('bore_bomb', this.rng),
+                goldRushBonus: true,
+                goldRushOriginalType: origType,
+              };
+            }
+          }
+
+          if (PICKUP_LANES.length >= 3 && this.rng() < 0.25) {
+            const thirdLane = (firstRushBoreLane + (laneStep === 1 ? 2 : 1)) % PICKUP_LANES.length;
+            const { col: col3 } = pickNextRushLaneCol(thirdLane);
+            if (col3 !== -1) {
+              const origType = toEarthType(row[col3].type);
+              row[col3] = {
+                ...createTile('bore_bomb', this.rng),
+                goldRushBonus: true,
+                goldRushOriginalType: origType,
+              };
+            }
           }
         }
 
@@ -1293,6 +1338,7 @@ export class WorldGenerator {
     }
 
     if (stratum === 'hollow_earth') {
+      if (roll < 0.032) return createTile('bounce_cap', this.rng);
       if (roll < 0.18) return createTile('empty', this.rng);
       if (roll < 0.30) return createTile('root', this.rng);
       if (roll < 0.36) return createTile('gravel', this.rng);
@@ -1391,6 +1437,61 @@ export class WorldGenerator {
       return createTile(floorEarth, this.rng);
     });
     this.pathCol = mid;
+    return [r0, r1, r2];
+  }
+
+  private buildVaultChamber(stratum: StratumId, startRowIndex: number): Tile[][] {
+    const mid = Math.floor(GRID_COLS / 2);
+    const vaultLeft = this.pathCol > mid;
+    const vc = vaultLeft ? 4 : GRID_COLS - 5;
+    const wallEarth = this.baseFillForStratum(stratum);
+    const guardCol = vaultLeft ? vc + 3 : vc - 3;
+
+    const makeFillRow = (rowIdx: number): Tile[] =>
+      Array.from({ length: GRID_COLS }, (_, col) => {
+        if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+        return this.pickTileForStratum(stratum, rowIdx, col);
+      });
+
+    const r0 = makeFillRow(startRowIndex);
+    const r1 = makeFillRow(startRowIndex + 1);
+    const r2 = makeFillRow(startRowIndex + 2);
+
+    // Roof: brick corners, stone ceiling, weaker dirt breach keystone in the middle
+    r0[vc - 2] = createTile('crypt_brick', this.rng);
+    r0[vc - 1] = createTile(wallEarth, this.rng);
+    r0[vc] = createTile('dirt', this.rng);
+    r0[vc + 1] = createTile(wallEarth, this.rng);
+    r0[vc + 2] = createTile('crypt_brick', this.rng);
+
+    // Vault chamber interior: brick walls sealing a Moonshine + Gold Loot + Flare stash
+    r1[vc - 2] = createTile('crypt_brick', this.rng);
+    r1[vc - 1] = createTile('moonshine', this.rng);
+    r1[vc] = createTile('loot', this.rng);
+    r1[vc + 1] = createTile('lantern_flare', this.rng);
+    r1[vc + 2] = createTile('crypt_brick', this.rng);
+    if (guardCol > 1 && guardCol < GRID_COLS - 2 && Math.abs(guardCol - this.pathCol) > 1) {
+      r1[guardCol] = createTile('dynamite', this.rng);
+    }
+
+    // Breakable floor so Rick can drop cleanly out the bottom after raiding the vault
+    r2[vc - 2] = createTile('crypt_brick', this.rng);
+    r2[vc - 1] = createTile(wallEarth, this.rng);
+    r2[vc] = createTile(wallEarth, this.rng);
+    r2[vc + 1] = createTile(wallEarth, this.rng);
+    r2[vc + 2] = createTile('crypt_brick', this.rng);
+
+    // Keep the main guaranteed 2-column corridor clear on the opposite side
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    for (const row of [r0, r1, r2]) {
+      if (!isSafeEscapeTile(row[this.pathCol].type)) {
+        row[this.pathCol] = createTile(wallEarth, this.rng);
+      }
+      if (!isSafeEscapeTile(row[neighborCol].type)) {
+        row[neighborCol] = createTile(wallEarth, this.rng);
+      }
+    }
+
     return [r0, r1, r2];
   }
 }

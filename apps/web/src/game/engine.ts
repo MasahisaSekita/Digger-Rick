@@ -5,6 +5,7 @@ import {
   CHECKPOINT_INTERVAL_ROWS,
   DEPTH_BAR_WIDTH,
   DIG_COOLDOWN,
+  ENLIGHTENED_DURATION,
   GOLD_RUSH_CLUTCH_EXTEND,
   GOLD_RUSH_CLUTCH_WINDOW,
   GOLD_RUSH_COFFIN_CHARGE,
@@ -55,7 +56,7 @@ import {
   revertGoldRushBonusTiles,
 } from './generator';
 import { renderGame } from './renderer';
-import { loadControlMode, saveControlMode, saveGuestRun } from './storage';
+import { loadControlMode, loadGuestProfile, saveControlMode, saveGuestRun } from './storage';
 import type {
   AimTarget,
   BoreBlastEffect,
@@ -176,6 +177,8 @@ export class DiggerGameEngine {
   private maxCombo = 1;
   private comboTimer = 0;
   private maxDepthRow = SURFACE_GROUND_ROW - 1;
+  private initialBestDepth = 0;
+  private passedBestDepth = false;
   private mobAlerted = false;
   private mobBark: MobBark | null = null;
   private mobBarkCooldown = 0;
@@ -462,6 +465,8 @@ export class DiggerGameEngine {
     this.maxCombo = 1;
     this.comboTimer = 0;
     this.maxDepthRow = SURFACE_GROUND_ROW - 1;
+    this.initialBestDepth = loadGuestProfile().bestDepth;
+    this.passedBestDepth = false;
     this.obstaclesCleared = 0;
     this.coffinsSmashed = 0;
     this.checkpointsReached = 0;
@@ -568,7 +573,9 @@ export class DiggerGameEngine {
         this.clearGoldRushBonusTiles();
       }
     }
-    if (this.moonshineTimer > 0) {
+    const pauseEnlightenedDecay =
+      this.goldRushTimer > 0 && this.moonshineTimer > 0 && this.nauseaTimer > 0;
+    if (!pauseEnlightenedDecay && this.moonshineTimer > 0) {
       this.moonshineTimer = Math.max(0, this.moonshineTimer - dt);
       if (this.moonshineTimer === 0 && this.goldRushTimer <= 0) {
         this.suspicion = Math.min(this.suspicion, 0);
@@ -580,7 +587,7 @@ export class DiggerGameEngine {
         );
       }
     }
-    if (this.nauseaTimer > 0) {
+    if (!pauseEnlightenedDecay && this.nauseaTimer > 0) {
       this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
     }
     if (this.moonshineTimer > 0 && this.nauseaTimer > 0) {
@@ -774,6 +781,24 @@ export class DiggerGameEngine {
       this.surfaceLoiterTimer = Math.max(0, this.surfaceLoiterTimer - gained * 2.5);
 
       const depthRow = Math.max(0, currentRow - (SURFACE_GROUND_ROW - 1));
+      if (this.initialBestDepth >= 20 && !this.passedBestDepth && depthRow > this.initialBestDepth) {
+        this.passedBestDepth = true;
+        this.score += 300;
+        soundFx.playCheckpoint();
+        this.spawnParticles(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y - 6,
+          '#fde047',
+          22
+        );
+        this.addFloatingText(
+          this.player.x + PLAYER_WIDTH / 2,
+          this.player.y - 26,
+          `NEW RECORD! ${depthRow}m +300`,
+          '#fde047'
+        );
+      }
+
       const checkpointIndex = Math.floor(depthRow / CHECKPOINT_INTERVAL_ROWS);
       if (
         checkpointIndex > 0 &&
@@ -1470,7 +1495,7 @@ export class DiggerGameEngine {
       const hadNausea = this.nauseaTimer > 0;
       const alreadyCombined = hadNausea && this.moonshineTimer > 0;
       const combinedDuration = hadNausea
-        ? Math.max(this.moonshineTimer, this.nauseaTimer, 7.5)
+        ? Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION)
         : Math.max(this.moonshineTimer, 7.5);
       this.moonshineTimer = combinedDuration;
       this.suspicion = 0;
@@ -1496,7 +1521,7 @@ export class DiggerGameEngine {
       if (this.moonshineTimer > 0) {
         const alreadyCombined = this.nauseaTimer > 0;
         // Eternal Enlightened state: picking up either mushroom or moonshine refreshes both timers
-        const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, 7.0);
+        const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
         this.moonshineTimer = tripDuration;
         this.nauseaTimer = tripDuration;
         soundFx.playEnlightened();
@@ -1611,6 +1636,29 @@ export class DiggerGameEngine {
           continue;
         }
 
+        if (tile.type === 'bounce_cap') {
+          const capTop = r * TILE_SIZE + 12;
+          if (
+            this.player.vy >= -60 &&
+            this.player.y + PLAYER_HEIGHT >= capTop &&
+            (tile.fuseTimer === undefined || tile.fuseTimer <= 0)
+          ) {
+            this.player.vy = -590;
+            this.player.grounded = false;
+            this.player.y = Math.min(this.player.y, r * TILE_SIZE - PLAYER_HEIGHT + 16);
+            tile.fuseTimer = 0.26;
+            soundFx.playBounce();
+            this.spawnParticles(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE + 22, '#2dd4bf', 12);
+            this.addFloatingText(
+              c * TILE_SIZE + TILE_SIZE / 2,
+              r * TILE_SIZE + 4,
+              'BOING!',
+              '#5eead4'
+            );
+          }
+          continue;
+        }
+
         if (isPickupTileType(tile.type)) {
           const type = tile.type;
           const isGolden = Boolean(tile.goldRushBonus) || this.goldRushTimer > 0;
@@ -1656,6 +1704,8 @@ export class DiggerGameEngine {
 
     const pxCenter = this.player.x + PLAYER_WIDTH / 2;
     const pyCenter = this.player.y + PLAYER_HEIGHT / 2;
+    const isHotStreak =
+      this.goldRushTimer > 0 || (this.moonshineTimer > 0 && this.nauseaTimer > 0);
 
     for (let r = firstRow; r <= lastRow; r++) {
       const row = this.rows[r];
@@ -1663,6 +1713,45 @@ export class DiggerGameEngine {
 
       for (let c = 0; c < GRID_COLS; c++) {
         const tile = row[c];
+
+        // Hot-streak gold magnet: pull exposed loot within range cleanly off ledges into fallingPickups
+        if (isHotStreak && tile.type === 'loot') {
+          const lx = c * TILE_SIZE + TILE_SIZE / 2;
+          const ly = r * TILE_SIZE + TILE_SIZE / 2;
+          if (Math.hypot(lx - pxCenter, ly - pyCenter) <= 135) {
+            const exposed =
+              Boolean(tile.playerDug) ||
+              !isSolidTile(row[c - 1]?.type ?? 'empty') ||
+              !isSolidTile(row[c + 1]?.type ?? 'empty') ||
+              !isSolidTile(this.rows[r - 1]?.[c]?.type ?? 'empty') ||
+              !isSolidTile(this.rows[r + 1]?.[c]?.type ?? 'empty');
+            if (exposed) {
+              row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+              this.fallingPickups.push({
+                type: 'loot',
+                x: lx,
+                y: ly,
+                vx: 0,
+                vy: 0,
+                rot: 0,
+                vrot: (Math.random() - 0.5) * 6,
+                variant: tile.variant,
+                settled: false,
+                goldRushBonus: tile.goldRushBonus,
+                goldRushOriginalType: tile.goldRushOriginalType,
+              });
+              continue;
+            }
+          }
+        }
+
+        // Bouncy mushroom squish recovery timer
+        if (tile.type === 'bounce_cap' && tile.fuseTimer !== undefined) {
+          tile.fuseTimer -= dt;
+          if (tile.fuseTimer <= 0) {
+            tile.fuseTimer = undefined;
+          }
+        }
 
         // Dynamite fuse countdown
         if (tile.type === 'dynamite' && tile.fuseTimer !== undefined) {
@@ -1807,6 +1896,31 @@ export class DiggerGameEngine {
       if (p.y < this.cameraY - 320 || (this.mobAlerted && p.y < this.collapseY - 120)) {
         this.fallingPickups.splice(i, 1);
         continue;
+      }
+
+      // Hot-streak gold magnet: pull freed coins straight toward Rick during Gold Rush or Enlightened
+      if (isHotStreak && p.type === 'loot') {
+        const dx = pxCenter - p.x;
+        const dy = pyCenter - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 195) {
+          if (dist < 28) {
+            this.fallingPickups.splice(i, 1);
+            const gridRow = Math.max(0, Math.min(this.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
+            const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
+            const isGolden = Boolean(p.goldRushBonus) || this.goldRushTimer > 0;
+            this.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden);
+            continue;
+          }
+          const pullSpeed = 540;
+          p.settled = false;
+          p.vx = 0;
+          p.vy = 0;
+          p.x += (dx / dist) * pullSpeed * dt;
+          p.y += (dy / dist) * pullSpeed * dt;
+          p.rot += p.vrot * dt;
+          continue;
+        }
       }
 
       // Check if floor underneath a settled pickup was blasted/dug out
@@ -2005,6 +2119,7 @@ export class DiggerGameEngine {
 
     const rushMult = this.goldRushTimer > 0 ? 2 : 1;
     let cleared = 0;
+    let coffinsInBlast = 0;
 
     // 3-wide x 5-long cardinal breaching corridor (North / South / East / West)
     const blastPattern: Array<[number, number]> = [];
@@ -2048,7 +2163,8 @@ export class DiggerGameEngine {
         t.type === 'escape_hatch' ||
         t.type === 'crypt_brick' ||
         t.type === 'pipe' ||
-        t.type === 'steam_pipe'
+        t.type === 'steam_pipe' ||
+        t.type === 'bounce_cap'
       ) {
         continue;
       }
@@ -2082,6 +2198,10 @@ export class DiggerGameEngine {
         continue;
       }
 
+      if (t.type === 'coffin') {
+        coffinsInBlast++;
+        this.coffinsSmashed++;
+      }
       this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
       this.obstaclesCleared++;
       cleared++;
@@ -2100,9 +2220,19 @@ export class DiggerGameEngine {
       this.score += cleared * 25 * this.combo * rushMult;
     }
 
+    if (coffinsInBlast >= 2) {
+      const graveBonus = 150 * rushMult;
+      this.score += graveBonus;
+      this.addFloatingText(bx, by - 32, `GRAVE ROBBER! +${graveBonus}`, '#fbbf24');
+    }
+
     const dirArrow = arrowForDirection(dirRow, dirCol);
-    const label =
-      chainDepth > 0 ? `CHAIN BLAST! x${chainDepth + 1}` : `BORE BLAST! ${dirArrow}`;
+    let label = `BORE BLAST! ${dirArrow}`;
+    if (chainDepth > 0) {
+      const chainBonus = 120 * chainDepth * rushMult;
+      this.score += chainBonus;
+      label = `CHAIN REACTION! x${chainDepth + 1} +${chainBonus}`;
+    }
     this.addFloatingText(bx, by - 12, label, golden ? '#67e8f9' : '#38bdf8');
 
     // Drop any pickups & loose gravel blown unsupported inside or directly above the blast column
@@ -2229,7 +2359,15 @@ export class DiggerGameEngine {
     }
 
     if (chainDepth > 0) {
-      this.addFloatingText(ex, ey - 12, `CHAIN BOOM! x${chainDepth + 1}`, '#f87171');
+      const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+      const chainBonus = 100 * chainDepth * rushMult;
+      this.score += chainBonus;
+      this.addFloatingText(
+        ex,
+        ey - 14,
+        `CHAIN REACTION! x${chainDepth + 1} +${chainBonus}`,
+        '#fde047'
+      );
     }
 
     // Drop any pickups & loose gravel blown unsupported inside or right above the TNT blast crater
@@ -2834,7 +2972,7 @@ export class DiggerGameEngine {
       this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
       const isEnlightened = this.moonshineTimer > 0 && this.nauseaTimer > 0;
       if (isEnlightened) {
-        const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, GOLD_RUSH_DURATION);
+        const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
         this.moonshineTimer = refreshed;
         this.nauseaTimer = refreshed;
         this.spawnParticles(
@@ -2925,19 +3063,17 @@ export class DiggerGameEngine {
         };
       };
 
-      // Make Bore Detonators the star of Gold Rush (~60-65% of spawns) for big chain detonations
+      // Make Bore Detonators abundant during Gold Rush for big chain detonations
       if (!windowHasType('bore_bomb')) {
         injectBonus(pickFrom(earthCols), 'bore_bomb');
       }
 
-      if (rel % 4 === 2) {
+      if (rel % 2 === 0) {
         injectBonus(pickFrom(earthCols), 'bore_bomb');
       }
 
-      // Also populate outer cavern lanes so blasting sideways keeps chaining cleanly
-      if (rel % 2 === 1) {
-        injectBonus(pickFrom(outerEarthCols), 'bore_bomb');
-      }
+      // Populate outer cavern lanes too so blasting sideways keeps chaining cleanly
+      injectBonus(pickFrom(outerEarthCols), 'bore_bomb');
 
       // Mix in Jackhammers and Flares every 3 rows inside Rick's window
       if (rel % 3 === 0 && !windowHasType('sharp_edge')) {
@@ -3071,6 +3207,8 @@ export class DiggerGameEngine {
       fallingPickups: this.fallingPickups,
       nearEscapeHatch: this.nearEscapeHatch,
       depthMeters,
+      bestDepthMeters: this.initialBestDepth >= 20 ? this.initialBestDepth : 0,
+      passedBestDepth: this.passedBestDepth,
       zoneSegments: this.generator.getZoneSegments(),
       deathSequence: this.deathSequence,
       aimTarget: this.computeAimTarget(),
