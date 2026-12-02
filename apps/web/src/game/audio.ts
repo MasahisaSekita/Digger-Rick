@@ -719,6 +719,28 @@ class SoundFX {
     });
   }
 
+  playEnlightenedEnd(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Smooth descending wind-down chime resolving Enlightened into the 1s exit grace
+    [587.33, 440, 293.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 2 ? 'triangle' : 'sine';
+      const t = now + idx * 0.065;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.28);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.31);
+    });
+  }
+
   /**
    * Valorant-style escalating multi-chain SFX for Moonshine + Mushroom Enlightened chains:
    * ascends in pitch, harmonic richness & punch across 2x..4x and culminates in a
@@ -1290,6 +1312,47 @@ class SoundFX {
       lfo.stop(t + 0.39);
       osc.stop(t + 0.39);
     });
+  }
+
+  playPuke(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Wet gagging downward sweep
+    [220, 155, 112].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + idx * 0.09;
+      osc.type = idx === 0 ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(48, freq * 0.45), t + 0.16);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+
+    // Chunky splatter burst
+    const dur = 0.42;
+    const noise = this.createNoiseSource(ctx, dur, 0.55);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(1.6, now + 0.08);
+    filter.frequency.setValueAtTime(820, now + 0.08);
+    filter.frequency.exponentialRampToValueAtTime(290, now + 0.08 + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08 + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now + 0.08);
   }
 
   playCheckpoint(): void {

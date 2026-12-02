@@ -14,6 +14,7 @@ import {
   GOLD_RUSH_LOOT_CHARGE,
   GRAVITY,
   GRID_COLS,
+  HANGOVER_DURATION,
   JUMP_VELOCITY,
   MAX_ENLIGHTENED_CHAIN,
   MAX_FALL_SPEED,
@@ -182,6 +183,8 @@ export class DiggerGameEngine {
   private longestEnlightenedSeconds = 0;
   private enlightenedActive = false;
   private enlightenedChain = 0;
+  private hangoverTimer = 0;
+  private pukeTimer = 0;
 
   private score = 0;
   private combo = 1;
@@ -281,7 +284,7 @@ export class DiggerGameEngine {
 
   private isEnlightenedActive(): boolean {
     return (
-      (this.moonshineTimer > 0 && this.nauseaTimer > 0) ||
+      (this.hangoverTimer <= 0 && this.moonshineTimer > 0 && this.nauseaTimer > 0) ||
       (this.enlightenedActive && this.goldRushTimer > 0)
     );
   }
@@ -529,6 +532,8 @@ export class DiggerGameEngine {
     this.longestEnlightenedSeconds = 0;
     this.enlightenedActive = false;
     this.enlightenedChain = 0;
+    this.hangoverTimer = 0;
+    this.pukeTimer = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -607,13 +612,6 @@ export class DiggerGameEngine {
       return;
     }
 
-    soundFx.updateMusic({
-      moonshine: this.moonshineTimer > 0 || this.enlightenedActive,
-      mushroom: this.nauseaTimer > 0 || this.enlightenedActive,
-      goldRush: this.goldRushTimer > 0,
-    });
-    soundFx.updateStreakChoir(this.enlightenedActive ? this.enlightenedChain : 0);
-
     this.durationSeconds += dt;
     if (this.digCooldown > 0) this.digCooldown = Math.max(0, this.digCooldown - dt);
     if (this.player.digSwingTimer > 0) {
@@ -656,6 +654,9 @@ export class DiggerGameEngine {
     if (this.graceInvulnTimer > 0) {
       this.graceInvulnTimer = Math.max(0, this.graceInvulnTimer - dt);
     }
+    if (this.pukeTimer > 0) {
+      this.pukeTimer = Math.max(0, this.pukeTimer - dt);
+    }
     const prevMoonshine = this.moonshineTimer;
     if (this.moonshineTimer > 0) {
       this.moonshineTimer = Math.max(0, this.moonshineTimer - dt);
@@ -666,11 +667,45 @@ export class DiggerGameEngine {
     if (this.nauseaTimer > 0) {
       this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
     }
-    const hasBothTimers = this.moonshineTimer > 0 && this.nauseaTimer > 0;
-    const stillEnlightened = hasBothTimers || (this.enlightenedActive && this.goldRushTimer > 0);
+    const prevHangover = this.hangoverTimer;
+    if (this.hangoverTimer > 0) {
+      this.hangoverTimer = Math.max(0, this.hangoverTimer - dt);
+    }
+    const wasEnlightened = this.enlightenedActive;
+    const canBeEnlightenedNow =
+      this.hangoverTimer <= 0 && this.moonshineTimer > 0 && this.nauseaTimer > 0;
+    const stillEnlightened =
+      canBeEnlightenedNow || (wasEnlightened && this.goldRushTimer > 0);
     this.enlightenedActive = stillEnlightened;
 
-    if (
+    if (!wasEnlightened && stillEnlightened) {
+      // Hangover just expired while both Moonshine and Nausea II remained active -> fuse cleanly
+      const px = this.player.x + PLAYER_WIDTH / 2;
+      const py = this.player.y + PLAYER_HEIGHT / 2;
+      const synced = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
+      this.moonshineTimer = synced;
+      this.nauseaTimer = synced;
+      this.suspicion = 0;
+      this.moonshineGrace = false;
+      this.handleEnlightenedFusionOrChain(px, py, 'mushroom', false);
+    }
+
+    if (wasEnlightened && !stillEnlightened) {
+      this.hangoverTimer = HANGOVER_DURATION;
+      this.moonshineGrace = false;
+      this.graceInvulnTimer = Math.max(this.graceInvulnTimer, 1.0);
+      soundFx.playEnlightenedEnd();
+      const px = this.player.x + PLAYER_WIDTH / 2;
+      const py = this.player.y + PLAYER_HEIGHT / 2;
+      this.spawnParticles(px, py, '#c084fc', 10);
+      this.spawnParticles(px, py, '#94a3b8', 8);
+      this.addFloatingText(
+        px,
+        this.player.y - 22,
+        `HANGOVER! (${HANGOVER_DURATION}s) • 1s GRACE`,
+        '#cbd5e1'
+      );
+    } else if (
       prevMoonshine > 0 &&
       this.moonshineTimer === 0 &&
       this.goldRushTimer <= 0 &&
@@ -694,6 +729,22 @@ export class DiggerGameEngine {
       this.currentEnlightenedSeconds = 0;
       this.enlightenedChain = 0;
     }
+
+    if (
+      prevHangover > 0 &&
+      this.hangoverTimer === 0 &&
+      this.goldRushTimer <= 0 &&
+      this.goldRushCharge >= 100
+    ) {
+      this.activateGoldRush();
+    }
+
+    soundFx.updateMusic({
+      moonshine: this.moonshineTimer > 0 || this.enlightenedActive,
+      mushroom: this.nauseaTimer > 0 || this.enlightenedActive,
+      goldRush: this.goldRushTimer > 0,
+    });
+    soundFx.updateStreakChoir(this.enlightenedActive ? this.enlightenedChain : 0);
     if (this.mobShotCooldown > 0) this.mobShotCooldown = Math.max(0, this.mobShotCooldown - dt);
     if (this.goldDeflectCooldown > 0) {
       this.goldDeflectCooldown = Math.max(0, this.goldDeflectCooldown - dt);
@@ -1643,6 +1694,10 @@ export class DiggerGameEngine {
           : quantize4WayDirection(Math.cos(this.player.aimAngle), Math.sin(this.player.aimAngle));
       this.detonateBoreBomb(gridRow, gridCol, isGolden, 0, dirRow, dirCol);
     } else if (type === 'moonshine') {
+      if (this.hangoverTimer > 0 && !this.isEnlightenedActive()) {
+        this.triggerHangoverPuke(worldX, worldY);
+        return;
+      }
       const wasEnlightened = this.isEnlightenedActive();
       const hadNausea = this.nauseaTimer > 0 || wasEnlightened;
       const combinedDuration = hadNausea
@@ -1658,9 +1713,18 @@ export class DiggerGameEngine {
         this.handleEnlightenedFusionOrChain(worldX, worldY, 'moonshine', wasEnlightened);
       } else {
         this.moonshineGrace = true;
-        this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! FAST DIG + 1-HIT GRACE!', '#34d399');
+        this.addFloatingText(
+          worldX,
+          worldY - 14,
+          'MOONSHINE! FAST DIG + 1-HIT GRACE!',
+          '#34d399'
+        );
       }
     } else if (type === 'mushroom') {
+      if (this.hangoverTimer > 0 && !this.isEnlightenedActive()) {
+        this.triggerHangoverPuke(worldX, worldY);
+        return;
+      }
       soundFx.playMushroomNausea();
       this.spawnParticles(worldX, worldY, '#a3e635', 10);
       this.spawnParticles(worldX, worldY, '#a855f7', 8);
@@ -1674,9 +1738,40 @@ export class DiggerGameEngine {
         this.handleEnlightenedFusionOrChain(worldX, worldY, 'mushroom', wasEnlightened);
       } else {
         this.nauseaTimer = Math.max(this.nauseaTimer, 7.0);
-        this.addFloatingText(worldX, worldY - 14, 'GROGGY SPORES! NAUSEA!', '#a3e635');
+        this.addFloatingText(
+          worldX,
+          worldY - 14,
+          'GROGGY SPORES! NAUSEA!',
+          '#a3e635'
+        );
       }
     }
+  }
+
+  private triggerHangoverPuke(worldX: number, worldY: number): void {
+    this.pukeTimer = 0.7;
+    this.shakeAmount = Math.max(this.shakeAmount, 3);
+    soundFx.playPuke();
+
+    const mouthX = this.player.x + PLAYER_WIDTH / 2 + this.player.facing * 9;
+    const mouthY = this.player.y + PLAYER_HEIGHT / 2 - 4;
+    for (let i = 0; i < 16; i++) {
+      if (this.particles.length >= MAX_PARTICLES) break;
+      const forward = 70 + Math.random() * 140;
+      const life = 0.35 + Math.random() * 0.35;
+      this.particles.push({
+        x: mouthX,
+        y: mouthY,
+        vx: this.player.facing * forward + (Math.random() - 0.5) * 35,
+        vy: -20 + Math.random() * 75,
+        life,
+        maxLife: life,
+        color: i % 3 === 0 ? '#65a30d' : i % 3 === 1 ? '#84cc16' : '#a16207',
+        size: 3 + Math.random() * 4.5,
+      });
+    }
+
+    this.addFloatingText(worldX, worldY - 14, 'BLEGH!! (NO EFFECT)', '#84cc16');
   }
 
   private handleEnlightenedFusionOrChain(
@@ -3229,36 +3324,54 @@ export class DiggerGameEngine {
 
   private addGoldRushCharge(amount: number): void {
     if (this.goldRushTimer > 0 || amount <= 0) return;
+    const prevCharge = this.goldRushCharge;
     this.goldRushCharge = Math.min(100, this.goldRushCharge + amount);
     if (this.goldRushCharge >= 100) {
-      this.goldRushTimer = GOLD_RUSH_DURATION;
-      this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
-      const isEnlightened = this.isEnlightenedActive();
-      if (isEnlightened) {
-        const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
-        this.moonshineTimer = refreshed;
-        this.nauseaTimer = refreshed;
-        this.enlightenedActive = true;
-        this.spawnParticles(
-          this.player.x + PLAYER_WIDTH / 2,
-          this.player.y + PLAYER_HEIGHT / 2,
-          '#e879f9',
-          10
-        );
+      if (this.hangoverTimer > 0) {
+        if (prevCharge < 100) {
+          this.addFloatingText(
+            this.player.x + PLAYER_WIDTH / 2,
+            this.player.y - 18,
+            'GOLD RUSH FULL! WAITING FOR HANGOVER!',
+            '#fcd34d'
+          );
+          this.emitHud();
+        }
+        return;
       }
-      this.shakeAmount = Math.max(this.shakeAmount, 4.5);
-      soundFx.playGoldRush();
-      this.addFloatingText(
-        this.player.x + PLAYER_WIDTH / 2,
-        this.player.y - 18,
-        isEnlightened
-          ? 'GOLD RUSH! ENLIGHTENED REFRESHED!'
-          : 'GOLD RUSH! IMMORTAL + 2x GOLD!',
-        '#facc15'
-      );
-      this.boostRowsForGoldRush();
-      this.emitHud();
+      this.activateGoldRush();
     }
+  }
+
+  private activateGoldRush(): void {
+    if (this.goldRushTimer > 0 || this.hangoverTimer > 0) return;
+    this.goldRushTimer = GOLD_RUSH_DURATION;
+    this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
+    const isEnlightened = this.isEnlightenedActive();
+    if (isEnlightened) {
+      const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
+      this.moonshineTimer = refreshed;
+      this.nauseaTimer = refreshed;
+      this.enlightenedActive = true;
+      this.spawnParticles(
+        this.player.x + PLAYER_WIDTH / 2,
+        this.player.y + PLAYER_HEIGHT / 2,
+        '#e879f9',
+        10
+      );
+    }
+    this.shakeAmount = Math.max(this.shakeAmount, 4.5);
+    soundFx.playGoldRush();
+    this.addFloatingText(
+      this.player.x + PLAYER_WIDTH / 2,
+      this.player.y - 18,
+      isEnlightened
+        ? 'GOLD RUSH! ENLIGHTENED REFRESHED!'
+        : 'GOLD RUSH! IMMORTAL + 2x GOLD!',
+      '#facc15'
+    );
+    this.boostRowsForGoldRush();
+    this.emitHud();
   }
 
   private boostRowsForGoldRush(): void {
@@ -3469,6 +3582,8 @@ export class DiggerGameEngine {
       nauseaTimer: this.nauseaTimer,
       enlightenedActive: this.enlightenedActive,
       enlightenedChain: this.enlightenedChain,
+      hangoverTimer: this.hangoverTimer,
+      pukeTimer: this.pukeTimer,
       shakeAmount: this.shakeAmount,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
@@ -3523,6 +3638,7 @@ export class DiggerGameEngine {
       longestEnlightenedSeconds: this.longestEnlightenedSeconds,
       enlightenedActive: this.enlightenedActive,
       enlightenedChain: this.enlightenedChain,
+      hangoverTimer: this.hangoverTimer,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,

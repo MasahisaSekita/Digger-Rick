@@ -143,6 +143,7 @@ export interface HudSnapshot {
   longestEnlightenedSeconds: number; // longest Enlightened streak in this run
   enlightenedActive: boolean; // true while Enlightened is active (including 0.0s held by Gold Rush)
   enlightenedChain: number; // Moonshine/Mushroom pickups chained in current Enlightened streak
+  hangoverTimer: number; // >0 cooldown after Enlightened ends before re-entering Enlightened
   nearEscapeHatch: boolean;
   checkpointsReached: number;
   obstaclesCleared: number;
@@ -336,6 +337,8 @@ export interface RenderState {
   nauseaTimer: number;
   enlightenedActive: boolean;
   enlightenedChain: number;
+  hangoverTimer: number;
+  pukeTimer: number;
   shakeAmount: number;
   particles: Particle[];
   floatingTexts: FloatingText[];

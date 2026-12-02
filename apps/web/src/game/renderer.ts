@@ -4,6 +4,7 @@ import {
   CHECKPOINT_INTERVAL_ROWS,
   DEPTH_BAR_WIDTH,
   GRID_COLS,
+  HANGOVER_DURATION,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
@@ -402,9 +403,17 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
           goldHoldIntensity
         )
       : 0;
-  const isSuperTrip = (moonshineIntensity > 0 && nauseaIntensity > 0) || heldByGoldRush;
+  const isSuperTrip =
+    state.phase === 'playing' &&
+    state.enlightenedActive &&
+    ((moonshineIntensity > 0 && nauseaIntensity > 0) || heldByGoldRush);
   const tipsyOnlyIntensity = nauseaIntensity === 0 ? moonshineIntensity : 0;
-  const warpActive = moonshineIntensity > 0 || nauseaIntensity > 0;
+  const hangoverElapsed = HANGOVER_DURATION - state.hangoverTimer;
+  const hangoverIntensity =
+    state.phase === 'playing' && state.hangoverTimer > 0 && !state.enlightenedActive
+      ? Math.min(1, Math.min(state.hangoverTimer / 1.5, (hangoverElapsed + 0.08) / 0.55))
+      : 0;
+  const warpActive = moonshineIntensity > 0 || nauseaIntensity > 0 || hangoverIntensity > 0;
 
   ctx.save();
 
@@ -470,7 +479,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       skewY = Math.sin(t * 2.05) * 0.025 * k;
       panX = Math.sin(t * 2.2) * 5.2 * k;
       panY = Math.cos(t * 1.8) * 4.4 * k;
-    } else {
+    } else if (tipsyOnlyIntensity > 0) {
       // Nausea I (Moonshine only): gentle tipsy sway
       const k = tipsyOnlyIntensity;
       zoom = 1.026 + k * (0.014 * Math.sin(t * 1.85));
@@ -481,6 +490,17 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       skewY = Math.sin(t * 1.4) * 0.01 * k;
       panX = Math.sin(t * 1.6) * 3 * k;
       panY = Math.cos(t * 1.2) * 2.5 * k;
+    } else {
+      // Hangover: slower, softer groggy sway (milder than Nausea II)
+      const k = hangoverIntensity;
+      zoom = 1.02 + k * (0.012 * Math.sin(t * 1.15));
+      sx = zoom + k * 0.009 * Math.sin(t * 1.45);
+      sy = zoom + k * 0.009 * Math.cos(t * 1.2);
+      tilt = Math.sin(t * 0.95) * 0.016 * k;
+      skewX = Math.cos(t * 0.85) * 0.01 * k;
+      skewY = Math.sin(t * 1.05) * 0.008 * k;
+      panX = Math.sin(t * 1.1) * 2.5 * k;
+      panY = Math.cos(t * 0.9) * 2.2 * k;
     }
 
     ctx.translate(cx + panX, cy + panY);
@@ -512,6 +532,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawNauseaOverlay(ctx, state.time, nauseaIntensity);
   } else if (tipsyOnlyIntensity > 0) {
     drawTipsyLightingOverlay(ctx, state.time, tipsyOnlyIntensity);
+  }
+
+  if (hangoverIntensity > 0 && !isSuperTrip) {
+    drawHangoverOverlay(ctx, state.time, hangoverIntensity * (nauseaIntensity > 0 ? 0.5 : 1));
   }
 
   if (goldRushIntensity > 0) {
@@ -740,6 +764,7 @@ function renderWorldScene(
     nauseaIntensity,
     state.storedFlares,
     state.enlightenedChain,
+    state.pukeTimer,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
@@ -5350,12 +5375,10 @@ function drawPlayer(
   nauseaIntensity: number,
   storedFlares: number,
   enlightenedChain: number,
+  pukeTimer: number,
   time: number,
   death: DeathSequence | null
 ): void {
-  if (graceInvulnTimer > 0 && Math.sin(time * 42) < 0 && !death) {
-    return;
-  }
   const px = player.x - cameraX;
   const py = player.y - cameraY;
   const cx = px + PLAYER_WIDTH / 2;
@@ -5364,10 +5387,23 @@ function drawPlayer(
   ctx.save();
   ctx.translate(cx, cy);
 
+  if (graceInvulnTimer > 0 && !death) {
+    const graceAlpha = Math.min(1, graceInvulnTimer);
+    const pulse = 0.55 + 0.45 * Math.sin(time * 36);
+    ctx.strokeStyle = `rgba(148, 163, 184, ${(0.72 * graceAlpha * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(0, -1, 24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = Math.sin(time * 36) < 0 ? 0.52 : 1;
+  }
+
   let drawHat = true;
   let drawShovel = true;
   let handsUp = false;
-  let headTint = '#e2b89b';
+  let headTint = pukeTimer > 0 ? '#b8d49c' : '#e2b89b';
   let coatTint = '#334155';
 
   if (death) {
@@ -5411,9 +5447,11 @@ function drawPlayer(
     const digProgress = player.digSwingTimer > 0 ? 1 - Math.min(1, player.digSwingTimer / 0.17) : 0;
     const digLean =
       player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 0.16 * player.facing : 0;
+    const pukeFrac = pukeTimer > 0 ? Math.min(1, pukeTimer / 0.7) : 0;
+    const pukeLean = pukeFrac > 0 ? Math.sin(pukeFrac * Math.PI) * 0.24 * player.facing : 0;
     const digDip = player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 2.5 : 0;
-    ctx.translate(0, bob + digDip);
-    ctx.rotate(digLean);
+    ctx.translate(0, bob + digDip + (pukeFrac > 0 ? 2 : 0));
+    ctx.rotate(digLean + pukeLean);
   }
 
   if (goldRushIntensity > 0 && !death) {
@@ -5599,6 +5637,53 @@ function drawPlayer(
   ctx.fillStyle = '#cbd5e1';
   ctx.fillRect(-5 + player.facing * 2, -9, 10, 3);
 
+  // Hangover puke stream when picking up mushroom/moonshine while sobering up
+  if (pukeTimer > 0 && !death) {
+    const dir = player.facing;
+    const pukeFrac = Math.min(1, pukeTimer / 0.7);
+    const alpha = Math.min(1, pukeTimer * 3.5);
+    const mouthX = dir * 5.5;
+    const mouthY = -5.5;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Wide gagging mouth
+    ctx.fillStyle = '#365314';
+    ctx.beginPath();
+    ctx.ellipse(mouthX, mouthY, 3.2, 2.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Main arcing vomit jet
+    ctx.strokeStyle = '#65a30d';
+    ctx.lineWidth = 5.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mouthX, mouthY);
+    ctx.quadraticCurveTo(mouthX + dir * 13, mouthY + 3, mouthX + dir * (19 + pukeFrac * 4), mouthY + 20);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#a3e635';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(mouthX, mouthY);
+    ctx.quadraticCurveTo(mouthX + dir * 12, mouthY + 2.5, mouthX + dir * (17 + pukeFrac * 3), mouthY + 18);
+    ctx.stroke();
+
+    // Flowing chunky globs
+    for (let i = 0; i < 4; i++) {
+      const flow = ((time * 4.5 + i * 0.25) % 1);
+      const gx = mouthX + dir * (6 + flow * 15);
+      const gy = mouthY + flow * flow * 22 + Math.sin(time * 24 + i) * 1.4;
+      ctx.fillStyle = i % 2 === 0 ? '#84cc16' : '#bef264';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 2.1 - flow * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   // Flat cap (on head unless blown off)
   if (drawHat) {
     ctx.fillStyle = '#475569';
@@ -5625,7 +5710,7 @@ function drawPlayer(
     }
   }
 
-  // Enlightened Chain Multiplier badge above Rick's head (color progresses x2 -> x3 -> x4 -> x5+)
+  // Enlightened Chain Multiplier badge above Rick's head
   if (moonshineIntensity > 0 && nauseaIntensity > 0 && enlightenedChain >= 2 && !death) {
     const tier = getEnlightenedChainTier(enlightenedChain);
     const bobY = -38 + Math.sin(time * 8.5) * 1.6;
@@ -6664,6 +6749,39 @@ function drawNauseaOverlay(
   // Soft lime-purple screen edge ring
   ctx.strokeStyle = `rgba(163, 230, 53, ${(0.24 * pulse * intensity).toFixed(3)})`;
   ctx.lineWidth = 8;
+  ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.restore();
+}
+
+function drawHangoverOverlay(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  intensity: number
+): void {
+  ctx.save();
+  const cx = CANVAS_WIDTH / 2;
+  const cy = CANVAS_HEIGHT / 2;
+  const throb = 0.65 + 0.35 * Math.sin(time * 2.1);
+
+  // Heavy morning-after slate-ash vignette with slow headache throb (softer than Nausea II)
+  const grad = ctx.createRadialGradient(
+    cx + Math.sin(time * 1.1) * 8,
+    cy + Math.cos(time * 0.9) * 8,
+    CANVAS_WIDTH * 0.24,
+    cx,
+    cy,
+    CANVAS_HEIGHT * 0.68
+  );
+  grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+  grad.addColorStop(0.58, `rgba(51, 65, 85, ${(0.11 * throb * intensity).toFixed(3)})`);
+  grad.addColorStop(0.86, `rgba(100, 116, 139, ${(0.16 * throb * intensity).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(15, 23, 42, ${(0.34 * intensity).toFixed(3)})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Subtle dull grey-amber edge throb ring
+  ctx.strokeStyle = `rgba(148, 163, 184, ${(0.18 * throb * intensity).toFixed(3)})`;
+  ctx.lineWidth = 7;
   ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   ctx.restore();
 }

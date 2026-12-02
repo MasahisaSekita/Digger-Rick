@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {
   ENLIGHTENED_DURATION,
   GOLD_RUSH_DURATION,
+  HANGOVER_DURATION,
   MAX_STORED_FLARES,
   getEnlightenedChainTier,
 } from '../game/constants';
@@ -86,9 +87,15 @@ export function FloatingHudBar({
 
   const flaresReady = hud.storedFlares > 0;
   const enlightenedTimer = Math.max(hud.moonshineTimer, hud.nauseaTimer);
+  const hudActivePhase = hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying';
   const showEnlightenedStreak =
-    (hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') &&
+    hudActivePhase &&
     ((hud.moonshineTimer > 0 && hud.nauseaTimer > 0) || hud.enlightenedActive);
+  const showHangoverCard = !showEnlightenedStreak && hudActivePhase && hud.hangoverTimer > 0;
+  const hangoverPct = Math.max(
+    0,
+    Math.min(100, Math.round((hud.hangoverTimer / HANGOVER_DURATION) * 100))
+  );
   const styleTier = getEnlightenedChainTier(hud.enlightenedChain);
   const heldByGoldRush = showEnlightenedStreak && enlightenedTimer <= 0 && hud.goldRushTimer > 0;
   const styleMeterPct = heldByGoldRush
@@ -169,50 +176,95 @@ export function FloatingHudBar({
         </div>
       </div>
 
-      {showEnlightenedStreak && (
+      {(showEnlightenedStreak || showHangoverCard) && (
         <div className="style-rank-anchor" aria-live="polite">
-          <div
-            key={styleTier.level}
-            className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
-            style={{
-              background: styleTier.bg,
-              borderColor: styleTier.border,
-              boxShadow: styleTier.glow,
-            }}
-          >
-            <div className="style-rank-row">
-              <span
-                className="style-rank-grade"
-                style={{
-                  color: styleTier.color,
-                  textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
-                }}
-              >
-                {styleTier.grade}
-              </span>
-              <div className="style-rank-meta">
-                <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
-                  {styleTier.level >= 5
-                    ? 'MAX CHAIN'
-                    : heldByGoldRush
-                    ? 'GOLD RUSH HOLD'
-                    : 'SHROOM + SHINE'}
+          {showEnlightenedStreak ? (
+            <div
+              key={styleTier.level}
+              className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
+              style={{
+                background: styleTier.bg,
+                borderColor: styleTier.border,
+                boxShadow: styleTier.glow,
+              }}
+            >
+              <div className="style-rank-row">
+                <span
+                  className="style-rank-grade"
+                  style={{
+                    color: styleTier.color,
+                    textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
+                  }}
+                >
+                  {styleTier.grade}
                 </span>
-                <span className="style-rank-title" style={{ color: styleTier.color }}>
-                  {styleTier.title}
-                </span>
+                <div className="style-rank-meta">
+                  <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
+                    {styleTier.level >= 5
+                      ? 'MAX CHAIN'
+                      : heldByGoldRush
+                      ? 'GOLD RUSH HOLD'
+                      : 'SHROOM + SHINE'}
+                  </span>
+                  <span className="style-rank-title" style={{ color: styleTier.color }}>
+                    {styleTier.title}
+                  </span>
+                </div>
+              </div>
+              <div className="style-rank-meter-track">
+                <div
+                  className="style-rank-meter-fill"
+                  style={{
+                    width: `${styleMeterPct}%`,
+                    background: heldByGoldRush ? '#facc15' : styleTier.accent,
+                  }}
+                />
               </div>
             </div>
-            <div className="style-rank-meter-track">
-              <div
-                className="style-rank-meter-fill"
-                style={{
-                  width: `${styleMeterPct}%`,
-                  background: heldByGoldRush ? '#facc15' : styleTier.accent,
-                }}
-              />
+          ) : (
+            <div
+              key="hangover"
+              className="style-rank-card"
+              style={{
+                background: 'rgba(11, 15, 24, 0.92)',
+                borderColor: 'rgba(148, 163, 184, 0.72)',
+                boxShadow: '0 8px 24px rgba(2, 6, 23, 0.75)',
+              }}
+            >
+              <div className="style-rank-row">
+                <span
+                  className="style-rank-grade"
+                  style={{
+                    color: hangoverPct < 25 ? '#fbbf24' : '#cbd5e1',
+                    fontSize: '15px',
+                    minWidth: '46px',
+                    textShadow: '0 2px 0 rgba(0, 0, 0, 0.85)',
+                  }}
+                >
+                  {hud.hangoverTimer.toFixed(1)}s
+                </span>
+                <div className="style-rank-meta">
+                  <span className="style-rank-kicker" style={{ color: '#94a3b8' }}>
+                    {hud.goldRushCharge >= 100
+                      ? 'GOLD RUSH QUEUED • NO BUFFS'
+                      : 'SOBER COOLDOWN • NO BUFFS'}
+                  </span>
+                  <span className="style-rank-title" style={{ color: '#e2e8f0' }}>
+                    HANGOVER
+                  </span>
+                </div>
+              </div>
+              <div className="style-rank-meter-track">
+                <div
+                  className="style-rank-meter-fill"
+                  style={{
+                    width: `${hangoverPct}%`,
+                    background: hangoverPct < 25 ? '#fbbf24' : '#94a3b8',
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </>
@@ -291,10 +343,21 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
             display: 'flex',
             justifyContent: 'space-between',
             fontSize: 12,
-            color: hud.goldRushTimer > 0 ? '#fde047' : '#fcd34d',
+            color:
+              hud.goldRushTimer > 0
+                ? '#fde047'
+                : hud.goldRushCharge >= 100 && hud.hangoverTimer > 0
+                ? '#cbd5e1'
+                : '#fcd34d',
           }}
         >
-          <span>{hud.goldRushTimer > 0 ? 'GOLD RUSH ACTIVE!' : 'Gold Rush Bar'}</span>
+          <span>
+            {hud.goldRushTimer > 0
+              ? 'GOLD RUSH ACTIVE!'
+              : hud.goldRushCharge >= 100 && hud.hangoverTimer > 0
+              ? 'GOLD RUSH QUEUED (HANGOVER)'
+              : 'Gold Rush Bar'}
+          </span>
           <strong>
             {hud.goldRushTimer > 0 ? `${hud.goldRushTimer.toFixed(1)}s` : `${hud.goldRushCharge}%`}
           </strong>
@@ -313,6 +376,8 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
               background:
                 hud.goldRushTimer > 0
                   ? 'linear-gradient(90deg, #facc15, #f97316)'
+                  : hud.goldRushCharge >= 100 && hud.hangoverTimer > 0
+                  ? 'linear-gradient(90deg, #94a3b8, #eab308)'
                   : '#eab308',
             }}
           />
@@ -378,6 +443,7 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
         hud.moonshineTimer > 0 ||
         hud.nauseaTimer > 0 ||
         hud.enlightenedActive ||
+        hud.hangoverTimer > 0 ||
         hud.goldRushTimer > 0) && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           {hud.goldRushTimer > 0 && (
@@ -438,6 +504,19 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
           {hud.flareBlindTimer > 0 && (
             <span className="title-badge" style={{ marginBottom: 0, color: '#fb923c' }}>
               Mob Blinded {hud.flareBlindTimer.toFixed(1)}s
+            </span>
+          )}
+          {hud.hangoverTimer > 0 && (
+            <span
+              className="title-badge"
+              style={{
+                marginBottom: 0,
+                color: '#cbd5e1',
+                borderColor: 'rgba(148, 163, 184, 0.45)',
+                background: 'rgba(30, 41, 59, 0.72)',
+              }}
+            >
+              Hangover {hud.hangoverTimer.toFixed(1)}s
             </span>
           )}
         </div>
