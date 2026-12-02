@@ -82,37 +82,153 @@ const CHOIR_VOWELS: Readonly<Record<ChoirVowel, { f1: number; f2: number; f3: nu
   eh: { f1: 520, f2: 1700, f3: 2550 },
 };
 
-// Cathedral D-minor -> F -> Gm -> A7 harmony swells aligned to the 32-step bar
-const CHOIR_CHORDS: Readonly<Record<number, readonly [number, number, number]>> = {
-  0: [146.83, 220.0, 293.66], // Dm
-  8: [174.61, 220.0, 349.23], // F
-  16: [196.0, 233.08, 392.0], // Gm
-  24: [164.81, 220.0, 329.63], // A7 / Dm tension
-};
+const CHOIR_BAR_COUNT = 8;
 
-// 64-step (2x32) lyrical choir melody with shifting vowels & breathing phrases
+// 8 bars of varied D-minor -> F -> Gm -> A7 chord voicings (open fifths, Dm9, Fmaj9, F/C, warm alto inversions)
+const CHOIR_BAR_CHORDS: readonly Readonly<Record<number, readonly [number, number, number]>>[] = [
+  // Bar 0: Classic solemn root voicings
+  {
+    0: [146.83, 220.0, 293.66],
+    8: [174.61, 220.0, 349.23],
+    16: [196.0, 233.08, 392.0],
+    24: [164.81, 220.0, 329.63],
+  },
+  // Bar 1: Brighter upper cathedral inversions
+  {
+    0: [146.83, 220.0, 349.23],
+    8: [174.61, 261.63, 349.23],
+    16: [196.0, 293.66, 392.0],
+    24: [164.81, 277.18, 329.63],
+  },
+  // Bar 2: Low dark liturgical chant (quiet breath bar)
+  {
+    0: [146.83, 174.61, 220.0],
+    8: [174.61, 220.0, 261.63],
+    16: [146.83, 196.0, 233.08],
+    24: [146.83, 220.0, 277.18],
+  },
+  // Bar 3: Warm mid-register flowing harmonies
+  {
+    0: [146.83, 261.63, 349.23],
+    8: [174.61, 261.63, 440.0],
+    16: [196.0, 293.66, 466.16],
+    24: [164.81, 220.0, 349.23],
+  },
+  // Bar 4: Suspended cinematic 9ths (Dm9 -> Fmaj9 -> Gm -> A)
+  {
+    0: [146.83, 220.0, 329.63],
+    8: [174.61, 261.63, 392.0],
+    16: [196.0, 293.66, 440.0],
+    24: [164.81, 277.18, 349.23],
+  },
+  // Bar 5: Open dramatic fifths & octaves
+  {
+    0: [146.83, 293.66, 440.0],
+    8: [174.61, 261.63, 349.23],
+    16: [196.0, 233.08, 349.23],
+    24: [164.81, 220.0, 329.63],
+  },
+  // Bar 6: Deep descending bass motion (Dm -> F/C -> Gm -> A)
+  {
+    0: [146.83, 174.61, 293.66],
+    8: [130.81, 220.0, 349.23],
+    16: [196.0, 233.08, 293.66],
+    24: [164.81, 220.0, 329.63],
+  },
+  // Bar 7: Triumphant full register finale swell
+  {
+    0: [146.83, 220.0, 349.23],
+    8: [174.61, 261.63, 440.0],
+    16: [196.0, 293.66, 392.0],
+    24: [164.81, 277.18, 440.0],
+  },
+];
+
+// 256-step (~37s) 8-bar lyrical choir arrangement with varied phrasing, rests & vowel changes
 const CHOIR_LYRIC_EVENTS: Readonly<
   Record<number, { freq: number; vowel: ChoirVowel; amp: number }>
 > = {
-  // Phrase A (Call)
-  0: { freq: 587.33, vowel: 'ah', amp: 1.0 },
-  6: { freq: 523.25, vowel: 'oh', amp: 0.86 },
-  8: { freq: 698.46, vowel: 'ah', amp: 1.05 },
-  12: { freq: 659.25, vowel: 'eh', amp: 0.92 },
-  16: { freq: 587.33, vowel: 'oh', amp: 0.95 },
-  20: { freq: 466.16, vowel: 'oo', amp: 0.88 },
-  24: { freq: 440.0, vowel: 'ah', amp: 0.98 },
-  29: { freq: 440.0, vowel: 'oo', amp: 0.22 }, // breath dip
-  // Phrase B (Soaring Answer)
-  32: { freq: 698.46, vowel: 'ah', amp: 1.02 },
+  // Bar 0: Solemn opening call
+  0: { freq: 587.33, vowel: 'ah', amp: 0.98 },
+  6: { freq: 523.25, vowel: 'oh', amp: 0.84 },
+  8: { freq: 698.46, vowel: 'ah', amp: 1.02 },
+  12: { freq: 659.25, vowel: 'eh', amp: 0.9 },
+  16: { freq: 587.33, vowel: 'oh', amp: 0.92 },
+  20: { freq: 466.16, vowel: 'oo', amp: 0.85 },
+  24: { freq: 440.0, vowel: 'ah', amp: 0.94 },
+  29: { freq: 440.0, vowel: 'oo', amp: 0.06 }, // breath rest
+
+  // Bar 1: Rising melodic answer
+  32: { freq: 698.46, vowel: 'ah', amp: 1.0 },
   38: { freq: 783.99, vowel: 'oh', amp: 0.92 },
-  40: { freq: 880.0, vowel: 'ah', amp: 1.12 },
-  45: { freq: 783.99, vowel: 'eh', amp: 0.95 },
-  48: { freq: 698.46, vowel: 'oh', amp: 0.98 },
-  52: { freq: 587.33, vowel: 'ah', amp: 0.95 },
-  56: { freq: 659.25, vowel: 'eh', amp: 1.0 },
-  60: { freq: 554.37, vowel: 'ah', amp: 0.98 },
-  62: { freq: 554.37, vowel: 'oo', amp: 0.22 }, // breath dip
+  40: { freq: 880.0, vowel: 'ah', amp: 1.1 },
+  45: { freq: 783.99, vowel: 'eh', amp: 0.94 },
+  48: { freq: 698.46, vowel: 'oh', amp: 0.96 },
+  52: { freq: 587.33, vowel: 'ah', amp: 0.92 },
+  56: { freq: 659.25, vowel: 'eh', amp: 0.96 },
+  60: { freq: 554.37, vowel: 'ah', amp: 0.94 },
+  63: { freq: 554.37, vowel: 'oo', amp: 0.05 }, // breath rest
+
+  // Bar 2: Quiet liturgical break (soprano rests first half, gently re-enters at 80)
+  64: { freq: 440.0, vowel: 'oo', amp: 0.05 },
+  80: { freq: 466.16, vowel: 'oo', amp: 0.72 },
+  84: { freq: 587.33, vowel: 'oh', amp: 0.82 },
+  88: { freq: 523.25, vowel: 'ah', amp: 0.86 },
+  92: { freq: 440.0, vowel: 'oh', amp: 0.78 },
+  95: { freq: 440.0, vowel: 'oo', amp: 0.12 },
+
+  // Bar 3: Flowing stepped arch
+  96: { freq: 587.33, vowel: 'eh', amp: 0.92 },
+  100: { freq: 659.25, vowel: 'ah', amp: 0.98 },
+  104: { freq: 698.46, vowel: 'ah', amp: 1.04 },
+  108: { freq: 880.0, vowel: 'oh', amp: 1.08 },
+  112: { freq: 783.99, vowel: 'eh', amp: 0.96 },
+  116: { freq: 698.46, vowel: 'ah', amp: 0.92 },
+  120: { freq: 659.25, vowel: 'oh', amp: 0.9 },
+  124: { freq: 554.37, vowel: 'eh', amp: 0.88 },
+  127: { freq: 554.37, vowel: 'oo', amp: 0.06 },
+
+  // Bar 4: Long expressive suspended tones
+  128: { freq: 659.25, vowel: 'oo', amp: 0.95 }, // E5 over Dm9!
+  134: { freq: 698.46, vowel: 'ah', amp: 1.02 },
+  138: { freq: 783.99, vowel: 'oh', amp: 1.06 }, // G5 over Fmaj9!
+  144: { freq: 698.46, vowel: 'eh', amp: 0.96 },
+  150: { freq: 587.33, vowel: 'ah', amp: 0.92 },
+  154: { freq: 554.37, vowel: 'oh', amp: 0.88 },
+  158: { freq: 554.37, vowel: 'oo', amp: 0.05 },
+
+  // Bar 5: Dramatic staggered call & peak response
+  160: { freq: 440.0, vowel: 'oh', amp: 0.88 },
+  163: { freq: 587.33, vowel: 'ah', amp: 0.98 },
+  166: { freq: 698.46, vowel: 'ah', amp: 1.04 },
+  171: { freq: 698.46, vowel: 'oo', amp: 0.06 }, // brief dramatic breath pause
+  176: { freq: 783.99, vowel: 'oh', amp: 1.04 },
+  180: { freq: 932.33, vowel: 'ah', amp: 1.12 }, // soaring Bb5 peak!
+  184: { freq: 880.0, vowel: 'eh', amp: 1.04 },
+  188: { freq: 698.46, vowel: 'ah', amp: 0.92 },
+  190: { freq: 659.25, vowel: 'oo', amp: 0.14 },
+
+  // Bar 6: Dark descending lament
+  192: { freq: 880.0, vowel: 'oh', amp: 1.0 },
+  196: { freq: 783.99, vowel: 'ah', amp: 0.96 },
+  200: { freq: 698.46, vowel: 'eh', amp: 0.92 },
+  204: { freq: 659.25, vowel: 'oh', amp: 0.88 },
+  208: { freq: 587.33, vowel: 'oo', amp: 0.86 },
+  212: { freq: 523.25, vowel: 'oh', amp: 0.82 },
+  216: { freq: 466.16, vowel: 'ah', amp: 0.84 },
+  220: { freq: 440.0, vowel: 'oo', amp: 0.78 },
+  223: { freq: 440.0, vowel: 'oo', amp: 0.05 },
+
+  // Bar 7: Grand climax ascent & resolution back to Bar 0
+  224: { freq: 587.33, vowel: 'ah', amp: 1.0 },
+  228: { freq: 698.46, vowel: 'oh', amp: 1.05 },
+  232: { freq: 880.0, vowel: 'ah', amp: 1.12 },
+  236: { freq: 932.33, vowel: 'ah', amp: 1.14 },
+  240: { freq: 880.0, vowel: 'eh', amp: 1.08 },
+  244: { freq: 783.99, vowel: 'oh', amp: 1.0 },
+  248: { freq: 698.46, vowel: 'ah', amp: 0.98 },
+  251: { freq: 659.25, vowel: 'eh', amp: 0.94 },
+  254: { freq: 659.25, vowel: 'oo', amp: 0.06 },
 };
 
 class SoundFX {
@@ -130,7 +246,7 @@ class SoundFX {
   private musicBus: GainNode | null = null;
   private musicActive = false;
   private musicStep = 0;
-  private choirHalf = 0;
+  private choirBar = 0;
   private nextStepTime = 0;
   private choirRig: {
     master: GainNode;
@@ -895,12 +1011,13 @@ class SoundFX {
 
     // Sync current bar chord & soprano register immediately on entry or 1x -> 2x jump
     if (prevLevel === 0 || (prevLevel === 1 && level >= 2)) {
+      const barTable = CHOIR_BAR_CHORDS[this.choirBar % CHOIR_BAR_COUNT] ?? CHOIR_BAR_CHORDS[0];
       const chordBaseStep = Math.floor((this.musicStep % 32) / 8) * 8;
-      const chord = CHOIR_CHORDS[chordBaseStep] ?? CHOIR_CHORDS[0];
+      const chord = barTable[chordBaseStep] ?? barTable[0];
       for (let i = 0; i < rig.harmonyVoices.length; i++) {
         rig.harmonyVoices[i].frequency.setTargetAtTime(chord[i], now, 0.04);
       }
-      const sopranoFreq = (level <= 1 ? 293.66 : 587.33);
+      const sopranoFreq = level <= 1 ? 293.66 : 587.33;
       for (let i = 0; i < rig.sopranoVoices.length; i++) {
         rig.sopranoVoices[i].frequency.setTargetAtTime(sopranoFreq, now, 0.04);
       }
@@ -920,17 +1037,20 @@ class SoundFX {
   private scheduleChoirStep(ctx: AudioContext, globalStep: number, t: number): void {
     if (this.lastChoirLevel <= 0 || this.muted) return;
     const rig = this.ensureChoirRig(ctx);
+    const barIndex = Math.floor(globalStep / 32) % CHOIR_BAR_COUNT;
     const localStep = globalStep % 32;
 
-    // 1. Chord progression swells every half-bar (Dm -> F -> Gm -> A7)
-    const chord = CHOIR_CHORDS[localStep];
+    // 1. Varied bar-by-bar chord progression swells every half-bar (Dm -> F -> Gm -> A7)
+    const barTable = CHOIR_BAR_CHORDS[barIndex] ?? CHOIR_BAR_CHORDS[0];
+    const chord = barTable[localStep];
     if (chord) {
       for (let i = 0; i < rig.harmonyVoices.length; i++) {
         rig.harmonyVoices[i].frequency.setTargetAtTime(chord[i], t, 0.055);
       }
-      // Gentle breath dip then warm harmonic swell on chord change
-      rig.chordEnv.gain.setTargetAtTime(0.45, t, 0.03);
-      rig.chordEnv.gain.setTargetAtTime(0.88, t + 0.06, 0.14);
+      // Subtle breath dip then warm harmonic swell on chord change (softer during calm bar 2)
+      const swellTarget = barIndex === 2 ? 0.62 : 0.88;
+      rig.chordEnv.gain.setTargetAtTime(0.42, t, 0.03);
+      rig.chordEnv.gain.setTargetAtTime(swellTarget, t + 0.06, 0.14);
     }
 
     // 2. Sung soprano melody syllables & moving vowel formants ("Ah / Oh / Eh / Ooh")
@@ -1252,7 +1372,7 @@ class SoundFX {
 
     if (!this.musicActive) {
       this.musicStep = 0;
-      this.choirHalf = 0;
+      this.choirBar = 0;
       this.nextStepTime = now + 0.04;
     } else if (this.nextStepTime < now - 0.15) {
       this.nextStepTime = now + 0.02;
@@ -1273,12 +1393,12 @@ class SoundFX {
 
     const scheduleAhead = now + 0.12;
     while (this.nextStepTime < scheduleAhead) {
-      const globalChoirStep = this.choirHalf * MUSIC_LOOP_STEPS + this.musicStep;
+      const globalChoirStep = this.choirBar * MUSIC_LOOP_STEPS + this.musicStep;
       this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, layers, globalChoirStep);
       this.nextStepTime += MUSIC_STEP_SEC;
       this.musicStep = (this.musicStep + 1) % MUSIC_LOOP_STEPS;
       if (this.musicStep === 0) {
-        this.choirHalf = this.choirHalf === 0 ? 1 : 0;
+        this.choirBar = (this.choirBar + 1) % CHOIR_BAR_COUNT;
       }
     }
   }
