@@ -1124,7 +1124,7 @@ class SoundFX {
       (layers.moonshine ? 1 : 0) + (layers.mushroom ? 1 : 0) + (layers.goldRush ? 1 : 0);
     const soloMushroom = layers.mushroom && !layers.moonshine && !layers.goldRush;
     const targetGain = soloMushroom
-      ? 0.27
+      ? 0.31
       : activeCount >= 3
       ? 0.58
       : activeCount === 2
@@ -1216,11 +1216,11 @@ class SoundFX {
         lfoGain.connect(oscA.frequency);
 
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(soloMushroom ? 880 : isEnlightened ? 2100 : 1450, t);
+        filter.frequency.setValueAtTime(soloMushroom ? 1020 : isEnlightened ? 2100 : 1450, t);
 
         g.gain.setValueAtTime(0.001, t);
         g.gain.linearRampToValueAtTime(
-          soloMushroom ? 0.036 : fullClimax ? 0.042 : isEnlightened ? 0.055 : 0.075,
+          soloMushroom ? 0.044 : fullClimax ? 0.042 : isEnlightened ? 0.055 : 0.075,
           t + 0.015
         );
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);

@@ -460,16 +460,16 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       panX = Math.sin(t * 2.8) * 10 * k;
       panY = Math.cos(t * 2.2) * 9 * k;
     } else if (nauseaIntensity > 0) {
-      // Nausea II (Shrooms only): noticeable dreamy wobble without obscuring navigation
+      // Nausea II (Shrooms only): clearly stronger than Nausea I (~2x), softer than Nausea III
       const k = nauseaIntensity;
-      zoom = 1.044 + k * (0.026 * Math.sin(t * 2.4));
-      sx = zoom + k * 0.018 * Math.sin(t * 3.1);
-      sy = zoom + k * 0.018 * Math.cos(t * 2.7);
-      tilt = Math.sin(t * 1.65) * 0.032 * k;
-      skewX = Math.cos(t * 1.35) * 0.024 * k;
-      skewY = Math.sin(t * 1.95) * 0.021 * k;
-      panX = Math.sin(t * 2.1) * 4.5 * k;
-      panY = Math.cos(t * 1.7) * 3.8 * k;
+      zoom = 1.052 + k * (0.032 * Math.sin(t * 2.5));
+      sx = zoom + k * 0.022 * Math.sin(t * 3.2);
+      sy = zoom + k * 0.022 * Math.cos(t * 2.8);
+      tilt = Math.sin(t * 1.75) * 0.038 * k;
+      skewX = Math.cos(t * 1.4) * 0.028 * k;
+      skewY = Math.sin(t * 2.05) * 0.025 * k;
+      panX = Math.sin(t * 2.2) * 5.2 * k;
+      panY = Math.cos(t * 1.8) * 4.4 * k;
     } else {
       // Nausea I (Moonshine only): gentle tipsy sway
       const k = tipsyOnlyIntensity;
@@ -6626,30 +6626,30 @@ function drawNauseaOverlay(
     CANVAS_HEIGHT * 0.68
   );
   grad.addColorStop(0, 'rgba(132, 204, 22, 0)');
-  grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.1 * pulse * intensity).toFixed(3)})`);
-  grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.17 * pulse * intensity).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(59, 7, 100, ${(0.26 * intensity).toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.125 * pulse * intensity).toFixed(3)})`);
+  grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.2 * pulse * intensity).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(59, 7, 100, ${(0.3 * intensity).toFixed(3)})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-  // Subtle drifting hallucinatory spore motes around viewport
-  for (let i = 0; i < 8; i++) {
-    const angle = time * (0.6 + (i % 3) * 0.22) + i * 1.1;
-    const rad = 125 + ((i * 37) % 140);
+  // Drifting hallucinatory spore motes around viewport
+  for (let i = 0; i < 9; i++) {
+    const angle = time * (0.62 + (i % 3) * 0.22) + i * 1.05;
+    const rad = 120 + ((i * 37) % 145);
     const sx = cx + Math.cos(angle) * rad;
     const sy = cy + Math.sin(angle * 1.2) * (rad * 1.15);
     ctx.fillStyle =
       i % 2 === 0
-        ? `rgba(190, 242, 100, ${(0.22 * intensity).toFixed(3)})`
-        : `rgba(216, 180, 254, ${(0.2 * intensity).toFixed(3)})`;
+        ? `rgba(190, 242, 100, ${(0.25 * intensity).toFixed(3)})`
+        : `rgba(216, 180, 254, ${(0.22 * intensity).toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(sx, sy, 1.8 + (i % 2), 0, Math.PI * 2);
+    ctx.arc(sx, sy, 1.9 + (i % 2), 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Soft lime-purple screen edge ring
-  ctx.strokeStyle = `rgba(163, 230, 53, ${(0.21 * pulse * intensity).toFixed(3)})`;
-  ctx.lineWidth = 7;
+  ctx.strokeStyle = `rgba(163, 230, 53, ${(0.24 * pulse * intensity).toFixed(3)})`;
+  ctx.lineWidth = 8;
   ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   ctx.restore();
 }
