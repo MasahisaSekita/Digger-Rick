@@ -46,6 +46,25 @@ const INITIAL_HUD: HudSnapshot = {
   controlMode: 'keyboard',
 };
 
+function useIsMobileTouch(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(hover: none) and (pointer: coarse)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(hover: none) and (pointer: coarse)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  return isMobile;
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<DiggerGameEngine | null>(null);
@@ -69,6 +88,7 @@ export default function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [statsTab, setStatsTab] = useState<'cause' | 'zone'>('cause');
   const [expandedStatKey, setExpandedStatKey] = useState<string | null>(null);
+  const isMobileTouch = useIsMobileTouch();
 
   useEffect(() => {
     if (!confirmReset) return;
@@ -251,31 +271,32 @@ export default function App() {
     engineRef.current?.setControlMode(mode);
   };
 
-  const renderControlModeToggle = (compact = false) => (
-    <div
-      className="mode-toggle"
-      role="group"
-      aria-label="Control mode"
-      style={compact ? { marginTop: 14, marginBottom: 4 } : undefined}
-    >
-      <button
-        type="button"
-        className={`mode-toggle-btn ${hud.controlMode === 'keyboard' ? 'active' : ''}`}
-        aria-pressed={hud.controlMode === 'keyboard'}
-        onClick={(e) => selectControlMode('keyboard', e)}
+  const renderControlModeToggle = (compact = false) =>
+    isMobileTouch ? null : (
+      <div
+        className="mode-toggle"
+        role="group"
+        aria-label="Control mode"
+        style={compact ? { marginTop: 14, marginBottom: 4 } : undefined}
       >
-        Keyboard Only
-      </button>
-      <button
-        type="button"
-        className={`mode-toggle-btn ${hud.controlMode === 'mouse_keyboard' ? 'active' : ''}`}
-        aria-pressed={hud.controlMode === 'mouse_keyboard'}
-        onClick={(e) => selectControlMode('mouse_keyboard', e)}
-      >
-        Mouse + Keys
-      </button>
-    </div>
-  );
+        <button
+          type="button"
+          className={`mode-toggle-btn ${hud.controlMode === 'keyboard' ? 'active' : ''}`}
+          aria-pressed={hud.controlMode === 'keyboard'}
+          onClick={(e) => selectControlMode('keyboard', e)}
+        >
+          Keyboard Only
+        </button>
+        <button
+          type="button"
+          className={`mode-toggle-btn ${hud.controlMode === 'mouse_keyboard' ? 'active' : ''}`}
+          aria-pressed={hud.controlMode === 'mouse_keyboard'}
+          onClick={(e) => selectControlMode('mouse_keyboard', e)}
+        >
+          Mouse + Keys
+        </button>
+      </div>
+    );
 
   const endMeta = hud.lastRun ? CAUSE_LABELS[hud.lastRun.causeOfEnd] : null;
 
@@ -287,28 +308,57 @@ export default function App() {
             ref={canvasRef}
             width={CANVAS_WIDTH}
             height={CANVAS_HEIGHT}
-            className={`game-canvas ${hud.controlMode === 'keyboard' ? 'keyboard-only' : ''}`}
+            className={`game-canvas ${
+              hud.controlMode === 'keyboard' || isMobileTouch ? 'keyboard-only' : ''
+            }`}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
-              if (hud.phase !== 'playing' || hud.controlMode === 'keyboard') return;
+              if (hud.phase !== 'playing') return;
               const { x, y } = toCanvasCoords(e);
+              if (e.pointerType === 'touch') {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                engineRef.current?.startTouchDrag(e.pointerId, x, y);
+                return;
+              }
+              if (hud.controlMode === 'keyboard') return;
               const isPower = e.button === 2;
               engineRef.current?.setPointerState(x, y, !isPower, isPower);
             }}
             onPointerMove={(e) => {
-              if (hud.phase !== 'playing' || hud.controlMode === 'keyboard') return;
+              if (hud.phase !== 'playing') return;
               const { x, y } = toCanvasCoords(e);
+              if (e.pointerType === 'touch') {
+                engineRef.current?.moveTouchDrag(e.pointerId, x, y);
+                return;
+              }
+              if (hud.controlMode === 'keyboard') return;
               engineRef.current?.updatePointerPosition(x, y);
             }}
-            onPointerUp={() => engineRef.current?.releasePointer()}
-            onPointerCancel={() => engineRef.current?.releasePointer()}
-            onPointerLeave={() => engineRef.current?.clearPointer()}
+            onPointerUp={(e) => {
+              if (e.pointerType === 'touch') {
+                engineRef.current?.endTouchDrag(e.pointerId);
+                return;
+              }
+              engineRef.current?.releasePointer();
+            }}
+            onPointerCancel={(e) => {
+              if (e.pointerType === 'touch') {
+                engineRef.current?.endTouchDrag(e.pointerId);
+                return;
+              }
+              engineRef.current?.releasePointer();
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'touch') return;
+              engineRef.current?.clearPointer();
+            }}
           />
 
           {/* Top Floating HUD */}
           <FloatingHudBar
             subscribe={subscribeHud}
             getSnapshot={getLiveHud}
+            isMobile={isMobileTouch}
             onEscape={() => engineRef.current?.triggerEscape()}
             onThrowFlare={() => engineRef.current?.triggerFlare()}
             onToggleControlMode={() => engineRef.current?.toggleControlMode()}
@@ -501,63 +551,94 @@ export default function App() {
           <div className="panel">
             <h3 className="panel-heading">Controls</h3>
             {renderControlModeToggle()}
-            <p className="mode-hint">
-              {hud.controlMode === 'keyboard'
-                ? 'Trackpad & mouse input disabled on the game canvas.'
-                : 'Aim & dig freely with mouse, or switch to Keyboard Only for trackpads.'}
-            </p>
-            <div className="controls-list">
-              {hud.controlMode === 'mouse_keyboard' ? (
-                <>
+            {isMobileTouch ? (
+              <>
+                <p className="mode-hint">
+                  Tap and drag anywhere on the cavern to steer Rick and dig in any direction.
+                </p>
+                <div className="controls-list">
                   <span>
-                    <kbd>Hold Click</kbd>
+                    <kbd>Tap + Drag</kbd>
                   </span>
-                  <span>Aim &amp; dig (8-way / diagonal)</span>
+                  <span>Move &amp; dig 360° in dragged direction</span>
 
                   <span>
-                    <kbd>Right-Click</kbd>
+                    <kbd>Drag Up / Hop</kbd>
                   </span>
-                  <span>Dig in place</span>
-                </>
-              ) : (
-                <>
+                  <span>Hop over pipes &amp; crypt gaps</span>
+
                   <span>
-                    <kbd>S</kbd> + <kbd>A</kbd>/<kbd>D</kbd>
+                    <kbd>Flare</kbd>
                   </span>
-                  <span>Dig diagonally down-left / down-right</span>
-                </>
-              )}
+                  <span>Throw stored flare (max 2; blinds mobsters)</span>
 
-              <span>
-                <kbd>Space</kbd>
-              </span>
-              <span>Throw stored flare (max 2; blinds mobsters)</span>
+                  <span>
+                    <kbd>Escape</kbd>
+                  </span>
+                  <span>Exit at Escape Hatch (200m, 400m...)</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="mode-hint">
+                  {hud.controlMode === 'keyboard'
+                    ? 'Trackpad & mouse input disabled on the game canvas.'
+                    : 'Aim & dig freely with mouse, or switch to Keyboard Only for trackpads.'}
+                </p>
+                <div className="controls-list">
+                  {hud.controlMode === 'mouse_keyboard' ? (
+                    <>
+                      <span>
+                        <kbd>Hold Click</kbd>
+                      </span>
+                      <span>Aim &amp; dig (8-way / diagonal)</span>
 
-              <span>
-                <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd>
-              </span>
-              <span>Move &amp; dig sideways</span>
+                      <span>
+                        <kbd>Right-Click</kbd>
+                      </span>
+                      <span>Dig in place</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        <kbd>S</kbd> + <kbd>A</kbd>/<kbd>D</kbd>
+                      </span>
+                      <span>Dig diagonally down-left / down-right</span>
+                    </>
+                  )}
 
-              <span>
-                <kbd>S</kbd> / <kbd>↓</kbd>
-              </span>
-              <span>Dig straight down</span>
+                  <span>
+                    <kbd>Space</kbd>
+                  </span>
+                  <span>Throw stored flare (max 2; blinds mobsters)</span>
 
-              <span>
-                <kbd>W</kbd> / <kbd>↑</kbd>
-              </span>
-              <span>Hop over pipes &amp; crypt gaps</span>
+                  <span>
+                    <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd>
+                  </span>
+                  <span>Move &amp; dig sideways</span>
 
-              <span>
-                <kbd>E</kbd>
-              </span>
-              <span>Take Escape Hatch (at 200m, 400m...)</span>
+                  <span>
+                    <kbd>S</kbd> / <kbd>↓</kbd>
+                  </span>
+                  <span>Dig straight down</span>
 
-              <span>
-                <kbd>P</kbd> / <kbd>M</kbd>
-              </span>
-              <span>Pause / Mute audio</span>
-            </div>
+                  <span>
+                    <kbd>W</kbd> / <kbd>↑</kbd>
+                  </span>
+                  <span>Hop over pipes &amp; crypt gaps</span>
+
+                  <span>
+                    <kbd>E</kbd>
+                  </span>
+                  <span>Take Escape Hatch (at 200m, 400m...)</span>
+
+                  <span>
+                    <kbd>P</kbd> / <kbd>M</kbd>
+                  </span>
+                  <span>Pause / Mute audio</span>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="panel">
@@ -781,39 +862,37 @@ export default function App() {
         </aside>
       </div>
 
-      {/* Mobile Touch Controls */}
-      <div className="touch-controls">
+      {/* Mobile Touch Action Bar (paired with tap-and-drag on the canvas) */}
+      <div className={`touch-controls ${isMobileTouch ? 'mobile-visible' : ''}`}>
+        <span className="touch-hint">Drag anywhere to move &amp; dig • Drag up to hop</span>
         <div className="touch-group">
-          <button className="touch-btn" {...bindTouch('left')}>
-            ◀
-          </button>
-          <button className="touch-btn" {...bindTouch('down')}>
-            ▼
-          </button>
-          <button className="touch-btn" {...bindTouch('right')}>
-            ▶
-          </button>
-        </div>
-        <div className="touch-group">
+          {hud.nearEscapeHatch && hud.phase === 'playing' && (
+            <button
+              className="touch-btn"
+              style={{ background: '#059669', borderColor: '#34d399', color: '#ecfdf5' }}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                engineRef.current?.triggerEscape();
+              }}
+            >
+              Escape
+            </button>
+          )}
           <button className="touch-btn" {...bindTouch('up')}>
             Hop
           </button>
           <button
             className="touch-btn"
-            style={{ background: '#9a3412', borderColor: '#fb923c' }}
+            style={{
+              background: hud.storedFlares > 0 ? '#9a3412' : '#161d2b',
+              borderColor: hud.storedFlares > 0 ? '#fb923c' : '#334155',
+            }}
             onPointerDown={(e) => {
               e.preventDefault();
               engineRef.current?.triggerFlare();
             }}
           >
-            Flare
-          </button>
-          <button
-            className="touch-btn"
-            style={{ background: '#b45309', borderColor: '#f59e0b' }}
-            {...bindTouch('powerDig')}
-          >
-            Dig!
+            Flare ({hud.storedFlares})
           </button>
         </div>
       </div>

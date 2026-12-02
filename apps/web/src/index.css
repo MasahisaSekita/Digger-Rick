@@ -685,28 +685,51 @@ kbd {
 
 .touch-controls {
   display: none;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   max-width: 560px;
+  align-items: center;
   justify-content: space-between;
+}
+
+.touch-controls.mobile-visible {
+  display: flex;
+}
+
+.touch-hint {
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.3;
 }
 
 .touch-group {
   display: flex;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .touch-btn {
-  min-width: 54px;
-  min-height: 48px;
+  min-width: 68px;
+  min-height: 46px;
+  padding: 0 12px;
   border-radius: 10px;
   border: 1px solid #334155;
   background: #161d2b;
   color: #f8fafc;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   user-select: none;
   touch-action: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .touch-controls {
+    display: flex;
+  }
+
+  .stage-wrap {
+    max-width: min(560px, calc((100dvh - 115px) * 560 / 720));
+  }
 }
 
 @media (max-width: 900px) {
@@ -718,9 +741,5 @@ kbd {
   .sidebar {
     width: 100%;
     max-width: 560px;
-  }
-
-  .touch-controls {
-    display: flex;
   }
 }

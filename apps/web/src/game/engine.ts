@@ -239,6 +239,16 @@ export class DiggerGameEngine {
     moveImpulseTimer: 0,
   };
 
+  private touchStick = {
+    active: false,
+    pointerId: -1,
+    anchorX: 0,
+    anchorY: 0,
+    currentX: 0,
+    currentY: 0,
+    jumpTriggered: false,
+  };
+
   private needsPausedRender = true;
   private hudSyncAccumulator = 0;
 
@@ -416,6 +426,32 @@ export class DiggerGameEngine {
     this.pointer.down = false;
     this.pointer.powerQueued = false;
     this.pointer.moveImpulseTimer = 0;
+    this.touchStick.active = false;
+    this.touchStick.pointerId = -1;
+    this.touchStick.jumpTriggered = false;
+  }
+
+  startTouchDrag(pointerId: number, canvasX: number, canvasY: number): void {
+    this.touchStick.active = true;
+    this.touchStick.pointerId = pointerId;
+    this.touchStick.anchorX = canvasX;
+    this.touchStick.anchorY = canvasY;
+    this.touchStick.currentX = canvasX;
+    this.touchStick.currentY = canvasY;
+    this.touchStick.jumpTriggered = false;
+  }
+
+  moveTouchDrag(pointerId: number, canvasX: number, canvasY: number): void {
+    if (!this.touchStick.active || this.touchStick.pointerId !== pointerId) return;
+    this.touchStick.currentX = canvasX;
+    this.touchStick.currentY = canvasY;
+  }
+
+  endTouchDrag(pointerId: number): void {
+    if (!this.touchStick.active || this.touchStick.pointerId !== pointerId) return;
+    this.touchStick.active = false;
+    this.touchStick.pointerId = -1;
+    this.touchStick.jumpTriggered = false;
   }
 
   setPointerState(
@@ -713,8 +749,23 @@ export class DiggerGameEngine {
     if (this.controls.left) moveDir -= 1;
     if (this.controls.right) moveDir += 1;
 
-    // Move smoothly toward the clicked/held direction regardless of cursor distance
-    if (
+    // Move smoothly toward the clicked/held direction or touch-drag virtual stick
+    if (moveDir === 0 && this.touchStick.active) {
+      const dx = this.touchStick.currentX - this.touchStick.anchorX;
+      const dy = this.touchStick.currentY - this.touchStick.anchorY;
+      const dist = Math.hypot(dx, dy);
+      if (Math.abs(dx) > 12) {
+        moveDir = Math.sign(dx) * Math.min(1, (Math.abs(dx) - 12) / 34);
+      }
+      if (dy < -26 && dist >= 26 && Math.abs(dy) > Math.abs(dx) * 0.72) {
+        if (!this.touchStick.jumpTriggered) {
+          this.jumpQueued = true;
+          this.touchStick.jumpTriggered = true;
+        }
+      } else if (dy > -14) {
+        this.touchStick.jumpTriggered = false;
+      }
+    } else if (
       this.controlMode === 'mouse_keyboard' &&
       moveDir === 0 &&
       this.pointer.active &&
@@ -732,8 +783,8 @@ export class DiggerGameEngine {
       this.player.facing = moveDir > 0 ? 1 : -1;
     }
 
-    // Update default keyboard aim angle when in keyboard mode or pointer isn't steering it
-    if (this.controlMode === 'keyboard' || !this.pointer.active) {
+    // Update default keyboard aim angle when neither touch-drag nor pointer steers it
+    if (!this.touchStick.active && (this.controlMode === 'keyboard' || !this.pointer.active)) {
       this.updateKeyboardAimAngle();
     }
 
@@ -999,6 +1050,33 @@ export class DiggerGameEngine {
     const py = this.player.y + PLAYER_HEIGHT / 2;
     const radius = POWER_BRUSH_RADIUS;
 
+    if (this.touchStick.active) {
+      const dx = this.touchStick.currentX - this.touchStick.anchorX;
+      const dy = this.touchStick.currentY - this.touchStick.anchorY;
+      const dist = Math.hypot(dx, dy);
+      const isDigging = dist >= 10;
+      const angle = isDigging ? Math.atan2(dy, dx) : this.player.aimAngle;
+      if (isDigging) {
+        this.player.aimAngle = angle;
+      }
+      const brushX = Math.max(8, Math.min(PLAYFIELD_WIDTH - 8, px + Math.cos(angle) * 28));
+      const brushY = Math.max(8, py + Math.sin(angle) * 28);
+      const row = Math.max(0, Math.floor(brushY / TILE_SIZE));
+      const col = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(brushX / TILE_SIZE)));
+      const tile = this.rows[row]?.[col];
+
+      return {
+        brushX,
+        brushY,
+        radius,
+        row,
+        col,
+        isDigging,
+        isDestructible: Boolean(tile && this.canDigTile(tile.type)),
+        inRange: true,
+      };
+    }
+
     if (this.controlMode === 'keyboard') {
       this.updateKeyboardAimAngle();
       const angle = this.player.aimAngle;
@@ -1072,12 +1150,13 @@ export class DiggerGameEngine {
     const cooldown = isSuperTrip ? baseCooldown * 0.6 : baseCooldown;
     const radius = POWER_BRUSH_RADIUS;
 
-    // 0. Mouse hold-click / right-click directional carving (always clamped to shovel reach around Rick)
+    // 0. Touch-drag or mouse hold-click directional carving (always clamped to shovel reach around Rick)
     let didSwingInAir = false;
+    const isTouchDig = this.touchStick.active && aimTarget?.isDigging;
     if (
-      this.controlMode === 'mouse_keyboard' &&
       aimTarget &&
-      (this.pointer.down || isMousePower)
+      (isTouchDig ||
+        (this.controlMode === 'mouse_keyboard' && (this.pointer.down || isMousePower)))
     ) {
       this.player.facing =
         aimTarget.brushX >= this.player.x + PLAYER_WIDTH / 2 ? 1 : -1;
@@ -3334,6 +3413,7 @@ export class DiggerGameEngine {
       ricochetBullets: this.ricochetBullets,
       boreBlasts: this.boreBlasts,
       tntBlasts: this.tntBlasts,
+      touchStick: this.touchStick,
     });
   }
 

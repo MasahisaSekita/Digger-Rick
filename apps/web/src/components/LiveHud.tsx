@@ -63,6 +63,7 @@ function FlareItemIcon({
 interface FloatingHudBarProps {
   subscribe: HudSubscribe;
   getSnapshot: HudGetter;
+  isMobile?: boolean;
   onEscape: () => void;
   onThrowFlare: () => void;
   onToggleControlMode: () => void;
@@ -73,6 +74,7 @@ interface FloatingHudBarProps {
 export function FloatingHudBar({
   subscribe,
   getSnapshot,
+  isMobile = false,
   onEscape,
   onThrowFlare,
   onToggleControlMode,
@@ -132,16 +134,18 @@ export function FloatingHudBar({
               Escape [E]
             </button>
           )}
-          <button
-            className="icon-btn"
-            title="Switch between Mouse + Keyboard and Keyboard Only controls"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleControlMode();
-            }}
-          >
-            {hud.controlMode === 'keyboard' ? 'Keys Only' : 'Mouse+Keys'}
-          </button>
+          {!isMobile && (
+            <button
+              className="icon-btn"
+              title="Switch between Mouse + Keyboard and Keyboard Only controls"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleControlMode();
+              }}
+            >
+              {hud.controlMode === 'keyboard' ? 'Keys Only' : 'Mouse+Keys'}
+            </button>
+          )}
           <button
             className="icon-btn"
             onClick={(e) => {

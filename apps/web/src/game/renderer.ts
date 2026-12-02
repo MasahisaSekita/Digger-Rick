@@ -460,16 +460,16 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       panX = Math.sin(t * 2.8) * 10 * k;
       panY = Math.cos(t * 2.2) * 9 * k;
     } else if (nauseaIntensity > 0) {
-      // Nausea II (Shrooms only)
+      // Nausea II (Shrooms only): noticeable dreamy wobble without obscuring navigation
       const k = nauseaIntensity;
-      zoom = 1.07 + k * (0.045 * Math.sin(t * 2.7));
-      sx = zoom + k * 0.03 * Math.sin(t * 3.4);
-      sy = zoom + k * 0.03 * Math.cos(t * 2.9);
-      tilt = Math.sin(t * 1.85) * 0.055 * k;
-      skewX = Math.cos(t * 1.45) * 0.042 * k;
-      skewY = Math.sin(t * 2.15) * 0.038 * k;
-      panX = Math.sin(t * 2.4) * 7 * k;
-      panY = Math.cos(t * 1.9) * 6 * k;
+      zoom = 1.044 + k * (0.026 * Math.sin(t * 2.4));
+      sx = zoom + k * 0.018 * Math.sin(t * 3.1);
+      sy = zoom + k * 0.018 * Math.cos(t * 2.7);
+      tilt = Math.sin(t * 1.65) * 0.032 * k;
+      skewX = Math.cos(t * 1.35) * 0.024 * k;
+      skewY = Math.sin(t * 1.95) * 0.021 * k;
+      panX = Math.sin(t * 2.1) * 4.5 * k;
+      panY = Math.cos(t * 1.7) * 3.8 * k;
     } else {
       // Nausea I (Moonshine only): gentle tipsy sway
       const k = tipsyOnlyIntensity;
@@ -529,6 +529,64 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   }
 
+  if (state.touchStick.active && state.phase === 'playing') {
+    drawTouchJoystickOverlay(ctx, state.touchStick);
+  }
+
+  ctx.restore();
+}
+
+function drawTouchJoystickOverlay(
+  ctx: CanvasRenderingContext2D,
+  stick: RenderState['touchStick']
+): void {
+  const maxR = 52;
+  const dx = stick.currentX - stick.anchorX;
+  const dy = stick.currentY - stick.anchorY;
+  const dist = Math.hypot(dx, dy);
+  const clamped = Math.min(maxR, dist);
+  const angle = dist > 0.001 ? Math.atan2(dy, dx) : 0;
+  const kx = stick.anchorX + Math.cos(angle) * clamped;
+  const ky = stick.anchorY + Math.sin(angle) * clamped;
+  const active = dist >= 10;
+
+  ctx.save();
+  // Outer translucent thumb ring anchored at initial touch point
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  ctx.strokeStyle = active ? 'rgba(251, 191, 36, 0.72)' : 'rgba(148, 163, 184, 0.48)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(stick.anchorX, stick.anchorY, maxR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle upward hop threshold arc at top of ring
+  ctx.strokeStyle =
+    active && dy < -26 && Math.abs(dy) > Math.abs(dx) * 0.72
+      ? 'rgba(52, 211, 153, 0.92)'
+      : 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(stick.anchorX, stick.anchorY, maxR - 5, -Math.PI * 0.72, -Math.PI * 0.28);
+  ctx.stroke();
+
+  // Inner direction line + thumb knob
+  if (active) {
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.52)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(stick.anchorX, stick.anchorY);
+    ctx.lineTo(kx, ky);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = active ? 'rgba(251, 191, 36, 0.86)' : 'rgba(226, 232, 240, 0.7)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(kx, ky, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -6556,42 +6614,42 @@ function drawNauseaOverlay(
   ctx.save();
   const cx = CANVAS_WIDTH / 2;
   const cy = CANVAS_HEIGHT / 2;
-  const pulse = 0.72 + 0.28 * Math.sin(time * 4.2);
+  const pulse = 0.74 + 0.26 * Math.sin(time * 3.8);
 
-  // Swirling Minecraft-style green-violet nausea vignette
+  // Swirling green-violet nausea vignette (gentler for solo Nausea II; Nausea III stays intense)
   const grad = ctx.createRadialGradient(
-    cx + Math.sin(time * 2.1) * 18,
-    cy + Math.cos(time * 1.7) * 18,
-    CANVAS_WIDTH * 0.24,
+    cx + Math.sin(time * 2.0) * 14,
+    cy + Math.cos(time * 1.6) * 14,
+    CANVAS_WIDTH * 0.28,
     cx,
     cy,
-    CANVAS_HEIGHT * 0.65
+    CANVAS_HEIGHT * 0.68
   );
   grad.addColorStop(0, 'rgba(132, 204, 22, 0)');
-  grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.18 * pulse * intensity).toFixed(3)})`);
-  grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.28 * pulse * intensity).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(59, 7, 100, ${(0.42 * intensity).toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.1 * pulse * intensity).toFixed(3)})`);
+  grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.17 * pulse * intensity).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(59, 7, 100, ${(0.26 * intensity).toFixed(3)})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-  // Drifting hallucinatory spore motes around viewport
-  for (let i = 0; i < 12; i++) {
-    const angle = time * (0.65 + (i % 3) * 0.25) + i * 0.9;
-    const rad = 110 + ((i * 37) % 155);
+  // Subtle drifting hallucinatory spore motes around viewport
+  for (let i = 0; i < 8; i++) {
+    const angle = time * (0.6 + (i % 3) * 0.22) + i * 1.1;
+    const rad = 125 + ((i * 37) % 140);
     const sx = cx + Math.cos(angle) * rad;
     const sy = cy + Math.sin(angle * 1.2) * (rad * 1.15);
     ctx.fillStyle =
       i % 2 === 0
-        ? `rgba(190, 242, 100, ${(0.36 * intensity).toFixed(3)})`
-        : `rgba(216, 180, 254, ${(0.32 * intensity).toFixed(3)})`;
+        ? `rgba(190, 242, 100, ${(0.22 * intensity).toFixed(3)})`
+        : `rgba(216, 180, 254, ${(0.2 * intensity).toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(sx, sy, 2 + (i % 3), 0, Math.PI * 2);
+    ctx.arc(sx, sy, 1.8 + (i % 2), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Pulsing lime-purple screen edge ring
-  ctx.strokeStyle = `rgba(163, 230, 53, ${(0.34 * pulse * intensity).toFixed(3)})`;
-  ctx.lineWidth = 10;
+  // Soft lime-purple screen edge ring
+  ctx.strokeStyle = `rgba(163, 230, 53, ${(0.21 * pulse * intensity).toFixed(3)})`;
+  ctx.lineWidth = 7;
   ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   ctx.restore();
 }

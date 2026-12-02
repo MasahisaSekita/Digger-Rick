@@ -1122,7 +1122,14 @@ class SoundFX {
 
     const activeCount =
       (layers.moonshine ? 1 : 0) + (layers.mushroom ? 1 : 0) + (layers.goldRush ? 1 : 0);
-    const targetGain = activeCount >= 3 ? 0.58 : activeCount === 2 ? 0.52 : 0.44;
+    const soloMushroom = layers.mushroom && !layers.moonshine && !layers.goldRush;
+    const targetGain = soloMushroom
+      ? 0.27
+      : activeCount >= 3
+      ? 0.58
+      : activeCount === 2
+      ? 0.52
+      : 0.44;
     bus.gain.setTargetAtTime(targetGain, now, 0.08);
 
     const scheduleAhead = now + 0.12;
@@ -1185,7 +1192,9 @@ class SoundFX {
     }
 
     // 2. Nausea II (Mushroom): Trippy swirling minor-9th arpeggio & dreamy pad
+    //    Softer & warmer when playing solo (Nausea II) so it sits comfortably in the background
     if (playMushroom) {
+      const soloMushroom = !isEnlightened && !playGoldRush;
       const arpFreq = MUSHROOM_ARP_NOTES[step];
       if (arpFreq) {
         const oscA = ctx.createOscillator();
@@ -1202,15 +1211,18 @@ class SoundFX {
 
         lfo.type = 'sine';
         lfo.frequency.setValueAtTime(5.5, t);
-        lfoGain.gain.setValueAtTime(6, t);
+        lfoGain.gain.setValueAtTime(soloMushroom ? 4.2 : 6, t);
         lfo.connect(lfoGain);
         lfoGain.connect(oscA.frequency);
 
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(isEnlightened ? 2100 : 1450, t);
+        filter.frequency.setValueAtTime(soloMushroom ? 880 : isEnlightened ? 2100 : 1450, t);
 
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(fullClimax ? 0.042 : isEnlightened ? 0.055 : 0.075, t + 0.015);
+        g.gain.linearRampToValueAtTime(
+          soloMushroom ? 0.036 : fullClimax ? 0.042 : isEnlightened ? 0.055 : 0.075,
+          t + 0.015
+        );
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
 
         oscA.connect(filter);
@@ -1234,7 +1246,10 @@ class SoundFX {
           pad.type = 'sine';
           pad.frequency.setValueAtTime(freq, t);
           g.gain.setValueAtTime(0.001, t);
-          g.gain.linearRampToValueAtTime(fullClimax ? 0.036 : 0.05, t + 0.35);
+          g.gain.linearRampToValueAtTime(
+            soloMushroom ? 0.028 : fullClimax ? 0.036 : 0.05,
+            t + 0.35
+          );
           g.gain.exponentialRampToValueAtTime(0.001, t + 1.7);
           pad.connect(g);
           g.connect(bus);

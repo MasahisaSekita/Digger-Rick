@@ -306,6 +306,14 @@ export interface DiscardedTool {
   maxLife: number;
 }
 
+export interface TouchStickState {
+  active: boolean;
+  anchorX: number;
+  anchorY: number;
+  currentX: number;
+  currentY: number;
+}
+
 export interface RenderState {
   phase: GamePhase;
   introBeat: number;
@@ -345,4 +353,5 @@ export interface RenderState {
   ricochetBullets: RicochetBullet[];
   boreBlasts: BoreBlastEffect[];
   tntBlasts: TntBlastEffect[];
+  touchStick: TouchStickState;
 }
