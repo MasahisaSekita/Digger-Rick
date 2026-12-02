@@ -1767,7 +1767,7 @@ export class DiggerGameEngine {
         if (isHotStreak && tile.type === 'loot') {
           const lx = c * TILE_SIZE + TILE_SIZE / 2;
           const ly = r * TILE_SIZE + TILE_SIZE / 2;
-          if (Math.hypot(lx - pxCenter, ly - pyCenter) <= 135) {
+          if (Math.hypot(lx - pxCenter, ly - pyCenter) <= 85) {
             const exposed =
               Boolean(tile.playerDug) ||
               !isSolidTile(row[c - 1]?.type ?? 'empty') ||
@@ -1952,7 +1952,7 @@ export class DiggerGameEngine {
         const dx = pxCenter - p.x;
         const dy = pyCenter - p.y;
         const dist = Math.hypot(dx, dy);
-        if (dist <= 195) {
+        if (dist <= 115) {
           if (dist < 28) {
             this.fallingPickups.splice(i, 1);
             const gridRow = Math.max(0, Math.min(this.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
