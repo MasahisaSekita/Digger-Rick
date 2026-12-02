@@ -19,7 +19,7 @@ Game balance is built around alternating between two distinct, high-contrast gam
   - Players time flare throws (`Space`) to blind the squad, knock back their pursuit line, and clear breathing room long enough to locate Moonshine, Mushrooms, or Loot to ignite the next Hot Streak.
 
 ## Tuning Guidelines
-- **Harder to Ignite, Easier to Sustain:** Hitting a Hot Streak (especially Enlightened + Gold Rush chaining) should take deliberate effort and lucky/smart routing to ignite, while maintaining it once rolling should feel fast and forgiving (e.g., Gold Rush refreshing/pausing Enlightened decay, final-2s `+0.4s` clutch gold extensions, Hot-Streak gold magnet).
+- **Harder to Ignite, Easier to Sustain:** Hitting a Hot Streak (especially Enlightened + Gold Rush chaining) should take deliberate effort and lucky/smart routing to ignite (higher Gold Rush meter cost, rare mushrooms), while maintaining it once rolling should feel fast and forgiving (Gold Rush refreshes Enlightened and holds it active even at `0.0s` until Gold Rush ends, final-2s `+0.3s` clutch gold extensions, Hot-Streak gold magnet).
 - Keep **Enlightened** and **Gold Rush** impactful and chainable once rolling, without making them so effortless to maintain forever that stored flares lose value.
 - Scale deep-zone Hit Squad pressure so that surviving "down" phases at high depth genuinely rewards carrying `1–2` flares out of each Hot Streak.
 - Keep normal shovel digging streamlined (full power swing on directional movement/aim) so players focus cognitive load during Normal phases on routing, hazard dodging, and flare timing.

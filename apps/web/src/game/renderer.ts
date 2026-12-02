@@ -182,15 +182,24 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     goldRushIntensity = minDim + pulse * (maxBright - minDim);
   }
 
+  const heldByGoldRush =
+    state.phase === 'playing' && state.enlightenedActive && state.goldRushTimer > 0;
+  const goldHoldIntensity = heldByGoldRush ? Math.min(1, state.goldRushTimer / 1.5) : 0;
   const moonshineIntensity =
-    state.phase === 'playing' && state.moonshineTimer > 0
-      ? Math.min(1, state.moonshineTimer / 1.5)
+    state.phase === 'playing'
+      ? Math.max(
+          state.moonshineTimer > 0 ? Math.min(1, state.moonshineTimer / 1.5) : 0,
+          goldHoldIntensity
+        )
       : 0;
   const nauseaIntensity =
-    state.phase === 'playing' && state.nauseaTimer > 0
-      ? Math.min(1, state.nauseaTimer / 1.5)
+    state.phase === 'playing'
+      ? Math.max(
+          state.nauseaTimer > 0 ? Math.min(1, state.nauseaTimer / 1.5) : 0,
+          goldHoldIntensity
+        )
       : 0;
-  const isSuperTrip = moonshineIntensity > 0 && nauseaIntensity > 0;
+  const isSuperTrip = (moonshineIntensity > 0 && nauseaIntensity > 0) || heldByGoldRush;
   const tipsyOnlyIntensity = nauseaIntensity === 0 ? moonshineIntensity : 0;
   const warpActive = moonshineIntensity > 0 || nauseaIntensity > 0;
 
@@ -215,7 +224,15 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 
     nauseaBuffer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     nauseaBuffer.ctx.globalAlpha = 1;
-    renderWorldScene(nauseaBuffer.ctx, state, stratumId, stratum, goldRushIntensity, nauseaIntensity);
+    renderWorldScene(
+      nauseaBuffer.ctx,
+      state,
+      stratumId,
+      stratum,
+      goldRushIntensity,
+      moonshineIntensity,
+      nauseaIntensity
+    );
 
     ctx.save();
     const cx = CANVAS_WIDTH / 2;
@@ -285,7 +302,15 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
     ctx.restore();
   } else {
-    renderWorldScene(ctx, state, stratumId, stratum, goldRushIntensity, nauseaIntensity);
+    renderWorldScene(
+      ctx,
+      state,
+      stratumId,
+      stratum,
+      goldRushIntensity,
+      moonshineIntensity,
+      nauseaIntensity
+    );
   }
 
   // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain)
@@ -324,6 +349,7 @@ function renderWorldScene(
   stratumId: StratumId,
   stratum: (typeof STRATA_CONFIG)[keyof typeof STRATA_CONFIG],
   goldRushIntensity: number,
+  moonshineIntensity: number,
   nauseaIntensity: number
 ): void {
   // 1. Background gradient
@@ -428,9 +454,7 @@ function renderWorldScene(
     state.cameraY,
     state.sharpEdgeTimer > 0,
     goldRushIntensity,
-    state.moonshineTimer > 0 && state.phase === 'playing'
-      ? Math.min(1, state.moonshineTimer / 1.5)
-      : 0,
+    moonshineIntensity,
     nauseaIntensity,
     state.storedFlares,
     state.enlightenedChain,
@@ -4743,33 +4767,75 @@ function drawTile(
           : 0;
       const pulse = 0.72 + 0.28 * Math.sin(time * 4.5 + cx * 0.05);
 
+      // Anchored moss-earth dirt chunk + hanging roots so the mushroom never looks mid-air floating
       ctx.save();
       ctx.translate(cx, baseBottom);
+
+      // Dangling subterranean root tendrils underneath the turf clump
+      ctx.strokeStyle = '#3f2818';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-10, 1);
+      ctx.quadraticCurveTo(-12, 6, -9, 10);
+      ctx.moveTo(-1, 2);
+      ctx.quadraticCurveTo(2, 7, 0, 11);
+      ctx.moveTo(9, 1);
+      ctx.quadraticCurveTo(11, 5, 8, 9);
+      ctx.stroke();
+
+      // Rugged moss-earth soil mound under the mushroom stalk
+      ctx.fillStyle = '#0f4c42';
+      ctx.beginPath();
+      ctx.moveTo(-19, -2);
+      ctx.quadraticCurveTo(-16, -8, 0, -8);
+      ctx.quadraticCurveTo(16, -8, 19, -2);
+      ctx.lineTo(15, 3);
+      ctx.lineTo(6, 5);
+      ctx.lineTo(-4, 4);
+      ctx.lineTo(-14, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#042f2e';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Mossy teal-green turf highlight along the top edge of the dirt mound
+      ctx.fillStyle = '#14b8a6';
+      ctx.beginPath();
+      ctx.ellipse(0, -6.5, 17, 3, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillRect(-13, -7.5, 5, 2);
+      ctx.fillRect(7, -7.5, 6, 2);
+
+      // Springy mushroom body growing out of the dirt clump
+      ctx.translate(0, -5);
       ctx.scale(1 + squish * 0.24, 1 - squish * 0.34);
 
       // Soft bioluminescent teal aura
-      const glow = ctx.createRadialGradient(0, -20, 3, 0, -20, 26);
+      const glow = ctx.createRadialGradient(0, -18, 3, 0, -18, 25);
       glow.addColorStop(0, `rgba(94, 234, 212, ${(0.28 * pulse).toFixed(3)})`);
       glow.addColorStop(1, 'rgba(45, 212, 191, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, -20, 26, 0, Math.PI * 2);
+      ctx.arc(0, -18, 25, 0, Math.PI * 2);
       ctx.fill();
 
-      // Sturdy pale-cream mushroom stalk
+      // Sturdy pale-cream mushroom stalk anchored into the dirt clump
       ctx.fillStyle = '#cbd5e1';
       ctx.beginPath();
-      ctx.roundRect(-7, -20, 14, 20, 4);
+      ctx.roundRect(-7, -18, 14, 19, 4);
       ctx.fill();
       ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(1, -20, 6, 20);
+      ctx.fillRect(1, -18, 6, 19);
 
       // Wide springy dome cap
       ctx.fillStyle = '#0d9488';
       ctx.beginPath();
-      ctx.ellipse(0, -20, 21, 13, 0, Math.PI, Math.PI * 2);
-      ctx.lineTo(21, -16);
-      ctx.quadraticCurveTo(0, -13, -21, -16);
+      ctx.ellipse(0, -18, 21, 13, 0, Math.PI, Math.PI * 2);
+      ctx.lineTo(21, -14);
+      ctx.quadraticCurveTo(0, -11, -21, -14);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#115e59';
@@ -4779,14 +4845,14 @@ function drawTile(
       // Bright teal top highlight & glowing spots
       ctx.fillStyle = '#2dd4bf';
       ctx.beginPath();
-      ctx.ellipse(0, -24, 16, 7, 0, Math.PI, Math.PI * 2);
+      ctx.ellipse(0, -22, 16, 7, 0, Math.PI, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#ccfbf1';
       ctx.beginPath();
-      ctx.arc(-9, -23, 2.5, 0, Math.PI * 2);
-      ctx.arc(2, -27, 3, 0, Math.PI * 2);
-      ctx.arc(11, -22, 2.2, 0, Math.PI * 2);
+      ctx.arc(-9, -21, 2.5, 0, Math.PI * 2);
+      ctx.arc(2, -25, 3, 0, Math.PI * 2);
+      ctx.arc(11, -20, 2.2, 0, Math.PI * 2);
       ctx.fill();
 
       // Subtle upward bounce chevron
@@ -4794,9 +4860,9 @@ function drawTile(
       ctx.lineWidth = 1.8;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-4, -36);
-      ctx.lineTo(0, -40);
-      ctx.lineTo(4, -36);
+      ctx.moveTo(-4, -34);
+      ctx.lineTo(0, -38);
+      ctx.lineTo(4, -34);
       ctx.stroke();
 
       ctx.restore();

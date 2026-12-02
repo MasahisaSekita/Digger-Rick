@@ -140,6 +140,7 @@ export interface HudSnapshot {
   nauseaTimer: number; // >0 when dizzy from mushrooms
   enlightenedStreakSeconds: number; // active continuous Moonshine + Mushroom streak
   longestEnlightenedSeconds: number; // longest Enlightened streak in this run
+  enlightenedActive: boolean; // true while Enlightened is active (including 0.0s held by Gold Rush)
   enlightenedChain: number; // Moonshine/Mushroom pickups chained in current Enlightened streak
   nearEscapeHatch: boolean;
   checkpointsReached: number;
@@ -322,6 +323,7 @@ export interface RenderState {
   goldRushTimer: number;
   moonshineTimer: number;
   nauseaTimer: number;
+  enlightenedActive: boolean;
   enlightenedChain: number;
   shakeAmount: number;
   particles: Particle[];

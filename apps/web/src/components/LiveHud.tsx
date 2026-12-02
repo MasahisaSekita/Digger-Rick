@@ -314,6 +314,7 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
         hud.flareBlindTimer > 0 ||
         hud.moonshineTimer > 0 ||
         hud.nauseaTimer > 0 ||
+        hud.enlightenedActive ||
         hud.goldRushTimer > 0) && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           {hud.goldRushTimer > 0 && (
@@ -324,13 +325,17 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
               Gold Rush {hud.goldRushTimer.toFixed(1)}s
             </span>
           )}
-          {hud.moonshineTimer > 0 && hud.nauseaTimer > 0 ? (
+          {(hud.moonshineTimer > 0 && hud.nauseaTimer > 0) || hud.enlightenedActive ? (
             (() => {
               const chainTier = getEnlightenedChainTier(hud.enlightenedChain);
+              const timerLabel =
+                hud.moonshineTimer > 0
+                  ? `${hud.moonshineTimer.toFixed(1)}s`
+                  : '0.0s (Gold Rush)';
               return (
                 <>
                   <span className="title-badge" style={{ marginBottom: 0, color: '#34d399' }}>
-                    Invincible {hud.moonshineTimer.toFixed(1)}s
+                    Invincible {timerLabel}
                   </span>
                   <span
                     className="title-badge"

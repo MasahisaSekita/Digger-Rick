@@ -63,7 +63,7 @@ export const MUSHROOM_SPAWN_RATES: Record<StratumId, number> =
 export const ENLIGHTENED_DURATION = 15;
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_CLUTCH_WINDOW = 2.0;
-export const GOLD_RUSH_CLUTCH_EXTEND = 0.4;
+export const GOLD_RUSH_CLUTCH_EXTEND = 0.3;
 
 export interface EnlightenedChainTier {
   color: string;
@@ -118,8 +118,8 @@ export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
     bonus: 0,
   };
 }
-export const GOLD_RUSH_LOOT_CHARGE = 6;
-export const GOLD_RUSH_GOLD_TEETH_CHARGE = 4;
+export const GOLD_RUSH_LOOT_CHARGE = 4;
+export const GOLD_RUSH_GOLD_TEETH_CHARGE = 2;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;
 
 export const STALL_GRACE_SECONDS = 2.75;

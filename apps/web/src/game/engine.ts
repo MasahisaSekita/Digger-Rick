@@ -172,6 +172,7 @@ export class DiggerGameEngine {
   private nauseaTimer = 0;
   private currentEnlightenedSeconds = 0;
   private longestEnlightenedSeconds = 0;
+  private enlightenedActive = false;
   private enlightenedChain = 0;
 
   private score = 0;
@@ -259,8 +260,15 @@ export class DiggerGameEngine {
     };
   }
 
+  private isEnlightenedActive(): boolean {
+    return (
+      (this.moonshineTimer > 0 && this.nauseaTimer > 0) ||
+      (this.enlightenedActive && this.goldRushTimer > 0)
+    );
+  }
+
   private isInvulnerable(): boolean {
-    return this.goldRushTimer > 0 || this.moonshineTimer > 0;
+    return this.goldRushTimer > 0 || this.moonshineTimer > 0 || this.enlightenedActive;
   }
 
   private getDepthMeters(): number {
@@ -461,6 +469,7 @@ export class DiggerGameEngine {
     this.nauseaTimer = 0;
     this.currentEnlightenedSeconds = 0;
     this.longestEnlightenedSeconds = 0;
+    this.enlightenedActive = false;
     this.enlightenedChain = 0;
     this.durationSeconds = 0;
     this.score = 0;
@@ -533,8 +542,8 @@ export class DiggerGameEngine {
     }
 
     soundFx.updateMusic({
-      moonshine: this.moonshineTimer > 0,
-      mushroom: this.nauseaTimer > 0,
+      moonshine: this.moonshineTimer > 0 || this.enlightenedActive,
+      mushroom: this.nauseaTimer > 0 || this.enlightenedActive,
       goldRush: this.goldRushTimer > 0,
     });
 
@@ -576,24 +585,33 @@ export class DiggerGameEngine {
         this.clearGoldRushBonusTiles();
       }
     }
-    const pauseEnlightenedDecay =
-      this.goldRushTimer > 0 && this.moonshineTimer > 0 && this.nauseaTimer > 0;
-    if (!pauseEnlightenedDecay && this.moonshineTimer > 0) {
+    const prevMoonshine = this.moonshineTimer;
+    if (this.moonshineTimer > 0) {
       this.moonshineTimer = Math.max(0, this.moonshineTimer - dt);
-      if (this.moonshineTimer === 0 && this.goldRushTimer <= 0) {
-        this.suspicion = Math.min(this.suspicion, 0);
-        this.addFloatingText(
-          this.player.x + PLAYER_WIDTH / 2,
-          this.player.y - 18,
-          'MOONSHINE WORE OFF!',
-          '#94a3b8'
-        );
-      }
     }
-    if (!pauseEnlightenedDecay && this.nauseaTimer > 0) {
+    if (this.nauseaTimer > 0) {
       this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
     }
-    if (this.moonshineTimer > 0 && this.nauseaTimer > 0) {
+    const hasBothTimers = this.moonshineTimer > 0 && this.nauseaTimer > 0;
+    const stillEnlightened = hasBothTimers || (this.enlightenedActive && this.goldRushTimer > 0);
+    this.enlightenedActive = stillEnlightened;
+
+    if (
+      prevMoonshine > 0 &&
+      this.moonshineTimer === 0 &&
+      this.goldRushTimer <= 0 &&
+      !stillEnlightened
+    ) {
+      this.suspicion = Math.min(this.suspicion, 0);
+      this.addFloatingText(
+        this.player.x + PLAYER_WIDTH / 2,
+        this.player.y - 18,
+        'MOONSHINE WORE OFF!',
+        '#94a3b8'
+      );
+    }
+
+    if (stillEnlightened) {
       this.currentEnlightenedSeconds += dt;
       if (this.currentEnlightenedSeconds > this.longestEnlightenedSeconds) {
         this.longestEnlightenedSeconds = this.currentEnlightenedSeconds;
@@ -1029,7 +1047,7 @@ export class DiggerGameEngine {
     this.powerQueued = false;
     this.pointer.powerQueued = false;
 
-    const isSuperTrip = this.moonshineTimer > 0 && this.nauseaTimer > 0;
+    const isSuperTrip = this.isEnlightenedActive();
     const damage = this.sharpEdgeTimer > 0 ? 3 : 2;
     const baseCooldown = this.sharpEdgeTimer > 0 ? 0.09 : DIG_COOLDOWN;
     const cooldown = isSuperTrip ? baseCooldown * 0.6 : baseCooldown;
@@ -1503,8 +1521,8 @@ export class DiggerGameEngine {
           : quantize4WayDirection(Math.cos(this.player.aimAngle), Math.sin(this.player.aimAngle));
       this.detonateBoreBomb(gridRow, gridCol, isGolden, 0, dirRow, dirCol);
     } else if (type === 'moonshine') {
-      const hadNausea = this.nauseaTimer > 0;
-      const alreadyCombined = hadNausea && this.moonshineTimer > 0;
+      const wasEnlightened = this.isEnlightenedActive();
+      const hadNausea = this.nauseaTimer > 0 || wasEnlightened;
       const combinedDuration = hadNausea
         ? Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION)
         : Math.max(this.moonshineTimer, 7.5);
@@ -1514,7 +1532,8 @@ export class DiggerGameEngine {
       this.spawnParticles(worldX, worldY, '#34d399', 14);
       if (hadNausea) {
         this.nauseaTimer = combinedDuration;
-        this.handleEnlightenedFusionOrChain(worldX, worldY, 'moonshine', alreadyCombined);
+        this.enlightenedActive = true;
+        this.handleEnlightenedFusionOrChain(worldX, worldY, 'moonshine', wasEnlightened);
       } else {
         this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! INVINCIBLE!', '#34d399');
       }
@@ -1522,13 +1541,14 @@ export class DiggerGameEngine {
       soundFx.playMushroomNausea();
       this.spawnParticles(worldX, worldY, '#a3e635', 10);
       this.spawnParticles(worldX, worldY, '#a855f7', 8);
-      if (this.moonshineTimer > 0) {
-        const alreadyCombined = this.nauseaTimer > 0;
+      const wasEnlightened = this.isEnlightenedActive();
+      if (this.moonshineTimer > 0 || wasEnlightened) {
         // Eternal Enlightened state: picking up either mushroom or moonshine refreshes both timers
         const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
         this.moonshineTimer = tripDuration;
         this.nauseaTimer = tripDuration;
-        this.handleEnlightenedFusionOrChain(worldX, worldY, 'mushroom', alreadyCombined);
+        this.enlightenedActive = true;
+        this.handleEnlightenedFusionOrChain(worldX, worldY, 'mushroom', wasEnlightened);
       } else {
         this.nauseaTimer = Math.max(this.nauseaTimer, 7.0);
         this.addFloatingText(worldX, worldY - 14, 'GROGGY SPORES! NAUSEA!', '#a3e635');
@@ -1734,8 +1754,7 @@ export class DiggerGameEngine {
 
     const pxCenter = this.player.x + PLAYER_WIDTH / 2;
     const pyCenter = this.player.y + PLAYER_HEIGHT / 2;
-    const isHotStreak =
-      this.goldRushTimer > 0 || (this.moonshineTimer > 0 && this.nauseaTimer > 0);
+    const isHotStreak = this.goldRushTimer > 0 || this.isEnlightenedActive();
 
     for (let r = firstRow; r <= lastRow; r++) {
       const row = this.rows[r];
@@ -3000,11 +3019,12 @@ export class DiggerGameEngine {
     if (this.goldRushCharge >= 100) {
       this.goldRushTimer = GOLD_RUSH_DURATION;
       this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
-      const isEnlightened = this.moonshineTimer > 0 && this.nauseaTimer > 0;
+      const isEnlightened = this.isEnlightenedActive();
       if (isEnlightened) {
         const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
         this.moonshineTimer = refreshed;
         this.nauseaTimer = refreshed;
+        this.enlightenedActive = true;
         this.spawnParticles(
           this.player.x + PLAYER_WIDTH / 2,
           this.player.y + PLAYER_HEIGHT / 2,
@@ -3230,6 +3250,7 @@ export class DiggerGameEngine {
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,
       nauseaTimer: this.nauseaTimer,
+      enlightenedActive: this.enlightenedActive,
       enlightenedChain: this.enlightenedChain,
       shakeAmount: this.shakeAmount,
       particles: this.particles,
@@ -3281,6 +3302,7 @@ export class DiggerGameEngine {
       nauseaTimer: this.nauseaTimer,
       enlightenedStreakSeconds: this.currentEnlightenedSeconds,
       longestEnlightenedSeconds: this.longestEnlightenedSeconds,
+      enlightenedActive: this.enlightenedActive,
       enlightenedChain: this.enlightenedChain,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
