@@ -1828,12 +1828,12 @@ export class DiggerGameEngine {
             this.player.y = Math.min(this.player.y, r * TILE_SIZE - PLAYER_HEIGHT + 16);
             tile.fuseTimer = 0.26;
             soundFx.playBounce();
-            this.spawnParticles(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE + 22, '#2dd4bf', 12);
+            this.spawnParticles(c * TILE_SIZE + TILE_SIZE / 2, r * TILE_SIZE + 22, '#60a5fa', 12);
             this.addFloatingText(
               c * TILE_SIZE + TILE_SIZE / 2,
               r * TILE_SIZE + 4,
               'BOING!',
-              '#5eead4'
+              '#93c5fd'
             );
           }
           continue;

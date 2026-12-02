@@ -5263,51 +5263,51 @@ function drawTile(
       ctx.translate(0, -5);
       ctx.scale(1 + squish * 0.24, 1 - squish * 0.34);
 
-      // Soft bioluminescent teal aura
-      const glow = ctx.createRadialGradient(0, -18, 3, 0, -18, 25);
-      glow.addColorStop(0, `rgba(94, 234, 212, ${(0.28 * pulse).toFixed(3)})`);
-      glow.addColorStop(1, 'rgba(45, 212, 191, 0)');
+      // Soft electric cobalt-blue bounce aura (distinct from green moss, purple shrooms, red & gold)
+      const glow = ctx.createRadialGradient(0, -18, 3, 0, -18, 26);
+      glow.addColorStop(0, `rgba(96, 165, 250, ${(0.34 * pulse).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(59, 130, 246, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, -18, 25, 0, Math.PI * 2);
+      ctx.arc(0, -18, 26, 0, Math.PI * 2);
       ctx.fill();
 
       // Sturdy pale-cream mushroom stalk anchored into the dirt clump
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = '#e2e8f0';
       ctx.beginPath();
       ctx.roundRect(-7, -18, 14, 19, 4);
       ctx.fill();
       ctx.fillStyle = '#94a3b8';
       ctx.fillRect(1, -18, 6, 19);
 
-      // Wide springy dome cap
-      ctx.fillStyle = '#0d9488';
+      // Wide springy dome cap (vivid royal/sky blue so it pops immediately in fast-paced runs)
+      ctx.fillStyle = '#2563eb';
       ctx.beginPath();
       ctx.ellipse(0, -18, 21, 13, 0, Math.PI, Math.PI * 2);
       ctx.lineTo(21, -14);
       ctx.quadraticCurveTo(0, -11, -21, -14);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#115e59';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 1.7;
       ctx.stroke();
 
-      // Bright teal top highlight & glowing spots
-      ctx.fillStyle = '#2dd4bf';
+      // Bright electric-blue top highlight & crisp ice-white spots
+      ctx.fillStyle = '#60a5fa';
       ctx.beginPath();
       ctx.ellipse(0, -22, 16, 7, 0, Math.PI, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#ccfbf1';
+      ctx.fillStyle = '#eff6ff';
       ctx.beginPath();
-      ctx.arc(-9, -21, 2.5, 0, Math.PI * 2);
-      ctx.arc(2, -25, 3, 0, Math.PI * 2);
-      ctx.arc(11, -20, 2.2, 0, Math.PI * 2);
+      ctx.arc(-9, -21, 2.6, 0, Math.PI * 2);
+      ctx.arc(2, -25, 3.1, 0, Math.PI * 2);
+      ctx.arc(11, -20, 2.3, 0, Math.PI * 2);
       ctx.fill();
 
       // Subtle upward bounce chevron
-      ctx.strokeStyle = `rgba(153, 246, 228, ${(0.65 * pulse).toFixed(3)})`;
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = `rgba(191, 219, 254, ${(0.78 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(-4, -34);
