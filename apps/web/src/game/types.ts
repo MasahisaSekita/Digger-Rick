@@ -126,8 +126,6 @@ export interface HudSnapshot {
   score: number;
   combo: number;
   maxCombo: number;
-  comboTimer: number;
-  comboMaxTimer: number;
   durationSeconds: number;
   suspicion: number; // 0..100
   heatDistanceMeters: number;

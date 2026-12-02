@@ -95,7 +95,7 @@ class SoundFX {
     f2: BiquadFilterNode;
     voices: OscillatorNode[];
   } | null = null;
-  private lastChoirLevel = 1;
+  private lastChoirLevel = 0;
 
   isMuted(): boolean {
     return this.muted;
@@ -121,7 +121,7 @@ class SoundFX {
         this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
       }
       this.musicActive = false;
-      this.lastChoirLevel = 1;
+      this.lastChoirLevel = 0;
     }
   }
 
@@ -557,210 +557,18 @@ class SoundFX {
   }
 
   /**
-   * Valorant-style escalating multi-chain SFX: ascends in pitch, harmonic richness & punch,
-   * reaching an epic resonant bell climax at 5 chains (and staying peaked above 5).
+   * Valorant-style escalating multi-chain SFX for Moonshine + Mushroom Enlightened chains:
+   * ascends in pitch, harmonic richness & punch across 2x..4x and culminates in a
+   * triumphant Ace fanfare jingle at 5x!
    */
   playEnlightenedChain(chain: number): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const tier = Math.max(2, Math.min(5, chain));
+    const level = Math.max(2, Math.min(5, Math.floor(chain)));
     const now = ctx.currentTime;
 
-    // Ascending tonal roots per tier (x2 -> D4, x3 -> F#4, x4 -> A4, x5 -> D5 climax)
-    const tierChords: Record<number, readonly number[]> = {
-      2: [293.66, 440.0],
-      3: [369.99, 554.37, 739.99],
-      4: [440.0, 659.25, 880.0, 1108.73],
-      5: [587.33, 739.99, 880.0, 1174.66, 1479.98],
-    };
-
-    // Punchy low sub-thump scaled with tier
-    const sub = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(115 + (tier - 2) * 18, now);
-    sub.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-    subGain.gain.setValueAtTime(0.14 + (tier - 2) * 0.025, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    sub.connect(subGain);
-    subGain.connect(ctx.destination);
-    sub.start(now);
-    sub.stop(now + 0.19);
-
-    // Ascending metallic bell + harmonic shimmer chord
-    const notes = tierChords[tier];
-    const sustain = tier === 5 ? 0.56 : 0.24 + (tier - 2) * 0.07;
-    notes.forEach((freq, idx) => {
-      const startT = now + idx * 0.026;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freq * 0.992, startT);
-      osc.frequency.exponentialRampToValueAtTime(freq, startT + 0.03);
-
-      const amp = (tier === 5 ? 0.11 : 0.085) * Math.pow(0.88, idx);
-      gain.gain.setValueAtTime(0.001, startT);
-      gain.gain.linearRampToValueAtTime(amp, startT + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, startT + sustain);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(startT);
-      osc.stop(startT + sustain + 0.02);
-    });
-
-    // Extra shimmering high-end air riser & crisp finish sparkle on tier 4 and 5 ("ACE" climax)
-    if (tier >= 4) {
-      const sweepDur = tier === 5 ? 0.24 : 0.15;
-      const noise = this.createNoiseSource(ctx, sweepDur, 0.55);
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.Q.setValueAtTime(2.6, now);
-      filter.frequency.setValueAtTime(tier === 5 ? 1600 : 1200, now);
-      filter.frequency.exponentialRampToValueAtTime(tier === 5 ? 4800 : 3200, now + sweepDur);
-
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(tier === 5 ? 0.13 : 0.07, now);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + sweepDur);
-
-      noise.connect(filter);
-      filter.connect(nGain);
-      nGain.connect(ctx.destination);
-      noise.start(now);
-    }
-  }
-
-  private ensureChoirRig(ctx: AudioContext) {
-    if (this.choirRig) return this.choirRig;
-
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
-
-    const warmth = ctx.createBiquadFilter();
-    warmth.type = 'lowpass';
-    warmth.frequency.setValueAtTime(1850, ctx.currentTime);
-    warmth.Q.setValueAtTime(0.6, ctx.currentTime);
-
-    const f1 = ctx.createBiquadFilter();
-    f1.type = 'bandpass';
-    f1.frequency.setValueAtTime(480, ctx.currentTime);
-    f1.Q.setValueAtTime(3.0, ctx.currentTime);
-
-    const f2 = ctx.createBiquadFilter();
-    f2.type = 'bandpass';
-    f2.frequency.setValueAtTime(960, ctx.currentTime);
-    f2.Q.setValueAtTime(4.0, ctx.currentTime);
-
-    const f1Gain = ctx.createGain();
-    f1Gain.gain.setValueAtTime(0.85, ctx.currentTime);
-    const f2Gain = ctx.createGain();
-    f2Gain.gain.setValueAtTime(0.55, ctx.currentTime);
-
-    f1.connect(f1Gain);
-    f2.connect(f2Gain);
-    f1Gain.connect(warmth);
-    f2Gain.connect(warmth);
-    warmth.connect(master);
-    master.connect(ctx.destination);
-
-    // Subtle ensemble vibrato LFO shared across voices
-    const vibrato = ctx.createOscillator();
-    const vibratoGain = ctx.createGain();
-    vibrato.type = 'sine';
-    vibrato.frequency.setValueAtTime(5.1, ctx.currentTime);
-    vibratoGain.gain.setValueAtTime(2.6, ctx.currentTime);
-    vibrato.connect(vibratoGain);
-    vibrato.start(ctx.currentTime);
-
-    const baseFreqs = [146.83, 220.0, 293.66, 349.23];
-    const detunes = [-5, 4, -6, 6];
-    const voices = baseFreqs.map((freq, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = idx === 0 ? 'sawtooth' : idx % 2 === 0 ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      osc.detune.setValueAtTime(detunes[idx], ctx.currentTime);
-      vibratoGain.connect(osc.frequency);
-
-      const vGain = ctx.createGain();
-      vGain.gain.setValueAtTime(idx === 0 ? 0.34 : 0.25, ctx.currentTime);
-      osc.connect(vGain);
-      vGain.connect(f1);
-      vGain.connect(f2);
-      osc.start(ctx.currentTime);
-      return osc;
-    });
-
-    this.choirRig = { master, f1, f2, voices };
-    return this.choirRig;
-  }
-
-  /**
-   * Persistent low-CPU orchestral choir bed that swells louder and brighter
-   * as Rick's multiplier rises from 2x up to 5x.
-   */
-  updateStreakChoir(combo: number): void {
-    const level = this.muted ? 1 : Math.max(1, Math.min(5, Math.floor(combo)));
-    if (level === this.lastChoirLevel) return;
-
-    if (level <= 1) {
-      this.lastChoirLevel = 1;
-      if (this.choirRig && this.ctx) {
-        this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.16);
-      }
-      return;
-    }
-
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    const rig = this.ensureChoirRig(ctx);
-    const now = ctx.currentTime;
-    this.lastChoirLevel = level;
-
-    const volumeByLevel: Record<number, number> = {
-      2: 0.042,
-      3: 0.088,
-      4: 0.145,
-      5: 0.21,
-    };
-    const chordByLevel: Record<number, readonly [number, number, number, number]> = {
-      2: [146.83, 220.0, 293.66, 220.0 * 1.006], // Open dark D3-A3-D4
-      3: [146.83, 220.0, 293.66, 349.23], // Cathedral Dm (F4 harmony)
-      4: [174.61, 261.63, 349.23, 440.0], // Rising dramatic Fmaj (A4 soprano)
-      5: [146.83, 220.0, 369.99, 587.33], // Triumphant bright Dmaj climax (D5 soprano)
-    };
-    const formantsByLevel: Record<number, readonly [number, number]> = {
-      2: [450, 900], // Warm dark "Ooooh"
-      3: [540, 1020], // Swelling "Ooh-Aah"
-      4: [620, 1140], // Open dramatic "Aah"
-      5: [720, 1280], // Radiant full orchestral "AAAH!"
-    };
-
-    const targetVol = volumeByLevel[level] ?? 0.04;
-    const chord = chordByLevel[level] ?? chordByLevel[2];
-    const [f1Freq, f2Freq] = formantsByLevel[level] ?? formantsByLevel[2];
-
-    rig.master.gain.setTargetAtTime(targetVol, now, 0.14);
-    rig.f1.frequency.setTargetAtTime(f1Freq, now, 0.18);
-    rig.f2.frequency.setTargetAtTime(f2Freq, now, 0.18);
-    for (let i = 0; i < rig.voices.length; i++) {
-      rig.voices[i].frequency.setTargetAtTime(chord[i], now, 0.09);
-    }
-  }
-
-  /**
-   * Valorant-style escalating streak rank sting (2x..4x) culminating in a
-   * triumphant Ace fanfare jingle when reaching 5x!
-   */
-  playComboStep(combo: number): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    const level = Math.max(2, Math.min(5, Math.floor(combo)));
-    const now = ctx.currentTime;
-
-    // Punchy low impact pulse scaled with multiplier rank
+    // Punchy low sub-thump scaled with chain tier
     const sub = ctx.createOscillator();
     const subGain = ctx.createGain();
     sub.type = 'sine';
@@ -774,14 +582,14 @@ class SoundFX {
     sub.stop(now + (level === 5 ? 0.32 : 0.17));
 
     if (level < 5) {
-      // Escalating crystalline kill-banner chime per rank (2x -> 3x -> 4x)
+      // Escalating crystalline banner chime per tier (2x -> 3x -> 4x)
       const tierNotes: Record<number, readonly number[]> = {
         2: [523.25, 783.99],
         3: [587.33, 880.0, 1174.66],
         4: [659.25, 880.0, 1174.66, 1318.51],
       };
       const notes = tierNotes[level];
-      const sustain = 0.2 + (level - 2) * 0.08;
+      const sustain = 0.22 + (level - 2) * 0.08;
       notes.forEach((freq, idx) => {
         const startT = now + idx * 0.032;
         const osc = ctx.createOscillator();
@@ -793,7 +601,7 @@ class SoundFX {
         osc.frequency.exponentialRampToValueAtTime(freq, startT + 0.025);
         over.frequency.setValueAtTime(freq * 2, startT);
 
-        const amp = (0.085 + (level - 2) * 0.015) * Math.pow(0.88, idx);
+        const amp = (0.09 + (level - 2) * 0.015) * Math.pow(0.88, idx);
         gain.gain.setValueAtTime(0.001, startT);
         gain.gain.linearRampToValueAtTime(amp, startT + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.001, startT + sustain);
@@ -819,7 +627,7 @@ class SoundFX {
         filter.frequency.setValueAtTime(1400, now);
         filter.frequency.exponentialRampToValueAtTime(3400, now + 0.16);
         const nGain = ctx.createGain();
-        nGain.gain.setValueAtTime(0.075, now);
+        nGain.gain.setValueAtTime(0.08, now);
         nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         noise.connect(filter);
         filter.connect(nGain);
@@ -889,6 +697,127 @@ class SoundFX {
     sweepFilter.connect(sweepGain);
     sweepGain.connect(ctx.destination);
     sweep.start(now + 0.16);
+  }
+
+  private ensureChoirRig(ctx: AudioContext) {
+    if (this.choirRig) return this.choirRig;
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+
+    const warmth = ctx.createBiquadFilter();
+    warmth.type = 'lowpass';
+    warmth.frequency.setValueAtTime(1850, ctx.currentTime);
+    warmth.Q.setValueAtTime(0.6, ctx.currentTime);
+
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(480, ctx.currentTime);
+    f1.Q.setValueAtTime(3.0, ctx.currentTime);
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(960, ctx.currentTime);
+    f2.Q.setValueAtTime(4.0, ctx.currentTime);
+
+    const f1Gain = ctx.createGain();
+    f1Gain.gain.setValueAtTime(0.85, ctx.currentTime);
+    const f2Gain = ctx.createGain();
+    f2Gain.gain.setValueAtTime(0.55, ctx.currentTime);
+
+    f1.connect(f1Gain);
+    f2.connect(f2Gain);
+    f1Gain.connect(warmth);
+    f2Gain.connect(warmth);
+    warmth.connect(master);
+    master.connect(ctx.destination);
+
+    // Subtle ensemble vibrato LFO shared across voices
+    const vibrato = ctx.createOscillator();
+    const vibratoGain = ctx.createGain();
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(5.1, ctx.currentTime);
+    vibratoGain.gain.setValueAtTime(2.6, ctx.currentTime);
+    vibrato.connect(vibratoGain);
+    vibrato.start(ctx.currentTime);
+
+    const baseFreqs = [146.83, 220.0, 293.66, 349.23];
+    const detunes = [-5, 4, -6, 6];
+    const voices = baseFreqs.map((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : idx % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.detune.setValueAtTime(detunes[idx], ctx.currentTime);
+      vibratoGain.connect(osc.frequency);
+
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(idx === 0 ? 0.34 : 0.25, ctx.currentTime);
+      osc.connect(vGain);
+      vGain.connect(f1);
+      vGain.connect(f2);
+      osc.start(ctx.currentTime);
+      return osc;
+    });
+
+    this.choirRig = { master, f1, f2, voices };
+    return this.choirRig;
+  }
+
+  /**
+   * Persistent low-CPU orchestral choir bed that swells louder and brighter
+   * as Rick's Moonshine + Mushroom Enlightened chain rises from 1x up to 5x.
+   */
+  updateStreakChoir(enlightenedChain: number): void {
+    const level = this.muted ? 0 : Math.max(0, Math.min(5, Math.floor(enlightenedChain)));
+    if (level === this.lastChoirLevel) return;
+
+    if (level <= 0) {
+      this.lastChoirLevel = 0;
+      if (this.choirRig && this.ctx) {
+        this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.16);
+      }
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const rig = this.ensureChoirRig(ctx);
+    const now = ctx.currentTime;
+    this.lastChoirLevel = level;
+
+    const volumeByLevel: Record<number, number> = {
+      1: 0.028,
+      2: 0.062,
+      3: 0.108,
+      4: 0.16,
+      5: 0.225,
+    };
+    const chordByLevel: Record<number, readonly [number, number, number, number]> = {
+      1: [146.83, 220.0, 293.66, 220.0 * 1.005], // Distant eerie D3-A3-D4
+      2: [146.83, 220.0, 293.66, 349.23], // Warm Cathedral Dm (F4 harmony)
+      3: [146.83, 220.0, 349.23, 440.0], // Rising minor choir (A4 soprano)
+      4: [174.61, 261.63, 349.23, 523.25], // Dramatic Fmaj climax lift (C5)
+      5: [146.83, 220.0, 369.99, 587.33], // Radiant triumphant Dmaj climax (D5)
+    };
+    const formantsByLevel: Record<number, readonly [number, number]> = {
+      1: [420, 840], // Whispered dark "Ooh"
+      2: [500, 960], // Swelling "Ooh-Aah"
+      3: [580, 1080], // Open "Aah"
+      4: [650, 1180], // Soaring dramatic "AAH"
+      5: [730, 1300], // Full glorious cathedral "AAAH!"
+    };
+
+    const targetVol = volumeByLevel[level] ?? 0.028;
+    const chord = chordByLevel[level] ?? chordByLevel[1];
+    const [f1Freq, f2Freq] = formantsByLevel[level] ?? formantsByLevel[1];
+
+    rig.master.gain.setTargetAtTime(targetVol, now, 0.14);
+    rig.f1.frequency.setTargetAtTime(f1Freq, now, 0.18);
+    rig.f2.frequency.setTargetAtTime(f2Freq, now, 0.18);
+    for (let i = 0; i < rig.voices.length; i++) {
+      rig.voices[i].frequency.setTargetAtTime(chord[i], now, 0.09);
+    }
   }
 
   playBoreBlast(): void {

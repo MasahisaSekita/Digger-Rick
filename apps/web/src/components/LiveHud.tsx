@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import {
+  ENLIGHTENED_DURATION,
   GOLD_RUSH_DURATION,
   MAX_STORED_FLARES,
-  getComboStyleTier,
   getEnlightenedChainTier,
 } from '../game/constants';
 import type { HudSnapshot } from '../game/types';
@@ -83,13 +83,15 @@ export function FloatingHudBar({
   if (hud.phase === 'title') return null;
 
   const flaresReady = hud.storedFlares > 0;
-  const showComboStyle =
-    (hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') && hud.combo >= 2;
-  const styleTier = getComboStyleTier(hud.combo);
-  const styleMeterPct =
-    hud.comboMaxTimer > 0
-      ? Math.max(0, Math.min(100, Math.round((hud.comboTimer / hud.comboMaxTimer) * 100)))
-      : 0;
+  const enlightenedTimer = Math.max(hud.moonshineTimer, hud.nauseaTimer);
+  const showEnlightenedStreak =
+    (hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') &&
+    ((hud.moonshineTimer > 0 && hud.nauseaTimer > 0) || hud.enlightenedActive);
+  const styleTier = getEnlightenedChainTier(hud.enlightenedChain);
+  const heldByGoldRush = showEnlightenedStreak && enlightenedTimer <= 0 && hud.goldRushTimer > 0;
+  const styleMeterPct = heldByGoldRush
+    ? Math.max(0, Math.min(100, Math.round((hud.goldRushTimer / GOLD_RUSH_DURATION) * 100)))
+    : Math.max(0, Math.min(100, Math.round((enlightenedTimer / ENLIGHTENED_DURATION) * 100)));
 
   return (
     <>
@@ -163,11 +165,11 @@ export function FloatingHudBar({
         </div>
       </div>
 
-      {showComboStyle && (
+      {showEnlightenedStreak && (
         <div className="style-rank-anchor" aria-live="polite">
           <div
-            key={hud.combo}
-            className={`style-rank-card ${hud.combo >= 5 ? 'is-max' : ''}`}
+            key={styleTier.level}
+            className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
             style={{
               background: styleTier.bg,
               borderColor: styleTier.border,
@@ -186,7 +188,11 @@ export function FloatingHudBar({
               </span>
               <div className="style-rank-meta">
                 <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
-                  {hud.combo >= 5 ? 'MAX STREAK' : 'STYLE STREAK'}
+                  {styleTier.level >= 5
+                    ? 'MAX CHAIN'
+                    : heldByGoldRush
+                    ? 'GOLD RUSH HOLD'
+                    : 'SHROOM + SHINE'}
                 </span>
                 <span className="style-rank-title" style={{ color: styleTier.color }}>
                   {styleTier.title}
@@ -198,7 +204,7 @@ export function FloatingHudBar({
                 className="style-rank-meter-fill"
                 style={{
                   width: `${styleMeterPct}%`,
-                  background: styleTier.accent,
+                  background: heldByGoldRush ? '#facc15' : styleTier.accent,
                 }}
               />
             </div>
@@ -221,11 +227,7 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
     <div className="panel">
       <h3 className="panel-heading">
         <span>Live Run</span>
-        {hud.combo > 1 && (
-          <span style={{ color: getComboStyleTier(hud.combo).color }}>
-            {hud.combo}x {getComboStyleTier(hud.combo).title}
-          </span>
-        )}
+        {hud.combo > 1 && <span style={{ color: '#fbbf24' }}>{hud.combo}x Combo</span>}
       </h3>
 
       <div className="stat-grid">

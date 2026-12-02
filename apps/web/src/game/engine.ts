@@ -3,7 +3,6 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   CHECKPOINT_INTERVAL_ROWS,
-  COMBO_WINDOW_SECONDS,
   DEPTH_BAR_WIDTH,
   DIG_COOLDOWN,
   ENLIGHTENED_DURATION,
@@ -16,7 +15,7 @@ import {
   GRAVITY,
   GRID_COLS,
   JUMP_VELOCITY,
-  MAX_COMBO_MULTIPLIER,
+  MAX_ENLIGHTENED_CHAIN,
   MAX_FALL_SPEED,
   MAX_STORED_FLARES,
   METERS_PER_ROW,
@@ -296,7 +295,7 @@ export class DiggerGameEngine {
       this.rafId = null;
     }
     soundFx.updateMusic(null);
-    soundFx.updateStreakChoir(1);
+    soundFx.updateStreakChoir(0);
     this.canvas = null;
     this.ctx = null;
   }
@@ -337,7 +336,7 @@ export class DiggerGameEngine {
       this.phase = 'paused';
       this.needsPausedRender = true;
       soundFx.updateMusic(null);
-      soundFx.updateStreakChoir(1);
+      soundFx.updateStreakChoir(0);
       this.emitHud();
     } else if (this.phase === 'paused') {
       this.phase = 'playing';
@@ -487,7 +486,7 @@ export class DiggerGameEngine {
     this.combo = 1;
     this.maxCombo = 1;
     this.comboTimer = 0;
-    soundFx.updateStreakChoir(1);
+    soundFx.updateStreakChoir(0);
     this.maxDepthRow = SURFACE_GROUND_ROW - 1;
     this.initialBestDepth = loadGuestProfile().bestDepth;
     this.passedBestDepth = false;
@@ -548,7 +547,7 @@ export class DiggerGameEngine {
 
     if (this.phase === 'dying') {
       soundFx.updateMusic(null);
-      soundFx.updateStreakChoir(1);
+      soundFx.updateStreakChoir(0);
       this.updateDeathSequence(dt);
       this.updateEffects(dt);
       return;
@@ -556,7 +555,7 @@ export class DiggerGameEngine {
 
     if (this.phase !== 'playing') {
       soundFx.updateMusic(null);
-      soundFx.updateStreakChoir(1);
+      soundFx.updateStreakChoir(0);
       return;
     }
 
@@ -565,7 +564,7 @@ export class DiggerGameEngine {
       mushroom: this.nauseaTimer > 0 || this.enlightenedActive,
       goldRush: this.goldRushTimer > 0,
     });
-    soundFx.updateStreakChoir(this.combo);
+    soundFx.updateStreakChoir(this.enlightenedActive ? this.enlightenedChain : 0);
 
     this.durationSeconds += dt;
     if (this.digCooldown > 0) this.digCooldown = Math.max(0, this.digCooldown - dt);
@@ -655,14 +654,7 @@ export class DiggerGameEngine {
     if (this.shakeAmount > 0) this.shakeAmount = Math.max(0, this.shakeAmount - dt * 28);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
-      if (this.comboTimer <= 0) {
-        this.comboTimer = 0;
-        if (this.combo !== 1) {
-          this.combo = 1;
-          soundFx.updateStreakChoir(1);
-          this.emitHud();
-        }
-      }
+      if (this.comboTimer <= 0) this.combo = 1;
     }
 
     this.ensureRowsAhead();
@@ -1236,9 +1228,7 @@ export class DiggerGameEngine {
             } else if (carved > 0) {
               tile.playerDug = true;
               this.score += carved * 2;
-              if (this.combo > 1) {
-                this.comboTimer = Math.max(this.comboTimer, COMBO_WINDOW_SECONDS);
-              }
+              this.comboTimer = 1.65;
             }
           }
         } else if (this.canDigTile(tile.type)) {
@@ -1425,25 +1415,15 @@ export class DiggerGameEngine {
     }
   }
 
-  private bumpCombo(windowSeconds = COMBO_WINDOW_SECONDS): void {
-    const prev = this.combo;
-    this.combo = Math.min(MAX_COMBO_MULTIPLIER, this.combo + 1);
-    this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.comboTimer = Math.max(this.comboTimer, windowSeconds);
-    if (this.combo > prev) {
-      soundFx.playComboStep(this.combo);
-      soundFx.updateStreakChoir(this.combo);
-      this.emitHud();
-    }
-  }
-
   private breakTile(row: number, col: number, tile: Tile): void {
     const cx = col * TILE_SIZE + TILE_SIZE / 2;
     const cy = row * TILE_SIZE + TILE_SIZE / 2;
 
     this.rows[row][col] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
     this.obstaclesCleared++;
-    this.bumpCombo(COMBO_WINDOW_SECONDS);
+    this.combo = Math.min(8, this.combo + 1);
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboTimer = 1.65;
 
     let points = 10;
     if (tile.type === 'root') {
@@ -1507,9 +1487,6 @@ export class DiggerGameEngine {
     gridCol: number,
     isGolden: boolean
   ): void {
-    if (type !== 'bore_bomb' && type !== 'bounce_cap') {
-      this.bumpCombo(COMBO_WINDOW_SECONDS);
-    }
     if (type === 'loot') {
       const rushMult = this.goldRushTimer > 0 ? 2 : 1;
       const gain = 100 * this.combo * rushMult;
@@ -1607,6 +1584,8 @@ export class DiggerGameEngine {
     if (!alreadyCombined) {
       this.enlightenedChain = 1;
       soundFx.playEnlightened();
+      soundFx.updateStreakChoir(1);
+      this.emitHud();
       this.spawnParticles(worldX, worldY, source === 'moonshine' ? '#e879f9' : '#38bdf8', 10);
       this.addFloatingText(
         worldX,
@@ -1617,13 +1596,23 @@ export class DiggerGameEngine {
       return;
     }
 
-    this.enlightenedChain = Math.max(2, this.enlightenedChain + 1);
+    const prevChain = this.enlightenedChain;
+    this.enlightenedChain = Math.min(
+      MAX_ENLIGHTENED_CHAIN,
+      Math.max(2, prevChain + 1)
+    );
     const tier = getEnlightenedChainTier(this.enlightenedChain);
     const rushMult = this.goldRushTimer > 0 ? 2 : 1;
     const bonus = tier.bonus * rushMult;
     this.score += bonus;
 
-    soundFx.playEnlightenedChain(this.enlightenedChain);
+    if (this.enlightenedChain > prevChain) {
+      soundFx.playEnlightenedChain(this.enlightenedChain);
+      soundFx.updateStreakChoir(this.enlightenedChain);
+    } else {
+      soundFx.playEnlightened();
+    }
+    this.emitHud();
     this.spawnParticles(worldX, worldY, tier.color, 14);
     if (this.enlightenedChain >= 4) {
       this.spawnParticles(worldX, worldY, '#ffffff', 8);
@@ -2308,8 +2297,10 @@ export class DiggerGameEngine {
       );
     }
 
-    if (cleared > 0 || chainDepth === 0) {
-      this.bumpCombo(COMBO_WINDOW_SECONDS);
+    if (cleared > 0) {
+      this.combo = Math.min(8, this.combo + 1);
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.comboTimer = 1.85;
       this.score += cleared * 25 * this.combo * rushMult;
     }
 
@@ -3359,8 +3350,6 @@ export class DiggerGameEngine {
       score: Math.round(this.score),
       combo: this.combo,
       maxCombo: this.maxCombo,
-      comboTimer: this.combo > 1 ? this.comboTimer : 0,
-      comboMaxTimer: COMBO_WINDOW_SECONDS,
       durationSeconds: this.durationSeconds,
       suspicion: Math.round(this.suspicion),
       heatDistanceMeters: heatDist,
