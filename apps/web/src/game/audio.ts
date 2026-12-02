@@ -79,6 +79,12 @@ class SoundFX {
   private lastWarningAt = 0;
   private lastSteamAt = 0;
   private lastGravelAt = 0;
+  private lastBoreAt = 0;
+  private lastExplosionAt = 0;
+  private lastLootAt = 0;
+  private lastRicochetAt = 0;
+  private lastFuseAt = 0;
+  private noiseCache = new Map<string, AudioBuffer>();
   private musicBus: GainNode | null = null;
   private musicActive = false;
   private musicStep = 0;
@@ -120,11 +126,21 @@ class SoundFX {
   }
 
   private createNoiseSource(ctx: AudioContext, durationSec: number, decayRatio: number): AudioBufferSourceNode {
-    const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * decayRatio));
+    const durKey = Math.round(durationSec * 100);
+    const decayKey = Math.round(decayRatio * 100);
+    const cacheKey = `${ctx.sampleRate}|${durKey}|${decayKey}`;
+    let buffer = this.noiseCache.get(cacheKey);
+    if (!buffer) {
+      const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+      buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      const invDecay = 1 / (bufferSize * decayRatio);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i * invDecay);
+      }
+      if (this.noiseCache.size < 32) {
+        this.noiseCache.set(cacheKey, buffer);
+      }
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
@@ -339,6 +355,12 @@ class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
+    if (kind === 'loot') {
+      const nowMs = performance.now();
+      if (nowMs - this.lastLootAt < 45) return;
+      this.lastLootAt = nowMs;
+    }
+
     const now = ctx.currentTime;
     const notes = kind === 'loot' ? [523, 659] : kind === 'flare' ? [440, 660, 880] : [392, 523, 784];
     notes.forEach((freq, idx) => {
@@ -359,6 +381,9 @@ class SoundFX {
   playExplosion(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastExplosionAt < 65) return;
+    this.lastExplosionAt = nowMs;
 
     const now = ctx.currentTime;
 
@@ -408,6 +433,9 @@ class SoundFX {
   playFuseHiss(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastFuseAt < 100) return;
+    this.lastFuseAt = nowMs;
 
     const now = ctx.currentTime;
     const noise = this.createNoiseSource(ctx, 0.34, 0.45);
@@ -593,6 +621,9 @@ class SoundFX {
   playBoreBlast(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastBoreAt < 65) return;
+    this.lastBoreAt = nowMs;
 
     const now = ctx.currentTime;
     // Punchy downward seismic thump
@@ -608,15 +639,8 @@ class SoundFX {
     osc.start(now);
     osc.stop(now + 0.26);
 
-    // Bright directional crack
-    const bufferSize = Math.floor(ctx.sampleRate * 0.2);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.22));
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    // Bright directional crack using cached noise buffer
+    const noise = this.createNoiseSource(ctx, 0.2, 0.22);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(920, now);
@@ -650,6 +674,9 @@ class SoundFX {
   playRicochet(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastRicochetAt < 70) return;
+    this.lastRicochetAt = nowMs;
 
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -684,14 +711,7 @@ class SoundFX {
     osc.start(now);
     osc.stop(now + 0.21);
 
-    const bufferSize = Math.floor(ctx.sampleRate * 0.24);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    const noise = this.createNoiseSource(ctx, 0.24, 0.25);
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.setValueAtTime(1400, now);

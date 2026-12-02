@@ -506,4 +506,33 @@ describe('WorldGenerator', () => {
     expect(isPassableOrBreakable('bounce_cap')).toBe(true);
     expect(bounceCapCount).toBeGreaterThan(0);
   });
+
+  it('uses active deep zoneSegments as fallback when reverting Gold Rush bonus tiles', () => {
+    const gen = new WorldGenerator(createSeededRng(123));
+    const rows = gen.generateRows(0, 700);
+    const segments = gen.getZoneSegments();
+    const targetRow = SURFACE_GROUND_ROW - 1 + 480;
+    const expectedStratum = gen.getStratumForDepth(480);
+    const expectedTile =
+      expectedStratum === 'hollow_earth'
+        ? 'moss_earth'
+        : expectedStratum === 'infernal_core'
+        ? 'hellstone'
+        : 'ruin_stone';
+
+    rows[targetRow][5] = {
+      ...createTile('bore_bomb'),
+      goldRushBonus: true,
+    };
+    rows[targetRow - 1][5] = createTile('rock');
+    rows[targetRow + 1][5] = createTile('rock');
+    rows[targetRow][4] = createTile('rock');
+    rows[targetRow][6] = createTile('rock');
+
+    const reverted = revertGoldRushBonusTiles(rows, createSeededRng(1), {
+      zoneSegments: segments,
+    });
+    expect(reverted).toBe(1);
+    expect(rows[targetRow][5].type).toBe(expectedTile);
+  });
 });

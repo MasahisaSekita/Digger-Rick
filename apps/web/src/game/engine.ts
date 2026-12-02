@@ -95,6 +95,10 @@ export interface ControlState {
 
 const MAX_CHAIN_DEPTH = 4;
 const MAX_PENDING_CHAIN_BLASTS = 6;
+const MAX_PARTICLES = 220;
+const MAX_FLOATING_TEXTS = 18;
+const MAX_BLAST_EFFECTS = 14;
+const MAX_RICOCHET_BULLETS = 14;
 
 function isPickupTileType(type: Tile['type']): type is PickupTileType {
   return (
@@ -234,6 +238,7 @@ export class DiggerGameEngine {
     moveImpulseTimer: 0,
   };
 
+  private needsPausedRender = true;
   private hudSyncAccumulator = 0;
 
   constructor(
@@ -277,7 +282,8 @@ export class DiggerGameEngine {
 
   attachCanvas(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.needsPausedRender = true;
     this.startLoop();
     this.emitHud();
   }
@@ -326,6 +332,7 @@ export class DiggerGameEngine {
   togglePause(): void {
     if (this.phase === 'playing') {
       this.phase = 'paused';
+      this.needsPausedRender = true;
       soundFx.updateMusic(null);
       this.emitHud();
     } else if (this.phase === 'paused') {
@@ -518,7 +525,12 @@ export class DiggerGameEngine {
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
       this.update(dt);
-      this.render();
+      if (this.phase !== 'paused' || this.needsPausedRender) {
+        this.render();
+        if (this.phase === 'paused') {
+          this.needsPausedRender = false;
+        }
+      }
 
       this.rafId = requestAnimationFrame(tick);
     };
@@ -771,7 +783,7 @@ export class DiggerGameEngine {
       if (steps > 1) {
         this.checkTileOverlaps();
       }
-      if (this.player.grounded || this.player.vy === 0) {
+      if (this.player.grounded || this.player.vy === 0 || (stepDy > 0 && this.player.vy < 0)) {
         break;
       }
     }
@@ -2138,9 +2150,13 @@ export class DiggerGameEngine {
       duration: 0.38,
       golden,
     });
+    if (this.boreBlasts.length > MAX_BLAST_EFFECTS) {
+      this.boreBlasts.splice(0, this.boreBlasts.length - MAX_BLAST_EFFECTS);
+    }
 
     // Directional electric-cyan sparks shooting along the 3-wide cardinal bore corridor
-    const sparkCount = chainDepth > 0 ? 18 : 26;
+    const baseSparks = chainDepth > 0 ? 12 : 20;
+    const sparkCount = Math.min(baseSparks, Math.max(4, MAX_PARTICLES - this.particles.length));
     for (let i = 0; i < sparkCount; i++) {
       const spread = (Math.random() - 0.5) * 0.52;
       const angle = blastAngle + spread;
@@ -2321,11 +2337,14 @@ export class DiggerGameEngine {
     const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
     const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
     this.tntBlasts.push({ x: ex, y: ey, timer: 0, duration: 0.44 });
+    if (this.tntBlasts.length > MAX_BLAST_EFFECTS) {
+      this.tntBlasts.splice(0, this.tntBlasts.length - MAX_BLAST_EFFECTS);
+    }
 
     // Distinct fiery crimson-red & blazing orange particles (danger palette)
-    this.spawnParticles(ex, ey, '#ef4444', chainDepth > 0 ? 22 : 30);
-    this.spawnParticles(ex, ey, '#f97316', chainDepth > 0 ? 16 : 22);
-    this.spawnParticles(ex, ey, '#3f3f46', chainDepth > 0 ? 8 : 12);
+    this.spawnParticles(ex, ey, '#ef4444', chainDepth > 0 ? 14 : 22);
+    this.spawnParticles(ex, ey, '#f97316', chainDepth > 0 ? 10 : 16);
+    this.spawnParticles(ex, ey, '#3f3f46', chainDepth > 0 ? 5 : 8);
 
     // Full 2-tile radial explosion & chain trigger radius
     const blastRadiusTiles = 2.25;
@@ -2565,6 +2584,9 @@ export class DiggerGameEngine {
             timer: 0,
             duration: 0.24,
           });
+          if (this.ricochetBullets.length > MAX_RICOCHET_BULLETS) {
+            this.ricochetBullets.shift();
+          }
           soundFx.playRicochet();
           this.spawnParticles(hitX, hitY, pingColor, 6);
         }
@@ -2625,16 +2647,18 @@ export class DiggerGameEngine {
           const deflectSide = Math.random() < 0.5 ? -1 : 1;
           const endX = hitX + deflectSide * (90 + Math.random() * 90);
           const endY = hitY - (25 + Math.random() * 75);
-          this.ricochetBullets.push({
-            startX: rayTopX,
-            startY: span.openingY,
-            hitX,
-            hitY,
-            endX,
-            endY,
-            timer: 0,
-            duration: 0.24,
-          });
+          if (this.ricochetBullets.length < MAX_RICOCHET_BULLETS) {
+            this.ricochetBullets.push({
+              startX: rayTopX,
+              startY: span.openingY,
+              hitX,
+              hitY,
+              endX,
+              endY,
+              timer: 0,
+              duration: 0.24,
+            });
+          }
           soundFx.playRicochet();
           this.spawnParticles(hitX, hitY, pingColor, 6);
           if (this.goldDeflectCooldown <= 0) {
@@ -2712,16 +2736,18 @@ export class DiggerGameEngine {
       flare.y = flare.startY + (targetY - flare.startY) * eased;
 
       // Hot fiery spark trail
-      this.particles.push({
-        x: flare.x + (Math.random() - 0.5) * 6,
-        y: flare.y + (Math.random() - 0.5) * 6,
-        vx: (Math.random() - 0.5) * 45,
-        vy: 30 + Math.random() * 50,
-        life: 0.25,
-        maxLife: 0.25,
-        color: Math.random() < 0.5 ? '#fde047' : '#f97316',
-        size: 3.5,
-      });
+      if (this.particles.length < MAX_PARTICLES) {
+        this.particles.push({
+          x: flare.x + (Math.random() - 0.5) * 6,
+          y: flare.y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 45,
+          vy: 30 + Math.random() * 50,
+          life: 0.25,
+          maxLife: 0.25,
+          color: Math.random() < 0.5 ? '#fde047' : '#f97316',
+          size: 3.5,
+        });
+      }
 
       if (p >= 1) {
         this.activeFlares.splice(i, 1);
@@ -2779,14 +2805,23 @@ export class DiggerGameEngine {
       p.y += p.vy * dt;
       p.vy += 420 * dt;
       p.life -= dt;
-      if (p.life <= 0) this.particles.splice(i, 1);
+      if (p.life <= 0) {
+        // Swap-pop avoids shifting array elements on heavy chain bursts
+        const last = this.particles.length - 1;
+        if (i !== last) this.particles[i] = this.particles[last];
+        this.particles.pop();
+      }
     }
 
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.y -= 36 * dt;
       ft.life -= dt;
-      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+      if (ft.life <= 0) {
+        const last = this.floatingTexts.length - 1;
+        if (i !== last) this.floatingTexts[i] = this.floatingTexts[last];
+        this.floatingTexts.pop();
+      }
     }
   }
 
@@ -2822,7 +2857,11 @@ export class DiggerGameEngine {
   }
 
   private spawnParticles(x: number, y: number, color: string, count: number): void {
-    for (let i = 0; i < count; i++) {
+    const room = MAX_PARTICLES - this.particles.length;
+    if (room <= 0) return;
+    const scaled = this.particles.length > 140 ? Math.max(2, Math.ceil(count * 0.5)) : count;
+    const n = Math.min(scaled, room);
+    for (let i = 0; i < n; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 60 + Math.random() * 170;
       const life = 0.25 + Math.random() * 0.35;
@@ -2840,6 +2879,9 @@ export class DiggerGameEngine {
   }
 
   private addFloatingText(x: number, y: number, text: string, color: string): void {
+    if (this.floatingTexts.length >= MAX_FLOATING_TEXTS) {
+      this.floatingTexts.shift();
+    }
     this.floatingTexts.push({
       x,
       y,
@@ -3151,6 +3193,7 @@ export class DiggerGameEngine {
     const pBottom = this.player.y + PLAYER_HEIGHT;
 
     revertGoldRushBonusTiles(this.rows, Math.random, {
+      zoneSegments: this.generator.getZoneSegments(),
       isOverlappingPlayer: (r, c) => {
         const tLeft = c * TILE_SIZE;
         const tRight = tLeft + TILE_SIZE;

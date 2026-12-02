@@ -464,6 +464,7 @@ export function revertGoldRushBonusTiles(
   rows: Tile[][],
   rng: RngFn = Math.random,
   options?: {
+    zoneSegments?: readonly ZoneSegment[];
     isOverlappingPlayer?: (row: number, col: number) => boolean;
     onTileReverted?: (row: number, col: number) => void;
   }
@@ -490,7 +491,7 @@ export function revertGoldRushBonusTiles(
         if (tile.playerDug) row[c].playerDug = true;
       } else {
         const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
-        const stratum = getStratumForDepth(depthMeters);
+        const stratum = getStratumForDepth(depthMeters, options?.zoneSegments);
         const fallback: EarthTileType =
           stratum === 'topsoil'
             ? 'dirt'
