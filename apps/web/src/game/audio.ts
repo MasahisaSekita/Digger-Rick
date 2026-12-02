@@ -73,6 +73,48 @@ const ENLIGHTENED_LEAD_NOTES: Readonly<Record<number, { freq: number; steps: num
   29: { freq: 554.37, steps: 3 }, // C#5
 };
 
+type ChoirVowel = 'oo' | 'oh' | 'ah' | 'eh';
+
+const CHOIR_VOWELS: Readonly<Record<ChoirVowel, { f1: number; f2: number; f3: number }>> = {
+  oo: { f1: 340, f2: 760, f3: 2220 },
+  oh: { f1: 470, f2: 860, f3: 2350 },
+  ah: { f1: 710, f2: 1160, f3: 2500 },
+  eh: { f1: 520, f2: 1700, f3: 2550 },
+};
+
+// Cathedral D-minor -> F -> Gm -> A7 harmony swells aligned to the 32-step bar
+const CHOIR_CHORDS: Readonly<Record<number, readonly [number, number, number]>> = {
+  0: [146.83, 220.0, 293.66], // Dm
+  8: [174.61, 220.0, 349.23], // F
+  16: [196.0, 233.08, 392.0], // Gm
+  24: [164.81, 220.0, 329.63], // A7 / Dm tension
+};
+
+// 64-step (2x32) lyrical choir melody with shifting vowels & breathing phrases
+const CHOIR_LYRIC_EVENTS: Readonly<
+  Record<number, { freq: number; vowel: ChoirVowel; amp: number }>
+> = {
+  // Phrase A (Call)
+  0: { freq: 587.33, vowel: 'ah', amp: 1.0 },
+  6: { freq: 523.25, vowel: 'oh', amp: 0.86 },
+  8: { freq: 698.46, vowel: 'ah', amp: 1.05 },
+  12: { freq: 659.25, vowel: 'eh', amp: 0.92 },
+  16: { freq: 587.33, vowel: 'oh', amp: 0.95 },
+  20: { freq: 466.16, vowel: 'oo', amp: 0.88 },
+  24: { freq: 440.0, vowel: 'ah', amp: 0.98 },
+  29: { freq: 440.0, vowel: 'oo', amp: 0.22 }, // breath dip
+  // Phrase B (Soaring Answer)
+  32: { freq: 698.46, vowel: 'ah', amp: 1.02 },
+  38: { freq: 783.99, vowel: 'oh', amp: 0.92 },
+  40: { freq: 880.0, vowel: 'ah', amp: 1.12 },
+  45: { freq: 783.99, vowel: 'eh', amp: 0.95 },
+  48: { freq: 698.46, vowel: 'oh', amp: 0.98 },
+  52: { freq: 587.33, vowel: 'ah', amp: 0.95 },
+  56: { freq: 659.25, vowel: 'eh', amp: 1.0 },
+  60: { freq: 554.37, vowel: 'ah', amp: 0.98 },
+  62: { freq: 554.37, vowel: 'oo', amp: 0.22 }, // breath dip
+};
+
 class SoundFX {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -88,12 +130,17 @@ class SoundFX {
   private musicBus: GainNode | null = null;
   private musicActive = false;
   private musicStep = 0;
+  private choirHalf = 0;
   private nextStepTime = 0;
   private choirRig: {
     master: GainNode;
+    chordEnv: GainNode;
+    sopranoEnv: GainNode;
     f1: BiquadFilterNode;
     f2: BiquadFilterNode;
-    voices: OscillatorNode[];
+    f3: BiquadFilterNode;
+    harmonyVoices: OscillatorNode[];
+    sopranoVoices: OscillatorNode[];
   } | null = null;
   private lastChoirLevel = 0;
 
@@ -702,70 +749,129 @@ class SoundFX {
   private ensureChoirRig(ctx: AudioContext) {
     if (this.choirRig) return this.choirRig;
 
+    const now = ctx.currentTime;
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.setValueAtTime(0.0001, now);
 
+    // Warm cathedral smoothing stage
     const warmth = ctx.createBiquadFilter();
     warmth.type = 'lowpass';
-    warmth.frequency.setValueAtTime(1850, ctx.currentTime);
-    warmth.Q.setValueAtTime(0.6, ctx.currentTime);
+    warmth.frequency.setValueAtTime(2400, now);
+    warmth.Q.setValueAtTime(0.55, now);
 
+    // Subtle chest warmth path so bass/tenor sections stay full-bodied
+    const chestBody = ctx.createBiquadFilter();
+    chestBody.type = 'lowpass';
+    chestBody.frequency.setValueAtTime(320, now);
+    const chestGain = ctx.createGain();
+    chestGain.gain.setValueAtTime(0.22, now);
+
+    // Three vocal formant filters (F1, F2, F3) shaped into Ah / Oh / Eh / Ooh
     const f1 = ctx.createBiquadFilter();
     f1.type = 'bandpass';
-    f1.frequency.setValueAtTime(480, ctx.currentTime);
-    f1.Q.setValueAtTime(3.0, ctx.currentTime);
+    f1.frequency.setValueAtTime(470, now);
+    f1.Q.setValueAtTime(3.6, now);
 
     const f2 = ctx.createBiquadFilter();
     f2.type = 'bandpass';
-    f2.frequency.setValueAtTime(960, ctx.currentTime);
-    f2.Q.setValueAtTime(4.0, ctx.currentTime);
+    f2.frequency.setValueAtTime(860, now);
+    f2.Q.setValueAtTime(4.8, now);
+
+    const f3 = ctx.createBiquadFilter();
+    f3.type = 'bandpass';
+    f3.frequency.setValueAtTime(2350, now);
+    f3.Q.setValueAtTime(5.5, now);
 
     const f1Gain = ctx.createGain();
-    f1Gain.gain.setValueAtTime(0.85, ctx.currentTime);
+    f1Gain.gain.setValueAtTime(0.95, now);
     const f2Gain = ctx.createGain();
-    f2Gain.gain.setValueAtTime(0.55, ctx.currentTime);
+    f2Gain.gain.setValueAtTime(0.65, now);
+    const f3Gain = ctx.createGain();
+    f3Gain.gain.setValueAtTime(0.24, now);
 
     f1.connect(f1Gain);
     f2.connect(f2Gain);
+    f3.connect(f3Gain);
     f1Gain.connect(warmth);
     f2Gain.connect(warmth);
+    f3Gain.connect(warmth);
+    chestBody.connect(chestGain);
+    chestGain.connect(master);
     warmth.connect(master);
     master.connect(ctx.destination);
 
-    // Subtle ensemble vibrato LFO shared across voices
-    const vibrato = ctx.createOscillator();
-    const vibratoGain = ctx.createGain();
-    vibrato.type = 'sine';
-    vibrato.frequency.setValueAtTime(5.1, ctx.currentTime);
-    vibratoGain.gain.setValueAtTime(2.6, ctx.currentTime);
-    vibrato.connect(vibratoGain);
-    vibrato.start(ctx.currentTime);
+    // Separate phrase breath envelopes for harmony choir vs lyrical soprano lead
+    const chordEnv = ctx.createGain();
+    chordEnv.gain.setValueAtTime(0.75, now);
+    chordEnv.connect(f1);
+    chordEnv.connect(f2);
+    chordEnv.connect(f3);
+    chordEnv.connect(chestBody);
 
-    const baseFreqs = [146.83, 220.0, 293.66, 349.23];
-    const detunes = [-5, 4, -6, 6];
-    const voices = baseFreqs.map((freq, idx) => {
+    const sopranoEnv = ctx.createGain();
+    sopranoEnv.gain.setValueAtTime(0.5, now);
+    sopranoEnv.connect(f1);
+    sopranoEnv.connect(f2);
+    sopranoEnv.connect(f3);
+
+    // Harmony section (Bass + Tenor + Alto): clean chorus detune, zero pitch LFO warble
+    const harmonyBase = [146.83, 220.0, 293.66];
+    const harmonyDetune = [-4, 3, -5];
+    const harmonyVoices = harmonyBase.map((freq, idx) => {
       const osc = ctx.createOscillator();
-      osc.type = idx === 0 ? 'sawtooth' : idx % 2 === 0 ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      osc.detune.setValueAtTime(detunes[idx], ctx.currentTime);
-      vibratoGain.connect(osc.frequency);
+      osc.type = idx === 1 ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.detune.setValueAtTime(harmonyDetune[idx], now);
 
       const vGain = ctx.createGain();
-      vGain.gain.setValueAtTime(idx === 0 ? 0.34 : 0.25, ctx.currentTime);
+      vGain.gain.setValueAtTime(idx === 0 ? 0.34 : 0.24, now);
       osc.connect(vGain);
-      vGain.connect(f1);
-      vGain.connect(f2);
-      osc.start(ctx.currentTime);
+      vGain.connect(chordEnv);
+      osc.start(now);
       return osc;
     });
 
-    this.choirRig = { master, f1, f2, voices };
+    // Subtle refined vibrato ONLY on the soprano lead voices (~±4 cents, natural singing shimmer)
+    const vibrato = ctx.createOscillator();
+    const vibratoGain = ctx.createGain();
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(4.6, now);
+    vibratoGain.gain.setValueAtTime(1.1, now);
+    vibrato.connect(vibratoGain);
+    vibrato.start(now);
+
+    const sopranoDetune = [-5, 5];
+    const sopranoVoices = sopranoDetune.map((det) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(587.33, now);
+      osc.detune.setValueAtTime(det, now);
+      vibratoGain.connect(osc.frequency);
+
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(0.24, now);
+      osc.connect(vGain);
+      vGain.connect(sopranoEnv);
+      osc.start(now);
+      return osc;
+    });
+
+    this.choirRig = {
+      master,
+      chordEnv,
+      sopranoEnv,
+      f1,
+      f2,
+      f3,
+      harmonyVoices,
+      sopranoVoices,
+    };
     return this.choirRig;
   }
 
   /**
-   * Persistent low-CPU orchestral choir bed that swells louder and brighter
-   * as Rick's Moonshine + Mushroom Enlightened chain rises from 1x up to 5x.
+   * Scales orchestral choir volume & register cleanly as Rick's Moonshine + Mushroom
+   * Enlightened chain climbs from 1x to 5x. Musical phrasing is driven by scheduleChoirStep.
    */
   updateStreakChoir(enlightenedChain: number): void {
     const level = this.muted ? 0 : Math.max(0, Math.min(5, Math.floor(enlightenedChain)));
@@ -784,39 +890,71 @@ class SoundFX {
 
     const rig = this.ensureChoirRig(ctx);
     const now = ctx.currentTime;
+    const prevLevel = this.lastChoirLevel;
     this.lastChoirLevel = level;
 
+    // Sync current bar chord & soprano register immediately on entry or 1x -> 2x jump
+    if (prevLevel === 0 || (prevLevel === 1 && level >= 2)) {
+      const chordBaseStep = Math.floor((this.musicStep % 32) / 8) * 8;
+      const chord = CHOIR_CHORDS[chordBaseStep] ?? CHOIR_CHORDS[0];
+      for (let i = 0; i < rig.harmonyVoices.length; i++) {
+        rig.harmonyVoices[i].frequency.setTargetAtTime(chord[i], now, 0.04);
+      }
+      const sopranoFreq = (level <= 1 ? 293.66 : 587.33);
+      for (let i = 0; i < rig.sopranoVoices.length; i++) {
+        rig.sopranoVoices[i].frequency.setTargetAtTime(sopranoFreq, now, 0.04);
+      }
+    }
+
     const volumeByLevel: Record<number, number> = {
-      1: 0.028,
-      2: 0.062,
-      3: 0.108,
-      4: 0.16,
-      5: 0.225,
+      1: 0.045,
+      2: 0.09,
+      3: 0.145,
+      4: 0.205,
+      5: 0.275,
     };
-    const chordByLevel: Record<number, readonly [number, number, number, number]> = {
-      1: [146.83, 220.0, 293.66, 220.0 * 1.005], // Distant eerie D3-A3-D4
-      2: [146.83, 220.0, 293.66, 349.23], // Warm Cathedral Dm (F4 harmony)
-      3: [146.83, 220.0, 349.23, 440.0], // Rising minor choir (A4 soprano)
-      4: [174.61, 261.63, 349.23, 523.25], // Dramatic Fmaj climax lift (C5)
-      5: [146.83, 220.0, 369.99, 587.33], // Radiant triumphant Dmaj climax (D5)
-    };
-    const formantsByLevel: Record<number, readonly [number, number]> = {
-      1: [420, 840], // Whispered dark "Ooh"
-      2: [500, 960], // Swelling "Ooh-Aah"
-      3: [580, 1080], // Open "Aah"
-      4: [650, 1180], // Soaring dramatic "AAH"
-      5: [730, 1300], // Full glorious cathedral "AAAH!"
-    };
-
-    const targetVol = volumeByLevel[level] ?? 0.028;
-    const chord = chordByLevel[level] ?? chordByLevel[1];
-    const [f1Freq, f2Freq] = formantsByLevel[level] ?? formantsByLevel[1];
-
+    const targetVol = volumeByLevel[level] ?? 0.045;
     rig.master.gain.setTargetAtTime(targetVol, now, 0.14);
-    rig.f1.frequency.setTargetAtTime(f1Freq, now, 0.18);
-    rig.f2.frequency.setTargetAtTime(f2Freq, now, 0.18);
-    for (let i = 0; i < rig.voices.length; i++) {
-      rig.voices[i].frequency.setTargetAtTime(chord[i], now, 0.09);
+  }
+
+  private scheduleChoirStep(ctx: AudioContext, globalStep: number, t: number): void {
+    if (this.lastChoirLevel <= 0 || this.muted) return;
+    const rig = this.ensureChoirRig(ctx);
+    const localStep = globalStep % 32;
+
+    // 1. Chord progression swells every half-bar (Dm -> F -> Gm -> A7)
+    const chord = CHOIR_CHORDS[localStep];
+    if (chord) {
+      for (let i = 0; i < rig.harmonyVoices.length; i++) {
+        rig.harmonyVoices[i].frequency.setTargetAtTime(chord[i], t, 0.055);
+      }
+      // Gentle breath dip then warm harmonic swell on chord change
+      rig.chordEnv.gain.setTargetAtTime(0.45, t, 0.03);
+      rig.chordEnv.gain.setTargetAtTime(0.88, t + 0.06, 0.14);
+    }
+
+    // 2. Sung soprano melody syllables & moving vowel formants ("Ah / Oh / Eh / Ooh")
+    const ev = CHOIR_LYRIC_EVENTS[globalStep];
+    if (ev) {
+      // At 1x start an octave lower (warm alto register); 2x+ rises into full soaring soprano
+      const octaveScale = this.lastChoirLevel <= 1 ? 0.5 : 1;
+      const targetFreq = ev.freq * octaveScale;
+      for (let i = 0; i < rig.sopranoVoices.length; i++) {
+        rig.sopranoVoices[i].frequency.setTargetAtTime(targetFreq, t, 0.032);
+      }
+
+      const vowel = CHOIR_VOWELS[ev.vowel];
+      // Higher tiers open F1/F2 slightly brighter ("Ooh" -> open cathedral "AAH")
+      const brightLift = 0.88 + this.lastChoirLevel * 0.04;
+      rig.f1.frequency.setTargetAtTime(vowel.f1 * brightLift, t, 0.06);
+      rig.f2.frequency.setTargetAtTime(vowel.f2 * brightLift, t, 0.06);
+      rig.f3.frequency.setTargetAtTime(vowel.f3, t, 0.06);
+
+      // Articulate syllable onset + smooth breath sustain
+      const sopranoScale = this.lastChoirLevel >= 5 ? 1.12 : 0.72 + this.lastChoirLevel * 0.08;
+      const peak = Math.min(1.15, ev.amp * sopranoScale);
+      rig.sopranoEnv.gain.setTargetAtTime(peak * 0.3, t, 0.018);
+      rig.sopranoEnv.gain.setTargetAtTime(peak, t + 0.03, 0.07);
     }
   }
 
@@ -1114,6 +1252,7 @@ class SoundFX {
 
     if (!this.musicActive) {
       this.musicStep = 0;
+      this.choirHalf = 0;
       this.nextStepTime = now + 0.04;
     } else if (this.nextStepTime < now - 0.15) {
       this.nextStepTime = now + 0.02;
@@ -1134,9 +1273,13 @@ class SoundFX {
 
     const scheduleAhead = now + 0.12;
     while (this.nextStepTime < scheduleAhead) {
-      this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, layers);
+      const globalChoirStep = this.choirHalf * MUSIC_LOOP_STEPS + this.musicStep;
+      this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, layers, globalChoirStep);
       this.nextStepTime += MUSIC_STEP_SEC;
       this.musicStep = (this.musicStep + 1) % MUSIC_LOOP_STEPS;
+      if (this.musicStep === 0) {
+        this.choirHalf = this.choirHalf === 0 ? 1 : 0;
+      }
     }
   }
 
@@ -1145,7 +1288,8 @@ class SoundFX {
     bus: GainNode,
     step: number,
     baseTime: number,
-    layers: MusicLayers
+    layers: MusicLayers,
+    globalChoirStep: number
   ): void {
     const playMoonshine = layers.moonshine;
     const playMushroom = layers.mushroom;
@@ -1155,6 +1299,11 @@ class SoundFX {
 
     // Subtle swing on off-beat 16ths gives Moonshine / Enlightened a lively noir bounce
     const t = baseTime + (playMoonshine && step % 2 === 1 ? 0.011 : 0);
+
+    // 0. Sung Orchestral Choir Phrases (when Enlightened streak >= 1)
+    if (this.lastChoirLevel > 0) {
+      this.scheduleChoirStep(ctx, globalChoirStep, t);
+    }
 
     // 1. Nausea I (Moonshine): Prohibition stride bass & off-beat ragtime chops
     if (playMoonshine) {
