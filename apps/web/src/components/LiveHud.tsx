@@ -222,46 +222,38 @@ export function FloatingHudBar({
               </div>
             </div>
           ) : (
-            <div
-              key="hangover"
-              className="style-rank-card"
-              style={{
-                background: 'rgba(11, 15, 24, 0.92)',
-                borderColor: 'rgba(148, 163, 184, 0.72)',
-                boxShadow: '0 8px 24px rgba(2, 6, 23, 0.75)',
-              }}
-            >
-              <div className="style-rank-row">
-                <span
-                  className="style-rank-grade"
-                  style={{
-                    color: hangoverPct < 25 ? '#fbbf24' : '#cbd5e1',
-                    fontSize: '15px',
-                    minWidth: '46px',
-                    textShadow: '0 2px 0 rgba(0, 0, 0, 0.85)',
-                  }}
-                >
-                  {hud.hangoverTimer.toFixed(1)}s
-                </span>
-                <div className="style-rank-meta">
-                  <span className="style-rank-kicker" style={{ color: '#94a3b8' }}>
+            <div key="hangover" className="style-rank-card is-hangover">
+              <div className="hangover-banner-stack">
+                <div className="hangover-top-row">
+                  <span className="hangover-kicker">
                     {hud.goldRushCharge >= 100
                       ? 'GOLD RUSH QUEUED • NO BUFFS'
                       : 'SOBER COOLDOWN • NO BUFFS'}
                   </span>
-                  <span className="style-rank-title" style={{ color: '#e2e8f0' }}>
-                    HANGOVER
+                  <span
+                    className="hangover-timer"
+                    style={{
+                      color: hangoverPct < 25 ? '#d97706' : '#a87e58',
+                    }}
+                  >
+                    {hud.hangoverTimer.toFixed(1)}s
                   </span>
                 </div>
-              </div>
-              <div className="style-rank-meter-track">
-                <div
-                  className="style-rank-meter-fill"
-                  style={{
-                    width: `${hangoverPct}%`,
-                    background: hangoverPct < 25 ? '#fbbf24' : '#94a3b8',
-                  }}
-                />
+                <div className="hangover-headline-wrap">
+                  <span className="hangover-headline">HANGOVER</span>
+                  <div className="hangover-underline-track">
+                    <div
+                      className="hangover-underline-fill"
+                      style={{
+                        width: `${hangoverPct}%`,
+                        background:
+                          hangoverPct < 25
+                            ? 'linear-gradient(90deg, #b45309, #d97706)'
+                            : 'linear-gradient(90deg, #6b4423, #a17045)',
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           )}

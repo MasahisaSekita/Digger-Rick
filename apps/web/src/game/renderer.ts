@@ -764,6 +764,7 @@ function renderWorldScene(
     nauseaIntensity,
     state.storedFlares,
     state.enlightenedChain,
+    state.hangoverTimer > 0 && !state.enlightenedActive ? state.hangoverTimer : 0,
     state.pukeTimer,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
@@ -5375,6 +5376,7 @@ function drawPlayer(
   nauseaIntensity: number,
   storedFlares: number,
   enlightenedChain: number,
+  hangoverTimer: number,
   pukeTimer: number,
   time: number,
   death: DeathSequence | null
@@ -5400,11 +5402,12 @@ function drawPlayer(
     ctx.globalAlpha = Math.sin(time * 36) < 0 ? 0.52 : 1;
   }
 
+  const hangoverActive = hangoverTimer > 0 && !death;
   let drawHat = true;
   let drawShovel = true;
   let handsUp = false;
-  let headTint = pukeTimer > 0 ? '#b8d49c' : '#e2b89b';
-  let coatTint = '#334155';
+  let headTint = pukeTimer > 0 ? '#84cc16' : hangoverActive ? '#9ec95b' : '#e2b89b';
+  let coatTint = hangoverActive ? '#3f4a3c' : '#334155';
 
   if (death) {
     const t = death.timer;
@@ -5449,9 +5452,22 @@ function drawPlayer(
       player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 0.16 * player.facing : 0;
     const pukeFrac = pukeTimer > 0 ? Math.min(1, pukeTimer / 0.7) : 0;
     const pukeLean = pukeFrac > 0 ? Math.sin(pukeFrac * Math.PI) * 0.24 * player.facing : 0;
+    const hangoverSway = hangoverActive ? Math.sin(time * 2.4) * 0.06 : 0;
     const digDip = player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 2.5 : 0;
-    ctx.translate(0, bob + digDip + (pukeFrac > 0 ? 2 : 0));
-    ctx.rotate(digLean + pukeLean);
+    ctx.translate(0, bob + digDip + (pukeFrac > 0 ? 2 : hangoverActive ? 1.2 : 0));
+    ctx.rotate(digLean + pukeLean + hangoverSway);
+  }
+
+  if (hangoverActive && goldRushIntensity <= 0) {
+    const sickPulse = 0.55 + 0.45 * Math.sin(time * 3.1);
+    const sickGrad = ctx.createRadialGradient(0, -6, 5, 0, -4, 27);
+    sickGrad.addColorStop(0, `rgba(163, 230, 53, ${(0.22 * sickPulse).toFixed(3)})`);
+    sickGrad.addColorStop(0.65, `rgba(101, 163, 13, ${(0.14 * sickPulse).toFixed(3)})`);
+    sickGrad.addColorStop(1, 'rgba(101, 163, 13, 0)');
+    ctx.fillStyle = sickGrad;
+    ctx.beginPath();
+    ctx.arc(0, -4, 27, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   if (goldRushIntensity > 0 && !death) {
@@ -5633,8 +5649,51 @@ function drawPlayer(
     }
   }
 
+  // Sickly droopy eyes, forehead sweat drop & rising queasy green fumes during Hangover
+  if (hangoverActive && goldRushIntensity <= 0) {
+    const eyeCenterX = player.facing * 2.2;
+    const eyeY = -12.2;
+    const leftEyeX = eyeCenterX - 2.6;
+    const rightEyeX = eyeCenterX + 2.6;
+
+    // Tired dark-olive eyelids & heavy bags
+    ctx.strokeStyle = '#365314';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leftEyeX - 1.6, eyeY - 0.5);
+    ctx.quadraticCurveTo(leftEyeX, eyeY + 1.1, leftEyeX + 1.6, eyeY - 0.2);
+    ctx.moveTo(rightEyeX - 1.6, eyeY - 0.2);
+    ctx.quadraticCurveTo(rightEyeX, eyeY + 1.1, rightEyeX + 1.6, eyeY - 0.5);
+    ctx.stroke();
+
+    // Queasy pale-lime cheek & cold sweat drop
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.55)';
+    ctx.beginPath();
+    ctx.arc(eyeCenterX - 3.6, -9.8, 1.5, 0, Math.PI * 2);
+    ctx.arc(eyeCenterX + 3.6, -9.8, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#d9f99d';
+    ctx.beginPath();
+    ctx.arc(-player.facing * 4.5, -14.5 + Math.sin(time * 5) * 0.4, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rising queasy green stink bubbles drifting above Rick's cap
+    for (let i = 0; i < 3; i++) {
+      const cycle = (time * 0.85 + i * 0.34) % 1;
+      const fx = Math.sin(time * 2.6 + i * 2.1) * 7 + (i - 1) * 4;
+      const fy = -20 - cycle * 15;
+      const fade = (1 - cycle) * 0.72;
+      ctx.fillStyle = `rgba(163, 230, 53, ${fade.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 1.4 + (1 - cycle) * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // Grizzled mustache
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = hangoverActive ? '#94a3b8' : '#cbd5e1';
   ctx.fillRect(-5 + player.facing * 2, -9, 10, 3);
 
   // Hangover puke stream when picking up mushroom/moonshine while sobering up
