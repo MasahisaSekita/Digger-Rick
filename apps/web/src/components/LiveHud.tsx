@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { GOLD_RUSH_DURATION, MAX_STORED_FLARES } from '../game/constants';
+import {
+  GOLD_RUSH_DURATION,
+  MAX_STORED_FLARES,
+  getEnlightenedChainTier,
+} from '../game/constants';
 import type { HudSnapshot } from '../game/types';
 
 export type HudSubscribe = (listener: () => void) => () => void;
@@ -321,14 +325,28 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
             </span>
           )}
           {hud.moonshineTimer > 0 && hud.nauseaTimer > 0 ? (
-            <>
-              <span className="title-badge" style={{ marginBottom: 0, color: '#34d399' }}>
-                Invincible {hud.moonshineTimer.toFixed(1)}s
-              </span>
-              <span className="title-badge" style={{ marginBottom: 0, color: '#f472b6' }}>
-                Enlightened {hud.enlightenedStreakSeconds.toFixed(1)}s • Fast Dig
-              </span>
-            </>
+            (() => {
+              const chainTier = getEnlightenedChainTier(hud.enlightenedChain);
+              return (
+                <>
+                  <span className="title-badge" style={{ marginBottom: 0, color: '#34d399' }}>
+                    Invincible {hud.moonshineTimer.toFixed(1)}s
+                  </span>
+                  <span
+                    className="title-badge"
+                    style={{
+                      marginBottom: 0,
+                      color: chainTier.color,
+                      borderColor: chainTier.border,
+                      background: chainTier.bg,
+                    }}
+                  >
+                    Enlightened{hud.enlightenedChain >= 2 ? ` x${hud.enlightenedChain}` : ''}{' '}
+                    {hud.enlightenedStreakSeconds.toFixed(1)}s • Fast Dig
+                  </span>
+                </>
+              );
+            })()
           ) : (
             <>
               {hud.moonshineTimer > 0 && (

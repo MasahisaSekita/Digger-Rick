@@ -515,6 +515,81 @@ class SoundFX {
     });
   }
 
+  /**
+   * Valorant-style escalating multi-chain SFX: ascends in pitch, harmonic richness & punch,
+   * reaching an epic resonant bell climax at 5 chains (and staying peaked above 5).
+   */
+  playEnlightenedChain(chain: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const tier = Math.max(2, Math.min(5, chain));
+    const now = ctx.currentTime;
+
+    // Ascending tonal roots per tier (x2 -> D4, x3 -> F#4, x4 -> A4, x5 -> D5 climax)
+    const tierChords: Record<number, readonly number[]> = {
+      2: [293.66, 440.0],
+      3: [369.99, 554.37, 739.99],
+      4: [440.0, 659.25, 880.0, 1108.73],
+      5: [587.33, 739.99, 880.0, 1174.66, 1479.98],
+    };
+
+    // Punchy low sub-thump scaled with tier
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(115 + (tier - 2) * 18, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.16);
+    subGain.gain.setValueAtTime(0.14 + (tier - 2) * 0.025, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.19);
+
+    // Ascending metallic bell + harmonic shimmer chord
+    const notes = tierChords[tier];
+    const sustain = tier === 5 ? 0.56 : 0.24 + (tier - 2) * 0.07;
+    notes.forEach((freq, idx) => {
+      const startT = now + idx * 0.026;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq * 0.992, startT);
+      osc.frequency.exponentialRampToValueAtTime(freq, startT + 0.03);
+
+      const amp = (tier === 5 ? 0.11 : 0.085) * Math.pow(0.88, idx);
+      gain.gain.setValueAtTime(0.001, startT);
+      gain.gain.linearRampToValueAtTime(amp, startT + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, startT + sustain);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startT);
+      osc.stop(startT + sustain + 0.02);
+    });
+
+    // Extra shimmering high-end air riser & crisp finish sparkle on tier 4 and 5 ("ACE" climax)
+    if (tier >= 4) {
+      const sweepDur = tier === 5 ? 0.24 : 0.15;
+      const noise = this.createNoiseSource(ctx, sweepDur, 0.55);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.setValueAtTime(2.6, now);
+      filter.frequency.setValueAtTime(tier === 5 ? 1600 : 1200, now);
+      filter.frequency.exponentialRampToValueAtTime(tier === 5 ? 4800 : 3200, now + sweepDur);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(tier === 5 ? 0.13 : 0.07, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + sweepDur);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(now);
+    }
+  }
+
   playBoreBlast(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

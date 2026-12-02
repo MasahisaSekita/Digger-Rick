@@ -62,8 +62,62 @@ export const MUSHROOM_SPAWN_RATES: Record<StratumId, number> =
 
 export const ENLIGHTENED_DURATION = 15;
 export const GOLD_RUSH_DURATION = 10;
-export const GOLD_RUSH_CLUTCH_WINDOW = 3.0;
-export const GOLD_RUSH_CLUTCH_EXTEND = 0.5;
+export const GOLD_RUSH_CLUTCH_WINDOW = 2.0;
+export const GOLD_RUSH_CLUTCH_EXTEND = 0.4;
+
+export interface EnlightenedChainTier {
+  color: string;
+  border: string;
+  bg: string;
+  label: string;
+  bonus: number;
+}
+
+export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
+  if (chain >= 5) {
+    return {
+      color: '#fef08a',
+      border: '#fb7185',
+      bg: 'rgba(136, 19, 55, 0.9)',
+      label: `ASCENDED x${chain}!`,
+      bonus: 1000 + (chain - 5) * 250,
+    };
+  }
+  if (chain === 4) {
+    return {
+      color: '#facc15',
+      border: '#f59e0b',
+      bg: 'rgba(69, 26, 3, 0.9)',
+      label: 'COSMIC x4!',
+      bonus: 700,
+    };
+  }
+  if (chain === 3) {
+    return {
+      color: '#e879f9',
+      border: '#c026d3',
+      bg: 'rgba(59, 7, 100, 0.9)',
+      label: 'ENLIGHTENED x3!',
+      bonus: 400,
+    };
+  }
+  if (chain === 2) {
+    return {
+      color: '#38bdf8',
+      border: '#0284c7',
+      bg: 'rgba(8, 47, 73, 0.9)',
+      label: 'ENLIGHTENED x2!',
+      bonus: 200,
+    };
+  }
+  return {
+    color: '#f472b6',
+    border: '#db2777',
+    bg: 'rgba(80, 7, 36, 0.85)',
+    label: 'ENLIGHTENED!',
+    bonus: 0,
+  };
+}
 export const GOLD_RUSH_LOOT_CHARGE = 6;
 export const GOLD_RUSH_GOLD_TEETH_CHARGE = 4;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;

@@ -37,6 +37,7 @@ import {
   SURFACE_LOITER_GRACE_SECONDS,
   SURFACE_LOITER_LIMIT_SECONDS,
   TILE_SIZE,
+  getEnlightenedChainTier,
   pickCauseQuip,
 } from './constants';
 import {
@@ -171,6 +172,7 @@ export class DiggerGameEngine {
   private nauseaTimer = 0;
   private currentEnlightenedSeconds = 0;
   private longestEnlightenedSeconds = 0;
+  private enlightenedChain = 0;
 
   private score = 0;
   private combo = 1;
@@ -459,6 +461,7 @@ export class DiggerGameEngine {
     this.nauseaTimer = 0;
     this.currentEnlightenedSeconds = 0;
     this.longestEnlightenedSeconds = 0;
+    this.enlightenedChain = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -597,6 +600,7 @@ export class DiggerGameEngine {
       }
     } else {
       this.currentEnlightenedSeconds = 0;
+      this.enlightenedChain = 0;
     }
     if (this.mobShotCooldown > 0) this.mobShotCooldown = Math.max(0, this.mobShotCooldown - dt);
     if (this.goldDeflectCooldown > 0) {
@@ -941,9 +945,16 @@ export class DiggerGameEngine {
     }
   }
 
+  private canBreachSolids(): boolean {
+    return (
+      this.goldRushTimer > 0 ||
+      (this.moonshineTimer > 0 && this.sharpEdgeTimer > 0)
+    );
+  }
+
   private canDigTile(type: Tile['type']): boolean {
     if (isDestructibleTile(type)) return true;
-    return this.goldRushTimer > 0 && isSolidTile(type);
+    return this.canBreachSolids() && isSolidTile(type);
   }
 
   private computeAimTarget(): AimTarget | null {
@@ -1217,7 +1228,7 @@ export class DiggerGameEngine {
     const shouldSwingDiscrete =
       hitDiscreteProp !== null &&
       (totalCarvedSubCells === 0 ||
-        ((this.goldRushTimer > 0 || (this.isInvulnerable() && hitPropIsDynamite)) &&
+        ((this.canBreachSolids() || (this.isInvulnerable() && hitPropIsDynamite)) &&
           Math.sqrt(hitDiscreteProp.distSq) <= radius + TILE_SIZE * 0.4));
 
     if (hitAnything) {
@@ -1336,13 +1347,13 @@ export class DiggerGameEngine {
       return;
     }
 
-    // During Gold Rush, Rick's golden jackhammer tears straight through pipes, bedrock & crypt bricks
-    if (!isDestructibleTile(tile.type) && this.goldRushTimer > 0) {
+    // During Gold Rush OR Moonshine + Jackhammer, Rick tears straight through pipes, bedrock & crypt bricks
+    if (!isDestructibleTile(tile.type) && this.canBreachSolids()) {
       soundFx.playJackhammer();
       this.shakeAmount = Math.max(this.shakeAmount, 4.2);
       const cx = col * TILE_SIZE + TILE_SIZE / 2;
       const cy = row * TILE_SIZE + TILE_SIZE / 2;
-      this.spawnParticles(cx, cy, '#fde047', 8);
+      this.spawnParticles(cx, cy, this.goldRushTimer > 0 ? '#fde047' : '#34d399', 8);
       this.breakTile(row, col, tile);
       return;
     }
@@ -1503,14 +1514,7 @@ export class DiggerGameEngine {
       this.spawnParticles(worldX, worldY, '#34d399', 14);
       if (hadNausea) {
         this.nauseaTimer = combinedDuration;
-        soundFx.playEnlightened();
-        this.spawnParticles(worldX, worldY, '#e879f9', 10);
-        this.addFloatingText(
-          worldX,
-          worldY - 14,
-          alreadyCombined ? 'ENLIGHTENED REFRESHED!' : 'MOONSHINE + SHROOMS! ENLIGHTENED!',
-          '#f472b6'
-        );
+        this.handleEnlightenedFusionOrChain(worldX, worldY, 'moonshine', alreadyCombined);
       } else {
         this.addFloatingText(worldX, worldY - 14, 'MOONSHINE! INVINCIBLE!', '#34d399');
       }
@@ -1524,19 +1528,45 @@ export class DiggerGameEngine {
         const tripDuration = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
         this.moonshineTimer = tripDuration;
         this.nauseaTimer = tripDuration;
-        soundFx.playEnlightened();
-        this.spawnParticles(worldX, worldY, '#38bdf8', 10);
-        this.addFloatingText(
-          worldX,
-          worldY - 14,
-          alreadyCombined ? 'ENLIGHTENED REFRESHED!' : 'SHROOMS + BOOZE! ENLIGHTENED!',
-          '#e879f9'
-        );
+        this.handleEnlightenedFusionOrChain(worldX, worldY, 'mushroom', alreadyCombined);
       } else {
         this.nauseaTimer = Math.max(this.nauseaTimer, 7.0);
         this.addFloatingText(worldX, worldY - 14, 'GROGGY SPORES! NAUSEA!', '#a3e635');
       }
     }
+  }
+
+  private handleEnlightenedFusionOrChain(
+    worldX: number,
+    worldY: number,
+    source: 'moonshine' | 'mushroom',
+    alreadyCombined: boolean
+  ): void {
+    if (!alreadyCombined) {
+      this.enlightenedChain = 1;
+      soundFx.playEnlightened();
+      this.spawnParticles(worldX, worldY, source === 'moonshine' ? '#e879f9' : '#38bdf8', 10);
+      this.addFloatingText(
+        worldX,
+        worldY - 14,
+        source === 'moonshine' ? 'MOONSHINE + SHROOMS! ENLIGHTENED!' : 'SHROOMS + BOOZE! ENLIGHTENED!',
+        source === 'moonshine' ? '#f472b6' : '#e879f9'
+      );
+      return;
+    }
+
+    this.enlightenedChain = Math.max(2, this.enlightenedChain + 1);
+    const tier = getEnlightenedChainTier(this.enlightenedChain);
+    const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+    const bonus = tier.bonus * rushMult;
+    this.score += bonus;
+
+    soundFx.playEnlightenedChain(this.enlightenedChain);
+    this.spawnParticles(worldX, worldY, tier.color, 14);
+    if (this.enlightenedChain >= 4) {
+      this.spawnParticles(worldX, worldY, '#ffffff', 8);
+    }
+    this.addFloatingText(worldX, worldY - 16, `${tier.label} +${bonus}`, tier.color);
   }
 
   private releaseUnsupportedPickupsInRegion(
@@ -3200,6 +3230,7 @@ export class DiggerGameEngine {
       goldRushTimer: this.goldRushTimer,
       moonshineTimer: this.moonshineTimer,
       nauseaTimer: this.nauseaTimer,
+      enlightenedChain: this.enlightenedChain,
       shakeAmount: this.shakeAmount,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
@@ -3250,6 +3281,7 @@ export class DiggerGameEngine {
       nauseaTimer: this.nauseaTimer,
       enlightenedStreakSeconds: this.currentEnlightenedSeconds,
       longestEnlightenedSeconds: this.longestEnlightenedSeconds,
+      enlightenedChain: this.enlightenedChain,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,

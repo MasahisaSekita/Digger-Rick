@@ -31,6 +31,7 @@ const INITIAL_HUD: HudSnapshot = {
   nauseaTimer: 0,
   enlightenedStreakSeconds: 0,
   longestEnlightenedSeconds: 0,
+  enlightenedChain: 0,
   goldRushCharge: 0,
   goldRushTimer: 0,
   nearEscapeHatch: false,

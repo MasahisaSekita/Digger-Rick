@@ -13,6 +13,7 @@ import {
   SUB_SIZE,
   SURFACE_GROUND_ROW,
   TILE_SIZE,
+  getEnlightenedChainTier,
   getStratumForDepth,
 } from './constants';
 import {
@@ -432,6 +433,7 @@ function renderWorldScene(
       : 0,
     nauseaIntensity,
     state.storedFlares,
+    state.enlightenedChain,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
@@ -4829,6 +4831,7 @@ function drawPlayer(
   moonshineIntensity: number,
   nauseaIntensity: number,
   storedFlares: number,
+  enlightenedChain: number,
   time: number,
   death: DeathSequence | null
 ): void {
@@ -5092,6 +5095,36 @@ function drawPlayer(
       ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  // Enlightened Chain Multiplier badge above Rick's head (color progresses x2 -> x3 -> x4 -> x5+)
+  if (moonshineIntensity > 0 && nauseaIntensity > 0 && enlightenedChain >= 2 && !death) {
+    const tier = getEnlightenedChainTier(enlightenedChain);
+    const bobY = -38 + Math.sin(time * 8.5) * 1.6;
+    const badgeScale =
+      enlightenedChain >= 5 ? 1.06 + Math.sin(time * 14) * 0.05 : 1;
+    const text = `x${enlightenedChain}`;
+
+    ctx.save();
+    ctx.translate(0, bobY);
+    ctx.scale(badgeScale, badgeScale);
+    ctx.font = '900 11px ui-monospace, SFMono-Regular, monospace';
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 12;
+    const ph = 16;
+
+    ctx.fillStyle = tier.bg;
+    ctx.beginPath();
+    ctx.roundRect(-pw / 2, -ph / 2, pw, ph, 999);
+    ctx.fill();
+    ctx.strokeStyle = tier.border;
+    ctx.lineWidth = enlightenedChain >= 5 ? 2 : 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = tier.color;
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 0, 3.8);
+    ctx.restore();
   }
 
   // Tool: Jackhammer when upgrade is active, otherwise Rick's trusty shovel
