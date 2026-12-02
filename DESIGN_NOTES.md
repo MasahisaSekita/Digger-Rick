@@ -53,8 +53,14 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 9. **Buried Structures & Open Biomes / Caverns:**
    - Embedded visual/structural silhouettes while digging through earth (e.g. buried stone building outlines and columns framed inside contrasting softer earth in Ancient Ruins so you discover shapes naturally as you dig without changing digging feel).
    - Giant fossilized skeleton structures and larger open subterranean caverns—especially in Hollow Earth, including full open cavern chambers featuring subterranean trees and giant mushrooms (both spawning generous clusters of collectible shrooms).
-10. **More Biomes:** Expand the underground progression and deep-cycle pool with additional distinct strata beyond the current 7 zones.
+10. **More Biomes:** Expand the underground progression and deep-cycle pool with additional distinct strata beyond the current 7 zones:
+    - **Flesh / Body-Horror ("MeatCanyon ARG"-style) Biome:** Uncanny, grotesque fleshy subterranean organic biome inspired by surreal horror/MeatCanyon ARG aesthetics.
+    - **Secret Underground Alien / Lizard-People Station:** A sleek, sterile sci-fi subterranean complex full of lizard people, structured as deliberate metallic corridors and small connected rooms rather than traditional rough-dug earth/cavern generation.
 11. **Terraria-Style Varied Terrain & Loot Pockets:** Add organic multi-material terrain layering and occasional natural open pockets/chambers scattered through the earth with loot, pickups, or props lying inside.
+12. **Unique & Funny Biome Environmental Props / Easter Eggs:** Add a ton more distinct, humorous static details and minor interactive critters that randomly appear as you dig through each zone:
+    - **Infernal Core (Hell):** Buried/background gag scenes like someone comically being tormented, glowing chalk/brimstone pentagrams, etc.
+    - **Hollow Earth / Underworld:** Small harmless critters scuttling along open cavern floors that Rick can stomp/crush to bits while dropping down.
+    - **Ancient Ruins:** Brainstorm unique humorous/curious buried relics, statues, murals, or trapped/forgotten temple gags specific to the ruins.
 
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
