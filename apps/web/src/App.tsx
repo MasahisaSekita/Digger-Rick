@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DeathIllustration } from './components/DeathIllustration';
 import { FloatingHudBar, LiveRunPanel } from './components/LiveHud';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS } from './game/constants';
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  CAUSE_LABELS,
+  COMBO_WINDOW_SECONDS,
+} from './game/constants';
 import { DiggerGameEngine } from './game/engine';
 import {
   DEATH_CAUSE_META,
@@ -19,6 +24,8 @@ const INITIAL_HUD: HudSnapshot = {
   score: 0,
   combo: 1,
   maxCombo: 1,
+  comboTimer: 0,
+  comboMaxTimer: COMBO_WINDOW_SECONDS,
   durationSeconds: 0,
   suspicion: 0,
   heatDistanceMeters: 3,

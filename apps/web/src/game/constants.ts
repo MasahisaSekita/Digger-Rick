@@ -64,6 +64,80 @@ export const ENLIGHTENED_DURATION = 10;
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_CLUTCH_WINDOW = 2.0;
 export const GOLD_RUSH_CLUTCH_EXTEND = 0.3;
+export const MAX_COMBO_MULTIPLIER = 5;
+export const COMBO_WINDOW_SECONDS = 2.2;
+
+export interface ComboStyleTier {
+  level: number;
+  grade: string;
+  title: string;
+  color: string;
+  accent: string;
+  border: string;
+  bg: string;
+  glow: string;
+}
+
+export function getComboStyleTier(combo: number): ComboStyleTier {
+  const level = Math.max(1, Math.min(MAX_COMBO_MULTIPLIER, Math.floor(combo)));
+  switch (level) {
+    case 5:
+      return {
+        level: 5,
+        grade: '5x',
+        title: "SMOKIN' RICK!!",
+        color: '#fef08a',
+        accent: '#f472b6',
+        border: 'rgba(250, 204, 21, 0.92)',
+        bg: 'linear-gradient(135deg, rgba(88, 28, 135, 0.92), rgba(159, 18, 57, 0.92))',
+        glow: '0 6px 24px rgba(232, 121, 249, 0.45), 0 0 18px rgba(250, 204, 21, 0.38)',
+      };
+    case 4:
+      return {
+        level: 4,
+        grade: '4x',
+        title: 'HELLBENT!',
+        color: '#fda4af',
+        accent: '#f43f5e',
+        border: 'rgba(251, 113, 133, 0.85)',
+        bg: 'linear-gradient(135deg, rgba(69, 10, 26, 0.92), rgba(127, 29, 29, 0.9))',
+        glow: '0 4px 18px rgba(244, 63, 94, 0.38)',
+      };
+    case 3:
+      return {
+        level: 3,
+        grade: '3x',
+        title: 'BONE SHAKER',
+        color: '#fde68a',
+        accent: '#f59e0b',
+        border: 'rgba(245, 158, 11, 0.82)',
+        bg: 'linear-gradient(135deg, rgba(69, 26, 3, 0.9), rgba(120, 53, 15, 0.88))',
+        glow: '0 4px 16px rgba(245, 158, 11, 0.32)',
+      };
+    case 2:
+      return {
+        level: 2,
+        grade: '2x',
+        title: 'DIRTY WORK',
+        color: '#bae6fd',
+        accent: '#38bdf8',
+        border: 'rgba(56, 189, 248, 0.78)',
+        bg: 'linear-gradient(135deg, rgba(12, 34, 58, 0.9), rgba(15, 23, 42, 0.9))',
+        glow: '0 4px 14px rgba(56, 189, 248, 0.28)',
+      };
+    default:
+      return {
+        level: 1,
+        grade: '1x',
+        title: 'DIGGING IN',
+        color: '#cbd5e1',
+        accent: '#94a3b8',
+        border: 'rgba(100, 116, 139, 0.6)',
+        bg: 'rgba(15, 23, 42, 0.88)',
+        glow: 'none',
+      };
+  }
+}
 
 export interface EnlightenedChainTier {
   color: string;

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {
   GOLD_RUSH_DURATION,
   MAX_STORED_FLARES,
+  getComboStyleTier,
   getEnlightenedChainTier,
 } from '../game/constants';
 import type { HudSnapshot } from '../game/types';
@@ -82,77 +83,129 @@ export function FloatingHudBar({
   if (hud.phase === 'title') return null;
 
   const flaresReady = hud.storedFlares > 0;
+  const showComboStyle =
+    (hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') && hud.combo >= 2;
+  const styleTier = getComboStyleTier(hud.combo);
+  const styleMeterPct =
+    hud.comboMaxTimer > 0
+      ? Math.max(0, Math.min(100, Math.round((hud.comboTimer / hud.comboMaxTimer) * 100)))
+      : 0;
 
   return (
-    <div className="hud-bar">
-      <div className="hud-pill">
-        <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
-        <span style={{ color: '#94a3b8', marginLeft: 6 }}>{hud.stratumLabel}</span>
+    <>
+      <div className="hud-bar">
+        <div className="hud-pill">
+          <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
+          <span style={{ color: '#94a3b8', marginLeft: 6 }}>{hud.stratumLabel}</span>
+        </div>
+
+        <div className="hud-actions">
+          {(hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') && (
+            <button
+              type="button"
+              className={`icon-btn hud-flare-chip ${flaresReady ? 'ready' : ''}`}
+              title="Flares — press Space to throw (stores up to 2; 3rd auto-throws)"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onThrowFlare();
+              }}
+            >
+              <span>Flares</span>
+              <span className="hud-flare-icons">
+                {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
+                  <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
+                ))}
+              </span>
+              <span className="hud-flare-count">
+                {hud.storedFlares}/{MAX_STORED_FLARES}
+              </span>
+            </button>
+          )}
+          {hud.nearEscapeHatch && hud.phase === 'playing' && (
+            <button
+              className="icon-btn"
+              style={{ background: '#059669', color: '#ecfdf5', borderColor: '#34d399' }}
+              onClick={onEscape}
+            >
+              Escape [E]
+            </button>
+          )}
+          <button
+            className="icon-btn"
+            title="Switch between Mouse + Keyboard and Keyboard Only controls"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleControlMode();
+            }}
+          >
+            {hud.controlMode === 'keyboard' ? 'Keys Only' : 'Mouse+Keys'}
+          </button>
+          <button
+            className="icon-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleMute();
+            }}
+          >
+            {hud.muted ? 'Unmute' : 'Sound'}
+          </button>
+          {(hud.phase === 'playing' || hud.phase === 'paused') && (
+            <button
+              className="icon-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTogglePause();
+              }}
+            >
+              {hud.phase === 'paused' ? 'Resume' : 'Pause'}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="hud-actions">
-        {(hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') && (
-          <button
-            type="button"
-            className={`icon-btn hud-flare-chip ${flaresReady ? 'ready' : ''}`}
-            title="Flares — press Space to throw (stores up to 2; 3rd auto-throws)"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onThrowFlare();
+      {showComboStyle && (
+        <div className="style-rank-anchor" aria-live="polite">
+          <div
+            key={hud.combo}
+            className={`style-rank-card ${hud.combo >= 5 ? 'is-max' : ''}`}
+            style={{
+              background: styleTier.bg,
+              borderColor: styleTier.border,
+              boxShadow: styleTier.glow,
             }}
           >
-            <span>Flares</span>
-            <span className="hud-flare-icons">
-              {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
-                <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
-              ))}
-            </span>
-            <span className="hud-flare-count">
-              {hud.storedFlares}/{MAX_STORED_FLARES}
-            </span>
-          </button>
-        )}
-        {hud.nearEscapeHatch && hud.phase === 'playing' && (
-          <button
-            className="icon-btn"
-            style={{ background: '#059669', color: '#ecfdf5', borderColor: '#34d399' }}
-            onClick={onEscape}
-          >
-            Escape [E]
-          </button>
-        )}
-        <button
-          className="icon-btn"
-          title="Switch between Mouse + Keyboard and Keyboard Only controls"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleControlMode();
-          }}
-        >
-          {hud.controlMode === 'keyboard' ? 'Keys Only' : 'Mouse+Keys'}
-        </button>
-        <button
-          className="icon-btn"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleMute();
-          }}
-        >
-          {hud.muted ? 'Unmute' : 'Sound'}
-        </button>
-        {(hud.phase === 'playing' || hud.phase === 'paused') && (
-          <button
-            className="icon-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onTogglePause();
-            }}
-          >
-            {hud.phase === 'paused' ? 'Resume' : 'Pause'}
-          </button>
-        )}
-      </div>
-    </div>
+            <div className="style-rank-row">
+              <span
+                className="style-rank-grade"
+                style={{
+                  color: styleTier.color,
+                  textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
+                }}
+              >
+                {styleTier.grade}
+              </span>
+              <div className="style-rank-meta">
+                <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
+                  {hud.combo >= 5 ? 'MAX STREAK' : 'STYLE STREAK'}
+                </span>
+                <span className="style-rank-title" style={{ color: styleTier.color }}>
+                  {styleTier.title}
+                </span>
+              </div>
+            </div>
+            <div className="style-rank-meter-track">
+              <div
+                className="style-rank-meter-fill"
+                style={{
+                  width: `${styleMeterPct}%`,
+                  background: styleTier.accent,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -168,7 +221,11 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
     <div className="panel">
       <h3 className="panel-heading">
         <span>Live Run</span>
-        {hud.combo > 1 && <span style={{ color: '#fbbf24' }}>{hud.combo}x Combo</span>}
+        {hud.combo > 1 && (
+          <span style={{ color: getComboStyleTier(hud.combo).color }}>
+            {hud.combo}x {getComboStyleTier(hud.combo).title}
+          </span>
+        )}
       </h3>
 
       <div className="stat-grid">

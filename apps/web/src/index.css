@@ -263,6 +263,98 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes styleRankPop {
+  0% {
+    transform: scale(1.26) skewX(-6deg);
+  }
+  100% {
+    transform: scale(1) skewX(-6deg);
+  }
+}
+
+.style-rank-anchor {
+  position: absolute;
+  top: 46px;
+  left: 42px;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.style-rank-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 196px;
+  padding: 6px 14px 7px;
+  border-radius: 10px;
+  border: 1.5px solid;
+  transform: skewX(-6deg);
+  animation: styleRankPop 0.24s cubic-bezier(0.22, 1.35, 0.36, 1) both;
+}
+
+.style-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.style-rank-grade {
+  font-size: 32px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.style-rank-card.is-max .style-rank-grade {
+  font-size: 37px;
+}
+
+.style-rank-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.05;
+}
+
+.style-rank-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.style-rank-title {
+  font-size: 14px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.style-rank-card.is-max .style-rank-title {
+  font-size: 15.5px;
+}
+
+.style-rank-meter-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(9, 13, 22, 0.72);
+  overflow: hidden;
+}
+
+.style-rank-meter-fill {
+  height: 100%;
+  transition: width 0.08s linear;
+}
+
 .sidebar {
   width: 340px;
   display: flex;

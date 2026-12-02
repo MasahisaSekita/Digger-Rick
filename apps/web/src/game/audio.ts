@@ -89,6 +89,13 @@ class SoundFX {
   private musicActive = false;
   private musicStep = 0;
   private nextStepTime = 0;
+  private choirRig: {
+    master: GainNode;
+    f1: BiquadFilterNode;
+    f2: BiquadFilterNode;
+    voices: OscillatorNode[];
+  } | null = null;
+  private lastChoirLevel = 1;
 
   isMuted(): boolean {
     return this.muted;
@@ -106,9 +113,15 @@ class SoundFX {
   }
 
   private syncMusicMute(): void {
-    if (this.muted && this.musicBus && this.ctx) {
-      this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
+    if (this.muted && this.ctx) {
+      if (this.musicBus) {
+        this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
+      }
+      if (this.choirRig) {
+        this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
+      }
       this.musicActive = false;
+      this.lastChoirLevel = 1;
     }
   }
 
@@ -616,6 +629,266 @@ class SoundFX {
       nGain.connect(ctx.destination);
       noise.start(now);
     }
+  }
+
+  private ensureChoirRig(ctx: AudioContext) {
+    if (this.choirRig) return this.choirRig;
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+
+    const warmth = ctx.createBiquadFilter();
+    warmth.type = 'lowpass';
+    warmth.frequency.setValueAtTime(1850, ctx.currentTime);
+    warmth.Q.setValueAtTime(0.6, ctx.currentTime);
+
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(480, ctx.currentTime);
+    f1.Q.setValueAtTime(3.0, ctx.currentTime);
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(960, ctx.currentTime);
+    f2.Q.setValueAtTime(4.0, ctx.currentTime);
+
+    const f1Gain = ctx.createGain();
+    f1Gain.gain.setValueAtTime(0.85, ctx.currentTime);
+    const f2Gain = ctx.createGain();
+    f2Gain.gain.setValueAtTime(0.55, ctx.currentTime);
+
+    f1.connect(f1Gain);
+    f2.connect(f2Gain);
+    f1Gain.connect(warmth);
+    f2Gain.connect(warmth);
+    warmth.connect(master);
+    master.connect(ctx.destination);
+
+    // Subtle ensemble vibrato LFO shared across voices
+    const vibrato = ctx.createOscillator();
+    const vibratoGain = ctx.createGain();
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(5.1, ctx.currentTime);
+    vibratoGain.gain.setValueAtTime(2.6, ctx.currentTime);
+    vibrato.connect(vibratoGain);
+    vibrato.start(ctx.currentTime);
+
+    const baseFreqs = [146.83, 220.0, 293.66, 349.23];
+    const detunes = [-5, 4, -6, 6];
+    const voices = baseFreqs.map((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : idx % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.detune.setValueAtTime(detunes[idx], ctx.currentTime);
+      vibratoGain.connect(osc.frequency);
+
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(idx === 0 ? 0.34 : 0.25, ctx.currentTime);
+      osc.connect(vGain);
+      vGain.connect(f1);
+      vGain.connect(f2);
+      osc.start(ctx.currentTime);
+      return osc;
+    });
+
+    this.choirRig = { master, f1, f2, voices };
+    return this.choirRig;
+  }
+
+  /**
+   * Persistent low-CPU orchestral choir bed that swells louder and brighter
+   * as Rick's multiplier rises from 2x up to 5x.
+   */
+  updateStreakChoir(combo: number): void {
+    const level = this.muted ? 1 : Math.max(1, Math.min(5, Math.floor(combo)));
+    if (level === this.lastChoirLevel) return;
+
+    if (level <= 1) {
+      this.lastChoirLevel = 1;
+      if (this.choirRig && this.ctx) {
+        this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.16);
+      }
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const rig = this.ensureChoirRig(ctx);
+    const now = ctx.currentTime;
+    this.lastChoirLevel = level;
+
+    const volumeByLevel: Record<number, number> = {
+      2: 0.042,
+      3: 0.088,
+      4: 0.145,
+      5: 0.21,
+    };
+    const chordByLevel: Record<number, readonly [number, number, number, number]> = {
+      2: [146.83, 220.0, 293.66, 220.0 * 1.006], // Open dark D3-A3-D4
+      3: [146.83, 220.0, 293.66, 349.23], // Cathedral Dm (F4 harmony)
+      4: [174.61, 261.63, 349.23, 440.0], // Rising dramatic Fmaj (A4 soprano)
+      5: [146.83, 220.0, 369.99, 587.33], // Triumphant bright Dmaj climax (D5 soprano)
+    };
+    const formantsByLevel: Record<number, readonly [number, number]> = {
+      2: [450, 900], // Warm dark "Ooooh"
+      3: [540, 1020], // Swelling "Ooh-Aah"
+      4: [620, 1140], // Open dramatic "Aah"
+      5: [720, 1280], // Radiant full orchestral "AAAH!"
+    };
+
+    const targetVol = volumeByLevel[level] ?? 0.04;
+    const chord = chordByLevel[level] ?? chordByLevel[2];
+    const [f1Freq, f2Freq] = formantsByLevel[level] ?? formantsByLevel[2];
+
+    rig.master.gain.setTargetAtTime(targetVol, now, 0.14);
+    rig.f1.frequency.setTargetAtTime(f1Freq, now, 0.18);
+    rig.f2.frequency.setTargetAtTime(f2Freq, now, 0.18);
+    for (let i = 0; i < rig.voices.length; i++) {
+      rig.voices[i].frequency.setTargetAtTime(chord[i], now, 0.09);
+    }
+  }
+
+  /**
+   * Valorant-style escalating streak rank sting (2x..4x) culminating in a
+   * triumphant Ace fanfare jingle when reaching 5x!
+   */
+  playComboStep(combo: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const level = Math.max(2, Math.min(5, Math.floor(combo)));
+    const now = ctx.currentTime;
+
+    // Punchy low impact pulse scaled with multiplier rank
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(level === 5 ? 165 : 110 + (level - 2) * 16, now);
+    sub.frequency.exponentialRampToValueAtTime(40, now + (level === 5 ? 0.28 : 0.14));
+    subGain.gain.setValueAtTime(level === 5 ? 0.22 : 0.11 + (level - 2) * 0.025, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + (level === 5 ? 0.3 : 0.16));
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + (level === 5 ? 0.32 : 0.17));
+
+    if (level < 5) {
+      // Escalating crystalline kill-banner chime per rank (2x -> 3x -> 4x)
+      const tierNotes: Record<number, readonly number[]> = {
+        2: [523.25, 783.99],
+        3: [587.33, 880.0, 1174.66],
+        4: [659.25, 880.0, 1174.66, 1318.51],
+      };
+      const notes = tierNotes[level];
+      const sustain = 0.2 + (level - 2) * 0.08;
+      notes.forEach((freq, idx) => {
+        const startT = now + idx * 0.032;
+        const osc = ctx.createOscillator();
+        const over = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        over.type = 'sine';
+        osc.frequency.setValueAtTime(freq * 0.994, startT);
+        osc.frequency.exponentialRampToValueAtTime(freq, startT + 0.025);
+        over.frequency.setValueAtTime(freq * 2, startT);
+
+        const amp = (0.085 + (level - 2) * 0.015) * Math.pow(0.88, idx);
+        gain.gain.setValueAtTime(0.001, startT);
+        gain.gain.linearRampToValueAtTime(amp, startT + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, startT + sustain);
+
+        const overGain = ctx.createGain();
+        overGain.gain.setValueAtTime(0.28, startT);
+
+        osc.connect(gain);
+        over.connect(overGain);
+        overGain.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(startT);
+        over.start(startT);
+        osc.stop(startT + sustain + 0.02);
+        over.stop(startT + sustain + 0.02);
+      });
+
+      if (level === 4) {
+        const noise = this.createNoiseSource(ctx, 0.16, 0.55);
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.setValueAtTime(2.4, now);
+        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.exponentialRampToValueAtTime(3400, now + 0.16);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.075, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(ctx.destination);
+        noise.start(now);
+      }
+      return;
+    }
+
+    // 5x ACE Climax: triumphant multi-voice Valorant-style fanfare jingle!
+    const fanfareSteps: ReadonlyArray<{ offset: number; freqs: readonly number[]; dur: number }> = [
+      { offset: 0.0, freqs: [440.0, 587.33], dur: 0.14 },
+      { offset: 0.075, freqs: [587.33, 739.99], dur: 0.14 },
+      { offset: 0.15, freqs: [739.99, 880.0], dur: 0.16 },
+      { offset: 0.23, freqs: [587.33, 880.0, 1174.66, 1479.98], dur: 0.68 },
+    ];
+
+    fanfareSteps.forEach((step, stepIdx) => {
+      const t = now + step.offset;
+      const isFinalChord = stepIdx === fanfareSteps.length - 1;
+      step.freqs.forEach((freq, voiceIdx) => {
+        const bell = ctx.createOscillator();
+        const shimmer = ctx.createOscillator();
+        const gain = ctx.createGain();
+        bell.type = isFinalChord ? 'triangle' : 'sawtooth';
+        shimmer.type = 'sine';
+        bell.frequency.setValueAtTime(freq, t);
+        shimmer.frequency.setValueAtTime(freq * 2, t);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(isFinalChord ? 3800 : 2400, t);
+        filter.frequency.exponentialRampToValueAtTime(1500, t + step.dur);
+
+        const shimmerGain = ctx.createGain();
+        shimmerGain.gain.setValueAtTime(isFinalChord ? 0.35 : 0.18, t);
+
+        const amp = (isFinalChord ? 0.095 : 0.075) * Math.pow(0.86, voiceIdx);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(amp, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + step.dur);
+
+        bell.connect(filter);
+        shimmer.connect(shimmerGain);
+        shimmerGain.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        bell.start(t);
+        shimmer.start(t);
+        bell.stop(t + step.dur + 0.02);
+        shimmer.stop(t + step.dur + 0.02);
+      });
+    });
+
+    // Crisp airy ACE shimmer sweep
+    const sweep = this.createNoiseSource(ctx, 0.28, 0.52);
+    const sweepFilter = ctx.createBiquadFilter();
+    sweepFilter.type = 'bandpass';
+    sweepFilter.Q.setValueAtTime(2.8, now + 0.16);
+    sweepFilter.frequency.setValueAtTime(1800, now + 0.16);
+    sweepFilter.frequency.exponentialRampToValueAtTime(5200, now + 0.42);
+    const sweepGain = ctx.createGain();
+    sweepGain.gain.setValueAtTime(0.11, now + 0.16);
+    sweepGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    sweep.connect(sweepFilter);
+    sweepFilter.connect(sweepGain);
+    sweepGain.connect(ctx.destination);
+    sweep.start(now + 0.16);
   }
 
   playBoreBlast(): void {
