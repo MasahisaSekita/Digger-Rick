@@ -66,6 +66,11 @@ export const NAUSEA_DURATION = 7.0;
 export const SHARP_EDGE_DURATION = 7.5;
 export const FLARE_BLIND_DURATION = 5.5;
 export const HANGOVER_DURATION = 15.0;
+export const TAR_BLIND_DURATION = 4.0;
+export const TAR_FIRE_DURATION = 5.0;
+export const SHOCK_WINDUP_DURATION = 0.85;
+export const SHOCK_STUN_DURATION = 1.05;
+export const SHOCK_RADIUS_PX = TILE_SIZE * 2.25;
 export const MAX_ENLIGHTENED_CHAIN = 5;
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_CLUTCH_WINDOW = 2.0;
@@ -310,6 +315,15 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       'Good news: you cleared the boulders. Bad news: also your boots.',
       "The mob didn't even have to pull a trigger for that one.",
       'That fuse was shorter than a Monday morning temper.',
+    ],
+  },
+  tar_fire: {
+    title: 'Roasted in Blazing Tar',
+    quips: [
+      'Turns out TNT and subterranean crude oil make a very lively barbecue.',
+      'Note to self: Bore Charges are safer around pitch-black tar pits.',
+      'The stone survived the fire. Your overalls did not.',
+      'Extra crispy at the bottom of Infernal Core.',
     ],
   },
   falling_rubble: {

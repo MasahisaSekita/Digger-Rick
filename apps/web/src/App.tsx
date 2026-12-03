@@ -37,6 +37,8 @@ const INITIAL_HUD: HudSnapshot = {
   hangoverTimer: 0,
   pukeTimer: 0,
   flinchTimer: 0,
+  tarBlindTimer: 0,
+  shockTimer: 0,
   goldRushCharge: 0,
   goldRushTimer: 0,
   nearEscapeHatch: false,

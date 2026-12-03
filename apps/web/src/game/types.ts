@@ -43,7 +43,9 @@ export type TileType =
   | 'bore_bomb'
   | 'moonshine'
   | 'mushroom'
-  | 'bounce_cap';
+  | 'bounce_cap'
+  | 'tar_oil'
+  | 'shock_relic';
 
 export interface Tile {
   type: TileType;
@@ -51,8 +53,10 @@ export interface Tile {
   maxHp: number;
   /** Visual variant index (0-3) for subtle texture variety */
   variant: number;
-  /** Countdown in seconds when triggered (e.g. dynamite fuse or unstable gravel) */
+  /** Countdown in seconds when triggered (e.g. dynamite fuse, gravel, or shock_relic wind-up) */
   fuseTimer?: number;
+  /** Remaining seconds of burning surface fire ignited when TNT blasts tar_oil */
+  fireTimer?: number;
   /** Phase offset for cyclical steam vents */
   steamPhase?: number;
   /** Direction this steam_pipe vents steam when that side is open */
@@ -79,6 +83,7 @@ export type CauseOfEnd =
   | 'cave_in'
   | 'steam_pipe'
   | 'dynamite'
+  | 'tar_fire'
   | 'falling_rubble'
   | 'escaped';
 
@@ -146,6 +151,8 @@ export interface HudSnapshot {
   hangoverTimer: number; // >0 cooldown after Enlightened ends before re-entering Enlightened
   pukeTimer: number; // >0 brief reaction when consuming booze/shrooms during Hangover
   flinchTimer: number; // >0 brief startled reaction on grace hit-save or nearby TNT blast
+  tarBlindTimer: number; // >0 heavy tar-splatter blindness duration
+  shockTimer: number; // >0 stun freeze duration from Ancient Ruins shock relic
   nearEscapeHatch: boolean;
   checkpointsReached: number;
   obstaclesCleared: number;
@@ -318,6 +325,16 @@ export interface TouchStickState {
   currentY: number;
 }
 
+export interface ShockArcEffect {
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  hitPlayer: boolean;
+  timer: number;
+  duration: number;
+}
+
 export interface RenderState {
   phase: GamePhase;
   introBeat: number;
@@ -341,6 +358,8 @@ export interface RenderState {
   enlightenedChain: number;
   hangoverTimer: number;
   pukeTimer: number;
+  tarBlindTimer: number;
+  shockTimer: number;
   shakeAmount: number;
   particles: Particle[];
   floatingTexts: FloatingText[];
@@ -361,5 +380,6 @@ export interface RenderState {
   ricochetBullets: RicochetBullet[];
   boreBlasts: BoreBlastEffect[];
   tntBlasts: TntBlastEffect[];
+  shockArcs: ShockArcEffect[];
   touchStick: TouchStickState;
 }

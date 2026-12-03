@@ -12,6 +12,8 @@ export interface RickStatusPortraitProps {
   hangoverTimer: number;
   pukeTimer: number;
   flinchTimer: number;
+  tarBlindTimer: number;
+  shockTimer: number;
   sharpEdgeTimer: number;
   suspicion: number;
   mobAlerted: boolean;
@@ -20,6 +22,7 @@ export interface RickStatusPortraitProps {
 type PortraitMood =
   | 'dead'
   | 'puking'
+  | 'shocked'
   | 'flinch'
   | 'hangover'
   | 'enlightened'
@@ -32,6 +35,7 @@ type PortraitMood =
 function resolveMood(p: RickStatusPortraitProps): PortraitMood {
   if (p.phase === 'dying' || p.phase === 'gameover') return 'dead';
   if (p.pukeTimer > 0) return 'puking';
+  if (p.shockTimer > 0) return 'shocked';
   if (p.flinchTimer > 0) return 'flinch';
   if (p.enlightenedActive || (p.moonshineTimer > 0 && p.nauseaTimer > 0)) return 'enlightened';
   if (p.hangoverTimer > 0) return 'hangover';
@@ -59,6 +63,13 @@ const MOOD_THEME: Record<
     bgBot: '#0d1908',
     glow: '0 0 14px rgba(132, 204, 22, 0.5)',
     label: 'SICK!',
+  },
+  shocked: {
+    border: 'rgba(34, 211, 238, 0.96)',
+    bgTop: '#083344',
+    bgBot: '#04121b',
+    glow: '0 0 16px rgba(34, 211, 238, 0.65)',
+    label: 'ZAPPED!',
   },
   flinch: {
     border: 'rgba(251, 146, 60, 0.98)',
@@ -176,6 +187,10 @@ function drawPortraitFrame(
     ox = Math.sin(time * 36) * 0.8;
     oy = 2;
     rot = 0.09;
+  } else if (mood === 'shocked') {
+    ox = Math.sin(time * 66) * 1.9;
+    oy = Math.cos(time * 58) * 1.2;
+    rot = Math.sin(time * 48) * 0.08;
   } else if (mood === 'flinch') {
     ox = Math.sin(time * 54) * 1.6;
     oy = Math.cos(time * 47) * 1.0 - 0.8;
@@ -205,9 +220,13 @@ function drawPortraitFrame(
   ctx.fillRect(-15, 14, 5, 3);
   ctx.fillRect(10, 15, 4, 2.5);
 
-  // Skin tone (weathered gravedigger tan or sickly green)
+  // Skin tone (weathered gravedigger tan, cyan-shocked, or sickly green)
   const skinColor =
-    mood === 'puking'
+    mood === 'shocked'
+      ? Math.sin(time * 50) > 0
+        ? '#cffafe'
+        : '#22d3ee'
+      : mood === 'puking'
       ? '#84cc16'
       : mood === 'hangover'
       ? '#a9c96b'
@@ -348,7 +367,7 @@ function drawPortraitFrame(
       ctx.lineTo(ex - 2.6, eyeY + 2.6);
       ctx.stroke();
     }
-  } else if (mood === 'flinch') {
+  } else if (mood === 'flinch' || mood === 'shocked') {
     // Wide startled eyes with pinprick pupils + high shocked eyebrows
     for (const ex of [leftX, rightX]) {
       ctx.fillStyle = '#ffffff';
@@ -593,7 +612,7 @@ function drawPortraitFrame(
   ctx.stroke();
 
   // Mouth & dramatic puke cascade beneath mustache
-  if (mood === 'flinch') {
+  if (mood === 'flinch' || mood === 'shocked') {
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.ellipse(0, 8.8, 3.6, 3.0, 0, 0, Math.PI * 2);
@@ -729,7 +748,35 @@ function drawPortraitFrame(
     }
   }
 
+  // Crackling lightning around shocked Rick
+  if (mood === 'shocked') {
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-18, -14);
+    ctx.lineTo(-12, -5);
+    ctx.lineTo(-19, 3);
+    ctx.moveTo(18, -12);
+    ctx.lineTo(13, -3);
+    ctx.lineTo(19, 6);
+    ctx.stroke();
+  }
+
   ctx.restore();
+
+  // Messy crude-tar smudges on portrait whenever tarBlindTimer is active (including Enlightened!)
+  if (p.tarBlindTimer > 0 && mood !== 'dead') {
+    const tarAlpha = Math.min(0.92, p.tarBlindTimer / 1.2);
+    ctx.fillStyle = `rgba(9, 9, 11, ${tarAlpha.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(14, 18, 7.5, 0, Math.PI * 2);
+    ctx.arc(40, 31, 6.2, 0, Math.PI * 2);
+    ctx.arc(21, 39, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(11, 18, 3.5, 11);
+    ctx.fillRect(38, 31, 3, 9);
+  }
+
   ctx.restore();
 }
 

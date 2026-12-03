@@ -44,7 +44,8 @@ export function isDestructibleTile(type: TileType): boolean {
     type === 'root' ||
     type === 'coffin' ||
     type === 'gravel' ||
-    type === 'dynamite'
+    type === 'dynamite' ||
+    type === 'tar_oil'
   );
 }
 
@@ -428,6 +429,7 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
       return { type, hp: 2, maxHp: 2, variant, subMask: SUB_FULL_MASK };
     case 'root':
     case 'coffin':
+    case 'tar_oil':
       return { type, hp: 2, maxHp: 2, variant };
     case 'rock':
       return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
@@ -450,6 +452,7 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'pipe':
     case 'boulder':
     case 'crypt_brick':
+    case 'shock_relic':
     default:
       return {
         type,
@@ -829,10 +832,10 @@ export class WorldGenerator {
       row.push(this.pickTileForStratum(stratum, rowIndex, col));
     }
 
-    // Never stack boulders directly underneath another indestructible tile (prevents unjumpable 2-high pillars)
+    // Never stack boulders or shock relics directly underneath another indestructible tile (prevents unjumpable 2-high pillars)
     if (this.prevRow) {
       for (let col = 0; col < GRID_COLS; col++) {
-        if (row[col].type === 'boulder' && !isPassableOrBreakable(this.prevRow[col].type)) {
+        if (!isPassableOrBreakable(row[col].type) && !isPassableOrBreakable(this.prevRow[col].type)) {
           row[col] = createTile(this.baseFillForStratum(stratum), this.rng);
         }
       }
@@ -1330,7 +1333,8 @@ export class WorldGenerator {
       if (roll < 0.12) return createTile('empty', this.rng);
       if (roll < 0.22) return createTile('coffin', this.rng);
       if (roll < 0.29) return createTile('gravel', this.rng);
-      if (roll < 0.37) return createTile('boulder', this.rng);
+      if (roll < 0.345) return createTile('boulder', this.rng);
+      if (roll < 0.37) return createTile('shock_relic', this.rng);
       if (roll < 0.41) return createTile('dynamite', this.rng);
       if (roll < 0.48) return createTile('loot', this.rng);
       if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
@@ -1362,7 +1366,8 @@ export class WorldGenerator {
       if (roll < 0.41) return createTile('dynamite', this.rng);
       if (roll < 0.465) return createTile('loot', this.rng);
       if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
-      if (roll < 0.63) return createTile('rock', this.rng);
+      if (roll < 0.51) return createTile('tar_oil', this.rng);
+      if (roll < 0.65) return createTile('rock', this.rng);
       return createTile('hellstone', this.rng);
     }
 

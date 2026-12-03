@@ -8,6 +8,8 @@ import {
   MOONSHINE_DURATION,
   NAUSEA_DURATION,
   SHARP_EDGE_DURATION,
+  SHOCK_STUN_DURATION,
+  TAR_BLIND_DURATION,
   getEnlightenedChainTier,
 } from '../game/constants';
 import type { HudSnapshot } from '../game/types';
@@ -187,6 +189,28 @@ function buildActiveEffectBars(
     });
   }
 
+  if (hud.shockTimer > 0) {
+    bars.push({
+      id: 'shock_stun',
+      label: 'SHOCKED!',
+      timeText: `${hud.shockTimer.toFixed(1)}s`,
+      pct: clampPct(hud.shockTimer, SHOCK_STUN_DURATION),
+      color: '#67e8f9',
+      fill: '#06b6d4',
+    });
+  }
+
+  if (hud.tarBlindTimer > 0) {
+    bars.push({
+      id: 'tar_blind',
+      label: 'TAR BLIND',
+      timeText: `${hud.tarBlindTimer.toFixed(1)}s`,
+      pct: clampPct(hud.tarBlindTimer, TAR_BLIND_DURATION),
+      color: '#fdba74',
+      fill: '#78350f',
+    });
+  }
+
   if (!showEnlightenedStreak && hud.hangoverTimer > 0) {
     bars.push({
       id: 'hangover',
@@ -244,6 +268,8 @@ export function FloatingHudBar({
             hangoverTimer={hud.hangoverTimer}
             pukeTimer={hud.pukeTimer}
             flinchTimer={hud.flinchTimer}
+            tarBlindTimer={hud.tarBlindTimer}
+            shockTimer={hud.shockTimer}
             sharpEdgeTimer={hud.sharpEdgeTimer}
             suspicion={hud.suspicion}
             mobAlerted={hud.mobAlerted}

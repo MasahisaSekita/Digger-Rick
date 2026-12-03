@@ -196,6 +196,22 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
+        {cause === 'tar_fire' && (
+          <g>
+            {/* Charred hellstone blocks + burning tar pool & flames */}
+            <rect x="44" y="88" width="152" height="24" rx="4" fill="#3f1010" stroke="#1c0505" strokeWidth="2" />
+            <ellipse cx="120" cy="88" rx="56" ry="8" fill="#09090b" />
+            <polygon points="74,88 86,44 98,88" fill="#ef4444" />
+            <polygon points="94,88 112,26 128,88" fill="#f97316" />
+            <polygon points="118,88 134,34 150,88" fill="#ef4444" />
+            <polygon points="140,88 154,48 166,88" fill="#fbbf24" />
+            <ellipse cx="164" cy="40" rx="11" ry="4.5" fill="#475569" transform="rotate(20 164 40)" />
+            <text x="120" y="76" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">
+              CRISPY!
+            </text>
+          </g>
+        )}
+
         {cause === 'escaped' && (
           <g>
             {/* Glowing green exit hatch & escape tunnel */}

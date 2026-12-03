@@ -32,6 +32,9 @@ import {
   POWER_BRUSH_RADIUS,
   POWER_SWEEP_RADIUS,
   SHARP_EDGE_DURATION,
+  SHOCK_RADIUS_PX,
+  SHOCK_STUN_DURATION,
+  SHOCK_WINDUP_DURATION,
   SHOVEL_REACH,
   STALL_CREEP_BASE_SPEED,
   STALL_CREEP_MAX_SPEED,
@@ -42,6 +45,8 @@ import {
   SURFACE_GROUND_ROW,
   SURFACE_LOITER_GRACE_SECONDS,
   SURFACE_LOITER_LIMIT_SECONDS,
+  TAR_BLIND_DURATION,
+  TAR_FIRE_DURATION,
   TILE_SIZE,
   getEnlightenedChainTier,
   pickCauseQuip,
@@ -86,6 +91,7 @@ import type {
   PlayerState,
   RicochetBullet,
   RunStats,
+  ShockArcEffect,
   Tile,
   TntBlastEffect,
 } from './types';
@@ -190,6 +196,9 @@ export class DiggerGameEngine {
   private hangoverTimer = 0;
   private pukeTimer = 0;
   private flinchTimer = 0;
+  private tarBlindTimer = 0;
+  private tarSplashCooldown = 0;
+  private shockTimer = 0;
 
   private score = 0;
   private combo = 1;
@@ -222,6 +231,7 @@ export class DiggerGameEngine {
   private ricochetBullets: RicochetBullet[] = [];
   private boreBlasts: BoreBlastEffect[] = [];
   private tntBlasts: TntBlastEffect[] = [];
+  private shockArcs: ShockArcEffect[] = [];
   private pendingChainBlasts: PendingChainBlast[] = [];
   private knockbackVx = 0;
   private mobShotCooldown = 0;
@@ -540,6 +550,9 @@ export class DiggerGameEngine {
     this.hangoverTimer = 0;
     this.pukeTimer = 0;
     this.flinchTimer = 0;
+    this.tarBlindTimer = 0;
+    this.tarSplashCooldown = 0;
+    this.shockTimer = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -568,6 +581,7 @@ export class DiggerGameEngine {
     this.ricochetBullets = [];
     this.boreBlasts = [];
     this.tntBlasts = [];
+    this.shockArcs = [];
     this.pendingChainBlasts = [];
     this.knockbackVx = 0;
     this.mobShotCooldown = 0;
@@ -665,6 +679,19 @@ export class DiggerGameEngine {
     }
     if (this.flinchTimer > 0) {
       this.flinchTimer = Math.max(0, this.flinchTimer - dt);
+    }
+    if (this.tarBlindTimer > 0) {
+      this.tarBlindTimer = Math.max(0, this.tarBlindTimer - dt);
+    }
+    if (this.tarSplashCooldown > 0) {
+      this.tarSplashCooldown = Math.max(0, this.tarSplashCooldown - dt);
+    }
+    if (this.shockTimer > 0) {
+      if (this.isEnlightenedActive() || this.goldRushTimer > 0) {
+        this.shockTimer = 0;
+      } else {
+        this.shockTimer = Math.max(0, this.shockTimer - dt);
+      }
     }
     const prevMoonshine = this.moonshineTimer;
     if (this.moonshineTimer > 0) {
@@ -814,6 +841,14 @@ export class DiggerGameEngine {
   }
 
   private updatePlayerMovement(dt: number): void {
+    if (this.shockTimer > 0) {
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.jumpQueued = false;
+      this.knockbackVx = 0;
+      return;
+    }
+
     let moveDir = 0;
     if (this.controls.left) moveDir -= 1;
     if (this.controls.right) moveDir += 1;
@@ -1204,6 +1239,7 @@ export class DiggerGameEngine {
   }
 
   private handleDigging(_dt: number): void {
+    if (this.shockTimer > 0) return;
     const aimTarget = this.computeAimTarget();
     if (this.digCooldown > 0) return;
 
@@ -1407,6 +1443,9 @@ export class DiggerGameEngine {
           const propCy = r * TILE_SIZE + TILE_SIZE / 2;
           if (Math.hypot(propCx - brushX, propCy - brushY) <= radius + TILE_SIZE * 0.45) {
             hitIndestructible = true;
+            if (tile.type === 'shock_relic') {
+              this.armShockRelic(tile, r, c);
+            }
           }
         }
       }
@@ -1519,6 +1558,9 @@ export class DiggerGameEngine {
     if (!this.canDigTile(tile.type)) {
       soundFx.playDig('clang');
       this.spawnParticles(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, '#94a3b8', 5);
+      if (tile.type === 'shock_relic') {
+        this.armShockRelic(tile, row, col);
+      }
       if (isPower) this.shakeAmount = Math.max(this.shakeAmount, 3);
       return;
     }
@@ -1609,6 +1651,9 @@ export class DiggerGameEngine {
       points = 35;
     } else if (tile.type === 'hellstone') {
       points = 45;
+    } else if (tile.type === 'tar_oil') {
+      points = 50;
+      this.triggerTarBlindness(cx, cy, true);
     } else if (tile.type === 'boulder') {
       points = 60;
       this.addFloatingText(cx, cy, 'BEDROCK CRUSHED!', '#fde047');
@@ -1962,6 +2007,143 @@ export class DiggerGameEngine {
     }
 
     this.nearEscapeHatch = touchingHatch;
+    this.checkAdjacentTileHazards();
+  }
+
+  private checkAdjacentTileHazards(): void {
+    const pad = 4;
+    const minC = Math.max(0, Math.floor((this.player.x - pad) / TILE_SIZE));
+    const maxC = Math.min(GRID_COLS - 1, Math.floor((this.player.x + PLAYER_WIDTH + pad) / TILE_SIZE));
+    const minR = Math.max(SURFACE_GROUND_ROW, Math.floor((this.player.y - pad) / TILE_SIZE));
+    const maxR = Math.min(
+      this.rows.length - 1,
+      Math.floor((this.player.y + PLAYER_HEIGHT + pad) / TILE_SIZE)
+    );
+
+    for (let r = minR; r <= maxR; r++) {
+      const row = this.rows[r];
+      if (!row) continue;
+      for (let c = minC; c <= maxC; c++) {
+        const tile = row[c];
+        if (!tile) continue;
+
+        const tileCx = c * TILE_SIZE + TILE_SIZE / 2;
+        const tileCy = r * TILE_SIZE + TILE_SIZE / 2;
+
+        if (tile.type === 'tar_oil') {
+          this.triggerTarBlindness(tileCx, tileCy, false);
+        } else if (tile.type === 'shock_relic') {
+          this.armShockRelic(tile, r, c);
+        }
+
+        if (tile.fireTimer !== undefined && tile.fireTimer > 0 && isSolidTile(tile.type)) {
+          if (this.isInvulnerable()) {
+            if (this.goldDeflectCooldown <= 0) {
+              this.goldDeflectCooldown = 0.25;
+              this.spawnParticles(
+                this.player.x + PLAYER_WIDTH / 2,
+                this.player.y + PLAYER_HEIGHT / 2,
+                this.goldRushTimer > 0 ? '#fde047' : '#34d399',
+                6
+              );
+            }
+          } else {
+            this.finishRun('tar_fire', tileCx, tileCy);
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  private triggerTarBlindness(x: number, y: number, immediate: boolean): void {
+    if (!immediate && this.tarSplashCooldown > 0) return;
+    this.tarSplashCooldown = 0.85;
+    this.tarBlindTimer = Math.max(this.tarBlindTimer, TAR_BLIND_DURATION);
+    soundFx.playTarSplash();
+    this.spawnParticles(x, y, '#09090b', 10);
+    this.spawnParticles(x, y, '#7c2d12', 5);
+    this.addFloatingText(x, y - 16, 'TAR SPLATTER!', '#fb923c');
+  }
+
+  private armShockRelic(tile: Tile, r: number, c: number): void {
+    if (tile.triggered || tile.fuseTimer !== undefined) return;
+    tile.fuseTimer = SHOCK_WINDUP_DURATION;
+    soundFx.playShockWindup();
+    const cx = c * TILE_SIZE + TILE_SIZE / 2;
+    const cy = r * TILE_SIZE + TILE_SIZE / 2;
+    this.spawnParticles(cx, cy, '#fde047', 6);
+    this.spawnParticles(cx, cy, '#22d3ee', 6);
+    this.addFloatingText(cx, cy - 18, 'RELIC CHARGING!', '#fde047');
+  }
+
+  private dischargeShockRelic(tile: Tile, r: number, c: number): void {
+    tile.fuseTimer = undefined;
+    tile.triggered = true;
+    const cx = c * TILE_SIZE + TILE_SIZE / 2;
+    const cy = r * TILE_SIZE + TILE_SIZE / 2;
+    const px = this.player.x + PLAYER_WIDTH / 2;
+    const py = this.player.y + PLAYER_HEIGHT / 2;
+    const dist = Math.hypot(px - cx, py - cy);
+
+    soundFx.playShockZap();
+    this.spawnParticles(cx, cy, '#67e8f9', 14);
+    this.spawnParticles(cx, cy, '#fde047', 6);
+    this.shakeAmount = Math.max(this.shakeAmount, 4.5);
+
+    const inRange = dist <= SHOCK_RADIUS_PX;
+    const targetAngle = Math.atan2(py - cy, px - cx);
+    this.shockArcs.push({
+      x: cx,
+      y: cy,
+      targetX: inRange ? px : cx + Math.cos(targetAngle) * SHOCK_RADIUS_PX * 0.85,
+      targetY: inRange ? py : cy + Math.sin(targetAngle) * SHOCK_RADIUS_PX * 0.85,
+      hitPlayer: inRange,
+      timer: 0,
+      duration: 0.38,
+    });
+
+    if (!inRange) return;
+
+    // Ignored during Enlightened and/or Gold Rush
+    if (this.isEnlightenedActive() || this.goldRushTimer > 0) {
+      this.spawnParticles(px, py, '#fde047', 8);
+      this.addFloatingText(px, py - 24, 'SHOCK IGNORED!', '#fde047');
+      return;
+    }
+
+    this.shockTimer = Math.max(this.shockTimer, SHOCK_STUN_DURATION);
+    this.flinchTimer = Math.max(this.flinchTimer, 0.55);
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.spawnParticles(px, py, '#22d3ee', 14);
+    this.addFloatingText(px, py - 26, 'ZAPPED! FROZEN!', '#67e8f9');
+  }
+
+  private igniteSurfacesAroundTar(tarRow: number, tarCol: number): void {
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        const rr = tarRow + dr;
+        const cc = tarCol + dc;
+        if (rr < SURFACE_GROUND_ROW || cc < 0 || cc >= GRID_COLS) continue;
+        if (Math.hypot(dr, dc) > 2.2) continue;
+
+        const target = this.rows[rr]?.[cc];
+        if (!target || !isSolidTile(target.type)) continue;
+        if (target.type === 'escape_hatch' || target.type === 'tar_oil') continue;
+
+        // Only burn exposed block surfaces bordering open air/non-solid space (like Minecraft fire)
+        const hasOpenFace =
+          !isSolidTile(this.rows[rr - 1]?.[cc]?.type ?? 'empty') ||
+          !isSolidTile(this.rows[rr + 1]?.[cc]?.type ?? 'empty') ||
+          !isSolidTile(this.rows[rr]?.[cc - 1]?.type ?? 'empty') ||
+          !isSolidTile(this.rows[rr]?.[cc + 1]?.type ?? 'empty');
+
+        if (hasOpenFace) {
+          target.fireTimer = Math.max(target.fireTimer ?? 0, TAR_FIRE_DURATION);
+        }
+      }
+    }
   }
 
   private updateWorldHazards(dt: number): void {
@@ -2035,6 +2217,29 @@ export class DiggerGameEngine {
           tile.fuseTimer -= dt;
           if (tile.fuseTimer <= 0) {
             tile.fuseTimer = undefined;
+          }
+        }
+
+        // Ancient Ruins shock relic wind-up countdown
+        if (tile.type === 'shock_relic' && tile.fuseTimer !== undefined) {
+          tile.fuseTimer -= dt;
+          if (tile.fuseTimer <= 0) {
+            this.dischargeShockRelic(tile, r, c);
+          }
+        }
+
+        // Surface fire timer from TNT-ignited Infernal Core tar
+        if (tile.fireTimer !== undefined) {
+          tile.fireTimer -= dt;
+          if (tile.fireTimer <= 0 || !isSolidTile(tile.type)) {
+            tile.fireTimer = undefined;
+          } else if (Math.random() < dt * 2.2 && this.particles.length < MAX_PARTICLES) {
+            this.spawnParticles(
+              c * TILE_SIZE + 8 + Math.random() * (TILE_SIZE - 16),
+              r * TILE_SIZE + 4,
+              Math.random() < 0.5 ? '#f97316' : '#fbbf24',
+              1
+            );
           }
         }
 
@@ -2584,6 +2789,7 @@ export class DiggerGameEngine {
 
     // Full 2-tile radial explosion & chain trigger radius
     const blastRadiusTiles = 2.25;
+    const burnedTarCoords: Array<{ r: number; c: number }> = [];
     for (let dr = -3; dr <= 3; dr++) {
       for (let dc = -3; dc <= 3; dc++) {
         const rr = centerRow + dr;
@@ -2644,6 +2850,26 @@ export class DiggerGameEngine {
           continue;
         }
 
+        if (tileDist <= blastRadiusTiles && t.type === 'tar_oil') {
+          this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+          this.obstaclesCleared++;
+          this.score += 30;
+          burnedTarCoords.push({ r: rr, c: cc });
+          this.spawnParticles(
+            cc * TILE_SIZE + TILE_SIZE / 2,
+            rr * TILE_SIZE + TILE_SIZE / 2,
+            '#09090b',
+            8
+          );
+          this.spawnParticles(
+            cc * TILE_SIZE + TILE_SIZE / 2,
+            rr * TILE_SIZE + TILE_SIZE / 2,
+            '#f97316',
+            8
+          );
+          continue;
+        }
+
         if (isBrushCarvableTile(t.type)) {
           const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 2.25);
           if (carved > 0) {
@@ -2654,12 +2880,19 @@ export class DiggerGameEngine {
               this.score += 20;
             }
           }
-        } else if (tileDist <= blastRadiusTiles && (isDestructibleTile(t.type) || t.type === 'boulder')) {
+        } else if (
+          tileDist <= blastRadiusTiles &&
+          (isDestructibleTile(t.type) || t.type === 'boulder' || t.type === 'shock_relic')
+        ) {
           this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.obstaclesCleared++;
           this.score += 20;
         }
       }
+    }
+
+    for (const tarPos of burnedTarCoords) {
+      this.igniteSurfacesAroundTar(tarPos.r, tarPos.c);
     }
 
     if (chainDepth > 0) {
@@ -3035,6 +3268,14 @@ export class DiggerGameEngine {
       }
     }
 
+    for (let i = this.shockArcs.length - 1; i >= 0; i--) {
+      const arc = this.shockArcs[i];
+      arc.timer += dt;
+      if (arc.timer >= arc.duration) {
+        this.shockArcs.splice(i, 1);
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -3154,8 +3395,8 @@ export class DiggerGameEngine {
       this.knockbackVx = pushDir * 240;
       this.player.vy = -270;
       this.player.grounded = false;
-    } else if (cause === 'steam_pipe') {
-      this.player.vy = -210;
+    } else if (cause === 'steam_pipe' || cause === 'tar_fire') {
+      this.player.vy = cause === 'tar_fire' ? -245 : -210;
       this.player.grounded = false;
     } else if (cause === 'spotlight') {
       this.suspicion = 0;
@@ -3253,6 +3494,14 @@ export class DiggerGameEngine {
       soundFx.playSteamVent(true);
       this.spawnParticles(px, py, '#f1f5f9', 24);
       this.addFloatingText(px, py - 24, 'SCALDED!', '#fb7185');
+    } else if (cause === 'tar_fire') {
+      this.player.vx = 0;
+      this.player.vy = -120;
+      this.shakeAmount = 9;
+      soundFx.playExplosion();
+      this.spawnParticles(px, py, '#ef4444', 20);
+      this.spawnParticles(px, py, '#fbbf24', 16);
+      this.addFloatingText(px, py - 24, 'TOASTED!', '#fb923c');
     } else if (cause === 'spotlight') {
       this.player.vx = 0;
       this.player.vy = 0;
@@ -3304,6 +3553,10 @@ export class DiggerGameEngine {
     } else if (death.cause === 'steam_pipe') {
       if (Math.random() < 0.45) {
         this.spawnParticles(px, py - 8, '#e2e8f0', 2);
+      }
+    } else if (death.cause === 'tar_fire') {
+      if (Math.random() < 0.6) {
+        this.spawnParticles(px, py - 6, Math.random() < 0.5 ? '#f97316' : '#fbbf24', 2);
       }
     } else if (death.cause === 'spotlight') {
       this.spotlightX += (px - this.spotlightX) * Math.min(1, dt * 14);
@@ -3549,6 +3802,10 @@ export class DiggerGameEngine {
         return '#3b82f6';
       case 'hellstone':
         return '#dc2626';
+      case 'tar_oil':
+        return '#1c1917';
+      case 'shock_relic':
+        return '#d97706';
       case 'root':
         return '#a16207';
       case 'coffin':
@@ -3594,6 +3851,8 @@ export class DiggerGameEngine {
       enlightenedChain: this.enlightenedChain,
       hangoverTimer: this.hangoverTimer,
       pukeTimer: this.pukeTimer,
+      tarBlindTimer: this.tarBlindTimer,
+      shockTimer: this.shockTimer,
       shakeAmount: this.shakeAmount,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
@@ -3614,6 +3873,7 @@ export class DiggerGameEngine {
       ricochetBullets: this.ricochetBullets,
       boreBlasts: this.boreBlasts,
       tntBlasts: this.tntBlasts,
+      shockArcs: this.shockArcs,
       touchStick: this.touchStick,
     });
   }
@@ -3651,6 +3911,8 @@ export class DiggerGameEngine {
       hangoverTimer: this.hangoverTimer,
       pukeTimer: this.pukeTimer,
       flinchTimer: this.flinchTimer,
+      tarBlindTimer: this.tarBlindTimer,
+      shockTimer: this.shockTimer,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,

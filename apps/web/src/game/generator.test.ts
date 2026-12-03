@@ -496,15 +496,22 @@ describe('WorldGenerator', () => {
     }
     expect(foundVaultInterior).toBe(true);
 
-    // Hollow Earth bounce caps appear cleanly and are passable/non-blocking
+    // Hollow Earth bounce caps, Ancient Ruins geared shock relics & Infernal Core tar blocks spawn cleanly
     let bounceCapCount = 0;
+    let shockRelicCount = 0;
+    let tarOilCount = 0;
     for (let r = 460; r < rows.length; r++) {
       for (const tile of rows[r]) {
         if (tile.type === 'bounce_cap') bounceCapCount++;
+        if (tile.type === 'shock_relic') shockRelicCount++;
+        if (tile.type === 'tar_oil') tarOilCount++;
       }
     }
     expect(isPassableOrBreakable('bounce_cap')).toBe(true);
+    expect(isPassableOrBreakable('tar_oil')).toBe(true);
     expect(bounceCapCount).toBeGreaterThan(0);
+    expect(shockRelicCount).toBeGreaterThan(0);
+    expect(tarOilCount).toBeGreaterThan(0);
   });
 
   it('uses active deep zoneSegments as fallback when reverting Gold Rush bonus tiles', () => {

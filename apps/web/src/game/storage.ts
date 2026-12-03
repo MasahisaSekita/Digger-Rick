@@ -8,6 +8,7 @@ const MAX_DEATH_LOG = 200;
 
 const ALL_CAUSES: readonly CauseOfEnd[] = [
   'dynamite',
+  'tar_fire',
   'spotlight',
   'tommy_gun',
   'cave_in',
@@ -33,6 +34,7 @@ export const DEATH_CAUSE_META: ReadonlyArray<{
   color: string;
 }> = [
   { cause: 'dynamite', label: 'TNT Blast', shortLabel: 'TNT', color: '#ef4444' },
+  { cause: 'tar_fire', label: 'Hellfire Tar', shortLabel: 'Tar Fire', color: '#f97316' },
   { cause: 'spotlight', label: 'Spotlight', shortLabel: 'Spotlight', color: '#facc15' },
   { cause: 'tommy_gun', label: 'Tommy Gun (Lawn)', shortLabel: 'Tommy Gun', color: '#fb7185' },
   { cause: 'cave_in', label: 'Hit Squad', shortLabel: 'Hit Squad', color: '#f97316' },
@@ -58,6 +60,7 @@ export const ZONE_META: ReadonlyArray<{
 export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
   return {
     dynamite: 0,
+    tar_fire: 0,
     spotlight: 0,
     tommy_gun: 0,
     cave_in: 0,
@@ -126,6 +129,7 @@ function normalizeZoneMap(
 function isDeathCause(cause: unknown): cause is Exclude<CauseOfEnd, 'escaped'> {
   return (
     cause === 'dynamite' ||
+    cause === 'tar_fire' ||
     cause === 'spotlight' ||
     cause === 'tommy_gun' ||
     cause === 'cave_in' ||

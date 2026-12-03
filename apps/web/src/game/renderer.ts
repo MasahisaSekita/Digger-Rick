@@ -8,6 +8,7 @@ import {
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
+  SHOCK_RADIUS_PX,
   STRATA_CONFIG,
   SUB_FULL_MASK,
   SUB_RES,
@@ -23,6 +24,7 @@ import {
   getSteamJetReachPx,
   getSteamPipeActiveDirections,
   isEarthTileType,
+  isSolidTile,
   isSubCellSolid,
 } from './generator';
 import type {
@@ -177,6 +179,8 @@ const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   moonshine: 21,
   mushroom: 22,
   bounce_cap: 23,
+  tar_oil: 24,
+  shock_relic: 25,
 };
 
 interface TerrainChunkEntry {
@@ -522,7 +526,11 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     );
   }
 
-  // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain)
+  if (state.tarBlindTimer > 0 && state.phase === 'playing') {
+    drawTarBlindOverlay(ctx, state.time, Math.min(1, state.tarBlindTimer / 1.0));
+  }
+
+  // 11b. Left Depth Gauge UI Fixture (always crisp above darkness/terrain/tar splatter)
   drawDepthGaugeFixture(ctx, state);
 
   // 12. Gold Rush shimmer border, Moonshine/Nausea overlays & Suspicion edge danger pulse
@@ -766,13 +774,15 @@ function renderWorldScene(
     state.enlightenedChain,
     state.hangoverTimer > 0 && !state.enlightenedActive ? state.hangoverTimer : 0,
     state.pukeTimer,
+    state.shockTimer,
     state.time,
     state.phase === 'dying' ? state.deathSequence : null
   );
   drawDiscardedTools(ctx, state);
 
-  // 6b. Directional steam pipe warning puffs & pressurized jets (rendered above tiles so all 4 directions stay visible)
+  // 6b. Directional steam pipe jets & Minecraft-style burning tar fire surfaces
   drawSteamPipeJets(ctx, state, firstRow, lastRow, firstCol, lastCol);
+  drawSurfaceFires(ctx, state, firstRow, lastRow, firstCol, lastCol);
 
   // 7. Particles
   for (const p of state.particles) {
@@ -836,10 +846,11 @@ function renderWorldScene(
     drawSpotlightAndGangsters(ctx, state);
   }
 
-  // 10b. Flying flare projectiles, blinding flashbang burst, bore/TNT blasts & golden ricochets
+  // 10b. Flying flare projectiles, blinding flashbang burst, bore/TNT blasts, shock arcs & golden ricochets
   drawFlareEffects(ctx, state);
   drawBoreBlasts(ctx, state);
   drawTntBlasts(ctx, state);
+  drawShockArcs(ctx, state);
   drawRicochetBullets(ctx, state);
 
   // 11. Floating combat/score popups & escape prompt
@@ -4957,6 +4968,150 @@ function drawTile(
       break;
     }
 
+    case 'tar_oil': {
+      // Crude tar pocket contained inside surrounding rock / hellstone / earth casing
+      const bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+
+      // Craggy hollowed-out pocket in the stone holding viscous black tar
+      const tracePocket = (expand: number) => {
+        const p = tile.variant % 2 === 0 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(x + 9 - expand, y + 13 - expand);
+        ctx.quadraticCurveTo(cx, y + 6 - expand + p * 1.5, x + s - 9 + expand, y + 12 - expand);
+        ctx.quadraticCurveTo(x + s - 5 + expand, cy + p * 2, x + s - 8 + expand, y + s - 10 + expand);
+        ctx.quadraticCurveTo(cx - p * 2, y + s - 6 + expand, x + 9 - expand, y + s - 11 + expand);
+        ctx.quadraticCurveTo(x + 5 - expand, cy - p * 2, x + 9 - expand, y + 13 - expand);
+        ctx.closePath();
+      };
+
+      // Shadowed stone cavity lip
+      ctx.fillStyle = EARTH_STYLE[bgKind].rim;
+      tracePocket(2.2);
+      ctx.fill();
+
+      // Glossy pitch-black crude tar filling the rocky cavity
+      ctx.fillStyle = '#09090b';
+      tracePocket(0);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(124, 45, 18, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Wet oily amber & slate specular sheen inside the pool
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.4)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x + 13, y + 17 + (tile.variant % 2) * 2);
+      ctx.quadraticCurveTo(cx, y + 12, x + s - 13, y + 19);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(254, 215, 170, 0.18)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x + 14, y + s - 15);
+      ctx.quadraticCurveTo(cx + 2, y + s - 11, x + s - 14, y + s - 14);
+      ctx.stroke();
+
+      // Slow popping tar bubbles inside the pocket
+      for (let i = 0; i < 3; i++) {
+        const phase = (time * 0.9 + tile.variant * 0.25 + i * 0.33) % 1;
+        const bx = x + 16 + i * 10;
+        const by = y + s - 14 - phase * 18;
+        const br = 1.7 + Math.sin(phase * Math.PI) * 2.1;
+        ctx.fillStyle = '#27272a';
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.5)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+
+      // Small viscous tar seep drips hugging the lower stone rim
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(x + 15, y + s - 11, 3.5, 5);
+      ctx.fillRect(x + s - 19, y + s - 11, 3, 4.5);
+
+      if (tile.hp < tile.maxHp) {
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + 11, y + 11);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(x + 20, y + s - 10);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'shock_relic': {
+      // Ancient Ruins sandstone & clockwork brass-gear capacitor trap
+      const armed = tile.fuseTimer !== undefined;
+      const spent = Boolean(tile.triggered) && !armed;
+      ctx.fillStyle = '#5c4623';
+      ctx.fillRect(x, y, s, s);
+      ctx.strokeStyle = '#2e220f';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x + 0.8, y + 0.8, s - 1.6, s - 1.6);
+
+      // Recessed dark gear cavity with bronze rim
+      ctx.fillStyle = '#231809';
+      ctx.beginPath();
+      ctx.roundRect(x + 5, y + 5, s - 10, s - 10, 4);
+      ctx.fill();
+      ctx.strokeStyle = spent ? '#78716c' : '#d97706';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+      const spin = armed ? time * 9.5 : spent ? 0 : time * 0.55 + tile.variant;
+      const pulse = armed ? 0.5 + 0.5 * Math.sin(time * 24) : 0.35;
+
+      // 4 interlocking brass/copper clockwork gears
+      drawRelicGear(ctx, cx - 9.5, cy - 8.5, 9.5, 6.8, 7, spin, '#d97706', '#78350f');
+      drawRelicGear(ctx, cx + 10, cy + 9, 9.5, 6.8, 7, -spin + 0.45, '#b45309', '#451a03');
+      drawRelicGear(ctx, cx + 9.5, cy - 9.5, 7.0, 4.9, 6, -spin * 1.2, '#f59e0b', '#78350f');
+      drawRelicGear(ctx, cx - 9.5, cy + 9.5, 6.8, 4.7, 6, spin * 1.2 + 0.3, '#ca8a04', '#713f12');
+
+      if (armed) {
+        const ringR = 26 + ((time * 90) % Math.max(24, SHOCK_RADIUS_PX - 26));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
+        glow.addColorStop(0, `rgba(103, 232, 249, ${(0.85 * pulse).toFixed(2)})`);
+        glow.addColorStop(1, 'rgba(6, 182, 212, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = spent
+        ? '#334155'
+        : armed
+        ? pulse > 0.5
+          ? '#fde047'
+          : '#22d3ee'
+        : '#155e75';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = spent ? '#64748b' : '#fbbf24';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      break;
+    }
+
     case 'loot': {
       const buried = isBuriedInStratum(rows, r, c);
       let bgKind: EarthTileType = 'dirt';
@@ -5381,6 +5536,7 @@ function drawPlayer(
   enlightenedChain: number,
   hangoverTimer: number,
   pukeTimer: number,
+  shockTimer: number,
   time: number,
   death: DeathSequence | null
 ): void {
@@ -5406,11 +5562,20 @@ function drawPlayer(
   }
 
   const hangoverActive = hangoverTimer > 0 && !death;
+  const shockedActive = shockTimer > 0 && !death;
   let drawHat = true;
   let drawShovel = true;
   let handsUp = false;
-  let headTint = pukeTimer > 0 ? '#84cc16' : hangoverActive ? '#9ec95b' : '#e2b89b';
-  let coatTint = hangoverActive ? '#3f4a3c' : '#334155';
+  let headTint = shockedActive
+    ? Math.sin(time * 48) > 0
+      ? '#cffafe'
+      : '#22d3ee'
+    : pukeTimer > 0
+    ? '#84cc16'
+    : hangoverActive
+    ? '#9ec95b'
+    : '#e2b89b';
+  let coatTint = shockedActive ? '#0e7490' : hangoverActive ? '#3f4a3c' : '#334155';
 
   if (death) {
     const t = death.timer;
@@ -5420,6 +5585,11 @@ function drawPlayer(
       headTint = '#57534e';
       coatTint = '#1c1917';
       drawHat = false;
+      drawShovel = false;
+    } else if (death.cause === 'tar_fire') {
+      ctx.translate(Math.sin(t * 48) * 2.5, Math.abs(Math.sin(t * 18)) * -4);
+      headTint = '#7c2d12';
+      coatTint = '#1c1917';
       drawShovel = false;
     } else if (death.cause === 'falling_rubble') {
       // Squashed flat beneath falling gravel
@@ -5456,8 +5626,9 @@ function drawPlayer(
     const pukeFrac = pukeTimer > 0 ? Math.min(1, pukeTimer / 0.7) : 0;
     const pukeLean = pukeFrac > 0 ? Math.sin(pukeFrac * Math.PI) * 0.24 * player.facing : 0;
     const hangoverSway = hangoverActive ? Math.sin(time * 2.4) * 0.06 : 0;
+    const shockJitter = shockedActive ? Math.sin(time * 62) * 2.4 : 0;
     const digDip = player.digSwingTimer > 0 ? Math.sin(digProgress * Math.PI) * 2.5 : 0;
-    ctx.translate(0, bob + digDip + (pukeFrac > 0 ? 2 : hangoverActive ? 1.2 : 0));
+    ctx.translate(shockJitter, bob + digDip + (pukeFrac > 0 ? 2 : hangoverActive ? 1.2 : 0));
     ctx.rotate(digLean + pukeLean + hangoverSway);
   }
 
@@ -5923,6 +6094,19 @@ function drawPlayer(
     }
   }
 
+  if (shockedActive) {
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-16, -18);
+    ctx.lineTo(-10, -7);
+    ctx.lineTo(-17, 4);
+    ctx.moveTo(16, -15);
+    ctx.lineTo(10, -4);
+    ctx.lineTo(17, 8);
+    ctx.stroke();
+  }
+
   ctx.restore();
 
   // Flying flat cap during dynamite, tommy_gun, or cornered hit-squad death
@@ -6019,6 +6203,18 @@ function drawDeathOverlayEffects(
       ctx.fillStyle = `rgba(241, 245, 249, ${Math.max(0, 0.7 - t * 0.55)})`;
       ctx.beginPath();
       ctx.arc(px + Math.cos(angle) * dist, py + Math.sin(angle) * dist, 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (death.cause === 'tar_fire') {
+    for (let i = 0; i < 5; i++) {
+      const fx = px - 14 + i * 7;
+      const fh = 18 + Math.sin(t * 24 + i * 2) * 8;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(239, 68, 68, 0.85)' : 'rgba(251, 146, 60, 0.88)';
+      ctx.beginPath();
+      ctx.moveTo(fx - 5, py + 14);
+      ctx.lineTo(fx, py + 14 - fh);
+      ctx.lineTo(fx + 5, py + 14);
+      ctx.closePath();
       ctx.fill();
     }
   } else if (death.cause === 'tommy_gun') {
@@ -6307,6 +6503,210 @@ function drawSteamPipeJets(
         }
       }
     }
+  }
+  ctx.restore();
+}
+
+function drawRelicGear(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  teeth: number,
+  angle: number,
+  fill: string,
+  stroke: string
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  const step = (Math.PI * 2) / teeth;
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.22;
+    const a2 = a0 + step * 0.48;
+    const a3 = a0 + step * 0.72;
+    if (i === 0) ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+    else ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+    ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+    ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+    ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = '#231809';
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(2, innerR * 0.36), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSurfaceFires(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  firstRow: number,
+  lastRow: number,
+  firstCol: number,
+  lastCol: number
+): void {
+  const s = TILE_SIZE;
+  const rStart = Math.max(0, firstRow);
+  const rEnd = Math.min(state.rows.length - 1, lastRow);
+  const cStart = Math.max(0, firstCol);
+  const cEnd = Math.min(GRID_COLS - 1, lastCol);
+
+  const drawEdgeFlames = (
+    ox: number,
+    oy: number,
+    dx: number,
+    dy: number,
+    nx: number,
+    ny: number,
+    fade: number,
+    seed: number
+  ) => {
+    const tongues = 4;
+    for (let i = 0; i < tongues; i++) {
+      const tPos = (i + 0.5) / tongues;
+      const bx = ox + dx * s * tPos;
+      const by = oy + dy * s * tPos;
+      const flicker = Math.sin(state.time * 16 + seed + i * 2.1) * 3.5;
+      const h = (11 + flicker) * fade;
+      if (h <= 2) continue;
+
+      ctx.fillStyle = `rgba(239, 68, 68, ${(0.84 * fade).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.moveTo(bx - dx * 5.2, by - dy * 5.2);
+      ctx.lineTo(bx + nx * h, by + ny * h);
+      ctx.lineTo(bx + dx * 5.2, by + dy * 5.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(251, 191, 36, ${(0.92 * fade).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.moveTo(bx - dx * 2.7, by - dy * 2.7);
+      ctx.lineTo(bx + nx * (h * 0.62), by + ny * (h * 0.62));
+      ctx.lineTo(bx + dx * 2.7, by + dy * 2.7);
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+
+  for (let r = rStart; r <= rEnd; r++) {
+    const row = state.rows[r];
+    if (!row) continue;
+    for (let c = cStart; c <= cEnd; c++) {
+      const tile = row[c];
+      if (!tile || tile.fireTimer === undefined || tile.fireTimer <= 0 || !isSolidTile(tile.type)) {
+        continue;
+      }
+      const fade = Math.min(1, tile.fireTimer / 0.8);
+      const x = c * s - state.cameraX;
+      const y = r * s - state.cameraY;
+      const seed = r * 7 + c * 13;
+
+      if (!isSolidTile(state.rows[r - 1]?.[c]?.type ?? 'empty')) {
+        drawEdgeFlames(x, y, 1, 0, 0, -1, fade, seed);
+      }
+      if (!isSolidTile(state.rows[r + 1]?.[c]?.type ?? 'empty')) {
+        drawEdgeFlames(x, y + s, 1, 0, 0, 1, fade * 0.85, seed + 5);
+      }
+      if (!isSolidTile(state.rows[r]?.[c - 1]?.type ?? 'empty')) {
+        drawEdgeFlames(x, y, 0, 1, -1, 0, fade * 0.9, seed + 11);
+      }
+      if (!isSolidTile(state.rows[r]?.[c + 1]?.type ?? 'empty')) {
+        drawEdgeFlames(x + s, y, 0, 1, 1, 0, fade * 0.9, seed + 17);
+      }
+    }
+  }
+}
+
+let cachedTarSplatterCanvas: HTMLCanvasElement | null = null;
+
+function getTarSplatterMask(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedTarSplatterCanvas) return cachedTarSplatterCanvas;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = CANVAS_WIDTH;
+  canvas.height = CANVAS_HEIGHT;
+  const mctx = canvas.getContext('2d');
+  if (!mctx) return null;
+
+  // Heavy crude-tar screen coat punched with partial visibility holes
+  mctx.fillStyle = 'rgba(7, 6, 5, 0.84)';
+  mctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  mctx.globalCompositeOperation = 'destination-out';
+  mctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+  for (const [hx, hy, rx, ry, rot] of [
+    [280, 310, 95, 72, -0.2],
+    [165, 455, 62, 48, 0.3],
+    [395, 420, 58, 42, -0.35],
+    [295, 195, 48, 36, 0.15],
+  ] as const) {
+    mctx.beginPath();
+    mctx.ellipse(hx, hy, rx, ry, rot, 0, Math.PI * 2);
+    mctx.fill();
+  }
+
+  mctx.globalCompositeOperation = 'source-over';
+  mctx.fillStyle = '#09090b';
+  for (const [bx, by, r] of [
+    [92, 95, 76],
+    [475, 110, 82],
+    [110, 620, 88],
+    [465, 610, 94],
+    [355, 210, 48],
+    [195, 250, 42],
+    [325, 495, 52],
+  ] as const) {
+    mctx.beginPath();
+    mctx.arc(bx, by, r, 0, Math.PI * 2);
+    mctx.fill();
+  }
+
+  cachedTarSplatterCanvas = canvas;
+  return canvas;
+}
+
+function drawTarBlindOverlay(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  intensity: number
+): void {
+  const mask = getTarSplatterMask();
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, intensity));
+  if (mask) {
+    ctx.drawImage(mask, 0, 0);
+  } else {
+    ctx.fillStyle = 'rgba(7, 6, 5, 0.78)';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  }
+
+  // Slow animated viscous oil drips sliding down from the top
+  ctx.fillStyle = '#09090b';
+  for (const [dx, baseLen, phase] of [
+    [76, 86, 0.1],
+    [162, 64, 1.4],
+    [252, 92, 2.6],
+    [356, 74, 0.8],
+    [454, 102, 2.0],
+    [524, 68, 3.1],
+  ] as const) {
+    const len = baseLen + Math.sin(time * 1.5 + phase) * 18;
+    ctx.fillRect(dx, 0, 12, len);
+    ctx.beginPath();
+    ctx.arc(dx + 6, len, 7, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -7298,6 +7698,40 @@ function drawTntBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void 
     ctx.lineWidth = 2.5 * (1 - p * 0.5);
     ctx.beginPath();
     ctx.arc(sx, sy, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawShockArcs(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  for (const arc of state.shockArcs) {
+    const p = Math.min(1, arc.timer / arc.duration);
+    const alpha = Math.max(0, 1 - p);
+    const sx = arc.x - state.cameraX;
+    const sy = arc.y - state.cameraY;
+    const tx = arc.targetX - state.cameraX;
+    const ty = arc.targetY - state.cameraY;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 18 + p * (SHOCK_RADIUS_PX - 18), 0, Math.PI * 2);
+    ctx.stroke();
+
+    const mx = (sx + tx) * 0.5 + Math.sin(state.time * 48 + arc.x) * 12;
+    const my = (sy + ty) * 0.5 + Math.cos(state.time * 42 + arc.y) * 12;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(mx, my);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ecfeff';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
   }
