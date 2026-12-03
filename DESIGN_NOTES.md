@@ -55,11 +55,12 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
    - **Flesh / Body-Horror ("MeatCanyon ARG"-style) Biome:** Uncanny, grotesque fleshy subterranean organic biome inspired by surreal horror/MeatCanyon ARG aesthetics.
    - **Secret Underground Alien / Lizard-People Station:** A sleek, sterile sci-fi subterranean complex full of lizard people, structured as deliberate metallic corridors and small connected rooms rather than traditional rough-dug earth/cavern generation.
 9. **Terraria-Style Varied Terrain & Loot Pockets:** Add organic multi-material terrain layering and occasional natural open pockets/chambers scattered through the earth with loot, pickups, or props lying inside.
-10. **Unique & Funny Biome Environmental Props / Easter Eggs:** Add a ton more distinct, humorous static details and minor interactive critters that randomly appear as you dig through each zone:
+10. **Unique & Funny Biome Environmental Props / Easter Eggs:** Add a ton more distinct, humorous static details that randomly appear as you dig through each zone:
     - **Infernal Core (Hell):** Buried/background gag scenes like someone comically being tormented, glowing chalk/brimstone pentagrams, etc.
-    - **Hollow Earth / Underworld:** Small harmless critters scuttling along open cavern floors that Rick can stomp/crush to bits while dropping down.
     - **Ancient Ruins:** Brainstorm unique humorous/curious buried relics, statues, murals, or trapped/forgotten temple gags specific to the ruins.
 11. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches). Hold off until core gameplay settles, since the game is changing rapidly right now.
+12. **Escape Doors / Hatches Redesign:** Redesign Escape Doors so they offer meaningful gameplay benefits beyond simply ending/exiting the run (e.g., checkpoint rewards/resupplies, banking score, clearing hangover/suspicion, pushing back the Hit Squad, or granting buffs/greed-vs-safety choices when reached or passed).
+13. **Stompable / Crushable Underground Critters & Wildlife:** Populate tunnels and open caverns across biomes with general underground wildlife—like burrowing moles in earthy strata, cavern critters in Hollow Earth, beetles, etc.—that scuttle around and can be bug-stomped / crumped to bits when Rick drops onto them.
 
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
