@@ -42,7 +42,9 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 - `high` preserves the boosted `88b8962` / `4e7089c` rates for fast Enlightened chaining.
 
 ## Planned Future Features (Not Yet Implemented)
-1. **1 Unique Block per Biome:** Give each stratum a signature interactive/environmental tile beyond its base earth block.
+1. **1 Unique Block per Biome (Partially Implemented):** Give each stratum a signature interactive/environmental tile beyond its base earth block (still need unique blocks for Topsoil, Clay & Mains, Crypts, Bedrock, and additional biomes beyond Hollow Earth's `bounce_cap`):
+   - **Infernal Core (Hell) — Oil / Tar Block (Implemented):** Heavy tar-splatter vision blind even while Enlightened; TNT blasts ignite nearby exposed block surfaces with lethal fire without destroying those blocks (Bore Charges blast it cleanly).
+   - **Ancient Ruins — Geared Shock Machine / Relic (Implemented):** Clockwork brass-gear relic that winds up when touched and shocks/freezes Rick in range unless Enlightened or in Gold Rush.
 2. **Biome-Specific Roaming Monsters (Expanding Giant Worm):** Expand the tunneling Giant Worm boss/chaser concept into unique roaming monsters tailored to different biomes that stalk, patrol, or ambush Digger Rick underground.
 3. **Opening Cutscene:** Expand the surface mobster confrontation into a dedicated animated opening cutscene before digging begins.
 4. **Improved Death Visuals:** Upgrade in-canvas death animations and Game Over cause visuals for more impact and polish.
