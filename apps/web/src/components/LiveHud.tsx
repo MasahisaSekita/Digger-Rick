@@ -190,7 +190,7 @@ function buildActiveEffectBars(
   if (!showEnlightenedStreak && hud.hangoverTimer > 0) {
     bars.push({
       id: 'hangover',
-      label: hud.goldRushCharge >= 100 ? 'HANGOVER • RUSH LOCK' : 'HANGOVER',
+      label: hud.goldRushCharge >= 100 ? 'HANGOVER (LOCKED)' : 'HANGOVER',
       timeText: `${hud.hangoverTimer.toFixed(1)}s`,
       pct: clampPct(hud.hangoverTimer, HANGOVER_DURATION),
       color: '#d6d3d1',
@@ -230,81 +230,81 @@ export function FloatingHudBar({
     : [];
 
   return (
-    <>
-      <div className="hud-bar">
-        <div className="hud-left-cluster">
-          <div className="rick-status-unit">
-            <RickStatusPortrait
-              phase={hud.phase}
-              moonshineTimer={hud.moonshineTimer}
-              moonshineGrace={hud.moonshineGrace}
-              nauseaTimer={hud.nauseaTimer}
-              enlightenedActive={hud.enlightenedActive}
-              enlightenedChain={hud.enlightenedChain}
-              goldRushTimer={hud.goldRushTimer}
-              hangoverTimer={hud.hangoverTimer}
-              pukeTimer={hud.pukeTimer}
-              flinchTimer={hud.flinchTimer}
-              sharpEdgeTimer={hud.sharpEdgeTimer}
-              suspicion={hud.suspicion}
-              mobAlerted={hud.mobAlerted}
-            />
-            {hudActivePhase && (
-              <button
-                type="button"
-                className={`rick-flare-dock ${flaresReady ? 'ready' : ''}`}
-                title="Stored Flares — press Space or click to throw (max 2; blinds mobsters)"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onThrowFlare();
-                }}
-              >
-                <span className="hud-flare-icons">
-                  {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
-                    <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
-                  ))}
-                </span>
-                <span className="rick-flare-num">
-                  {hud.storedFlares}/{MAX_STORED_FLARES}
-                </span>
-              </button>
-            )}
-          </div>
-
-          <div className="hud-left-telemetry">
-            <div className="hud-pill">
-              <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
-              <span style={{ color: '#94a3b8', marginLeft: 6 }}>{hud.stratumLabel}</span>
-            </div>
-
-            {effectBars.length > 0 && (
-              <div className="hud-effect-bars" aria-label="Active Status Effects">
-                {effectBars.map((bar) => (
-                  <div
-                    key={bar.id}
-                    className={`hud-effect-bar ${bar.mini ? 'is-mini' : ''} ${
-                      bar.ending ? 'gold-rush-ending' : ''
-                    }`}
-                    style={{ borderColor: `${bar.color}55` }}
-                  >
-                    <div
-                      className="hud-effect-bar-fill"
-                      style={{
-                        width: `${bar.pct}%`,
-                        background: bar.fill,
-                      }}
-                    />
-                    <span className="hud-effect-bar-label" style={{ color: bar.color }}>
-                      {bar.label}
-                    </span>
-                    <span className="hud-effect-bar-time">{bar.timeText}</span>
-                  </div>
+    <div className="hud-bar">
+      <div className="hud-left-cluster">
+        <div className="rick-status-unit">
+          <RickStatusPortrait
+            phase={hud.phase}
+            moonshineTimer={hud.moonshineTimer}
+            moonshineGrace={hud.moonshineGrace}
+            nauseaTimer={hud.nauseaTimer}
+            enlightenedActive={hud.enlightenedActive}
+            enlightenedChain={hud.enlightenedChain}
+            goldRushTimer={hud.goldRushTimer}
+            hangoverTimer={hud.hangoverTimer}
+            pukeTimer={hud.pukeTimer}
+            flinchTimer={hud.flinchTimer}
+            sharpEdgeTimer={hud.sharpEdgeTimer}
+            suspicion={hud.suspicion}
+            mobAlerted={hud.mobAlerted}
+          />
+          {hudActivePhase && (
+            <button
+              type="button"
+              className={`rick-flare-dock ${flaresReady ? 'ready' : ''}`}
+              title="Stored Flares — press Space or click to throw (max 2; blinds mobsters)"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onThrowFlare();
+              }}
+            >
+              <span className="hud-flare-icons">
+                {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
+                  <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
                 ))}
-              </div>
-            )}
-          </div>
+              </span>
+              <span className="rick-flare-num">
+                {hud.storedFlares}/{MAX_STORED_FLARES}
+              </span>
+            </button>
+          )}
         </div>
 
+        <div className="hud-left-telemetry">
+          <div className="hud-pill">
+            <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
+            <span className="hud-pill-stratum">{hud.stratumLabel}</span>
+          </div>
+
+          {effectBars.length > 0 && (
+            <div className="hud-effect-bars" aria-label="Active Status Effects">
+              {effectBars.map((bar) => (
+                <div
+                  key={bar.id}
+                  className={`hud-effect-bar ${bar.mini ? 'is-mini' : ''} ${
+                    bar.ending ? 'gold-rush-ending' : ''
+                  }`}
+                  style={{ borderColor: `${bar.color}55` }}
+                >
+                  <div
+                    className="hud-effect-bar-fill"
+                    style={{
+                      width: `${bar.pct}%`,
+                      background: bar.fill,
+                    }}
+                  />
+                  <span className="hud-effect-bar-label" style={{ color: bar.color }}>
+                    {bar.label}
+                  </span>
+                  <span className="hud-effect-bar-time">{bar.timeText}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="hud-right-stack">
         <div className="hud-actions">
           {hud.nearEscapeHatch && hud.phase === 'playing' && (
             <button
@@ -348,55 +348,55 @@ export function FloatingHudBar({
             </button>
           )}
         </div>
-      </div>
 
-      {showEnlightenedStreak && (
-        <div className="style-rank-anchor" aria-live="polite">
-          <div
-            key={styleTier.level}
-            className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
-            style={{
-              background: styleTier.bg,
-              borderColor: styleTier.border,
-              boxShadow: styleTier.glow,
-            }}
-          >
-            <div className="style-rank-row">
-              <span
-                className="style-rank-grade"
-                style={{
-                  color: styleTier.color,
-                  textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
-                }}
-              >
-                {styleTier.grade}
-              </span>
-              <div className="style-rank-meta">
-                <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
-                  {styleTier.level >= 5
-                    ? 'MAX CHAIN'
-                    : heldByGoldRush
-                    ? 'GOLD RUSH HOLD'
-                    : 'SHROOM + SHINE'}
+        {showEnlightenedStreak && (
+          <div className="style-rank-anchor" aria-live="polite">
+            <div
+              key={styleTier.level}
+              className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
+              style={{
+                background: styleTier.bg,
+                borderColor: styleTier.border,
+                boxShadow: styleTier.glow,
+              }}
+            >
+              <div className="style-rank-row">
+                <span
+                  className="style-rank-grade"
+                  style={{
+                    color: styleTier.color,
+                    textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
+                  }}
+                >
+                  {styleTier.grade}
                 </span>
-                <span className="style-rank-title" style={{ color: styleTier.color }}>
-                  {styleTier.title}
-                </span>
+                <div className="style-rank-meta">
+                  <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
+                    {styleTier.level >= 5
+                      ? 'MAX CHAIN'
+                      : heldByGoldRush
+                      ? 'GOLD RUSH HOLD'
+                      : 'SHROOM + SHINE'}
+                  </span>
+                  <span className="style-rank-title" style={{ color: styleTier.color }}>
+                    {styleTier.title}
+                  </span>
+                </div>
+              </div>
+              <div className="style-rank-meter-track">
+                <div
+                  className="style-rank-meter-fill"
+                  style={{
+                    width: `${styleMeterPct}%`,
+                    background: heldByGoldRush ? '#facc15' : styleTier.accent,
+                  }}
+                />
               </div>
             </div>
-            <div className="style-rank-meter-track">
-              <div
-                className="style-rank-meter-fill"
-                style={{
-                  width: `${styleMeterPct}%`,
-                  background: heldByGoldRush ? '#facc15' : styleTier.accent,
-                }}
-              />
-            </div>
           </div>
-        </div>
-      )}
-    </>
+        )}
+      </div>
+    </div>
   );
 }
 

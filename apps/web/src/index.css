@@ -17,13 +17,13 @@ body {
 }
 
 .app-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  gap: 16px;
+  padding: 10px 16px;
+  gap: 12px;
 }
 
 .game-layout {
@@ -38,7 +38,7 @@ body {
 .stage-wrap {
   position: relative;
   width: 100%;
-  max-width: 560px;
+  max-width: min(560px, calc((100dvh - 28px) * 560 / 720));
   aspect-ratio: 560 / 720;
   border-radius: 14px;
   overflow: hidden;
@@ -68,8 +68,10 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 20px;
   text-align: center;
+  overflow-y: auto;
+  z-index: 8;
 }
 
 .noir-card {
@@ -194,8 +196,8 @@ body {
 .hud-bar {
   position: absolute;
   top: 8px;
-  left: 48px;
-  right: 10px;
+  left: 46px;
+  right: 8px;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -205,10 +207,30 @@ body {
 }
 
 .hud-left-cluster {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
+}
+
+.hud-left-telemetry {
+  flex: 1 1 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.hud-right-stack {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
 }
 
 .rick-status-unit {
@@ -297,19 +319,12 @@ body {
   line-height: 1;
 }
 
-.hud-left-telemetry {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-}
-
 .hud-effect-bars {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  width: 152px;
+  width: 100%;
+  max-width: 176px;
 }
 
 .hud-effect-bar {
@@ -317,18 +332,18 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  height: 18px;
-  padding: 0 6px;
+  gap: 8px;
+  height: 19px;
+  padding: 0 7px;
   border-radius: 5px;
   border: 1px solid;
-  background: rgba(9, 13, 22, 0.88);
+  background: rgba(9, 13, 22, 0.9);
   overflow: hidden;
 }
 
 .hud-effect-bar.is-mini {
-  height: 14px;
-  padding: 0 5px;
+  height: 15px;
+  padding: 0 6px;
 }
 
 .hud-effect-bar.is-mini .hud-effect-bar-label {
@@ -372,22 +387,32 @@ body {
 .hud-pill {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
   white-space: nowrap;
-  height: 26px;
-  background: rgba(9, 13, 22, 0.9);
+  height: 25px;
+  background: rgba(9, 13, 22, 0.92);
   border: 1px solid rgba(71, 85, 105, 0.55);
-  border-radius: 8px;
-  padding: 0 9px;
-  font-size: 11.5px;
+  border-radius: 7px;
+  padding: 0 8px;
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.hud-pill-stratum {
+  color: #94a3b8;
+  margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-actions {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
+  max-width: 100%;
   pointer-events: auto;
 }
 
@@ -395,14 +420,14 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 25px;
   white-space: nowrap;
-  background: rgba(9, 13, 22, 0.85);
+  background: rgba(9, 13, 22, 0.88);
   color: #cbd5e1;
   border: 1px solid #334155;
-  border-radius: 8px;
-  padding: 0 8px;
-  font-size: 11.5px;
+  border-radius: 7px;
+  padding: 0 7px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -423,21 +448,19 @@ body {
 }
 
 .style-rank-anchor {
-  position: absolute;
-  top: 40px;
-  right: 10px;
   display: flex;
   justify-content: flex-end;
+  max-width: 100%;
   pointer-events: none;
-  z-index: 4;
 }
 
 .style-rank-card {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 196px;
-  padding: 6px 14px 7px;
+  min-width: 168px;
+  max-width: 100%;
+  padding: 5px 12px 6px;
   border-radius: 10px;
   border: 1.5px solid;
   transform: skewX(-6deg);
@@ -960,5 +983,28 @@ kbd {
   .sidebar {
     width: 100%;
     max-width: 560px;
+  }
+}
+
+@media (max-height: 650px), (max-width: 480px) {
+  .hud-right-stack {
+    max-width: 44%;
+  }
+
+  .style-rank-card {
+    min-width: 138px;
+    padding: 4px 9px 5px;
+  }
+
+  .style-rank-grade {
+    font-size: 24px;
+  }
+
+  .style-rank-card.is-max .style-rank-grade {
+    font-size: 28px;
+  }
+
+  .style-rank-title {
+    font-size: 11.5px;
   }
 }
