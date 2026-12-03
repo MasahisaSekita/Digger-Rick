@@ -144,6 +144,8 @@ export interface HudSnapshot {
   enlightenedActive: boolean; // true while Enlightened is active (including 0.0s held by Gold Rush)
   enlightenedChain: number; // Moonshine/Mushroom pickups chained in current Enlightened streak
   hangoverTimer: number; // >0 cooldown after Enlightened ends before re-entering Enlightened
+  pukeTimer: number; // >0 brief reaction when consuming booze/shrooms during Hangover
+  flinchTimer: number; // >0 brief startled reaction on grace hit-save or nearby TNT blast
   nearEscapeHatch: boolean;
   checkpointsReached: number;
   obstaclesCleared: number;

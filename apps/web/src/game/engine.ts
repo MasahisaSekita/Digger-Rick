@@ -6,6 +6,7 @@ import {
   DEPTH_BAR_WIDTH,
   DIG_COOLDOWN,
   ENLIGHTENED_DURATION,
+  FLARE_BLIND_DURATION,
   GOLD_RUSH_CLUTCH_EXTEND,
   GOLD_RUSH_CLUTCH_WINDOW,
   GOLD_RUSH_COFFIN_CHARGE,
@@ -22,12 +23,15 @@ import {
   METERS_PER_ROW,
   MOB_ALERT_DEPTH_METERS,
   MOB_BARKS,
+  MOONSHINE_DURATION,
   MOVE_SPEED,
+  NAUSEA_DURATION,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
   POWER_BRUSH_RADIUS,
   POWER_SWEEP_RADIUS,
+  SHARP_EDGE_DURATION,
   SHOVEL_REACH,
   STALL_CREEP_BASE_SPEED,
   STALL_CREEP_MAX_SPEED,
@@ -185,6 +189,7 @@ export class DiggerGameEngine {
   private enlightenedChain = 0;
   private hangoverTimer = 0;
   private pukeTimer = 0;
+  private flinchTimer = 0;
 
   private score = 0;
   private combo = 1;
@@ -534,6 +539,7 @@ export class DiggerGameEngine {
     this.enlightenedChain = 0;
     this.hangoverTimer = 0;
     this.pukeTimer = 0;
+    this.flinchTimer = 0;
     this.durationSeconds = 0;
     this.score = 0;
     this.combo = 1;
@@ -656,6 +662,9 @@ export class DiggerGameEngine {
     }
     if (this.pukeTimer > 0) {
       this.pukeTimer = Math.max(0, this.pukeTimer - dt);
+    }
+    if (this.flinchTimer > 0) {
+      this.flinchTimer = Math.max(0, this.flinchTimer - dt);
     }
     const prevMoonshine = this.moonshineTimer;
     if (this.moonshineTimer > 0) {
@@ -1655,7 +1664,7 @@ export class DiggerGameEngine {
       this.addFloatingText(worldX, worldY - 12, `+${gain}${clutchLabel}`, '#fbbf24');
       this.addGoldRushCharge(GOLD_RUSH_LOOT_CHARGE);
     } else if (type === 'sharp_edge') {
-      this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, 7.5);
+      this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, SHARP_EDGE_DURATION);
       soundFx.playPickup('buff');
       this.addFloatingText(worldX, worldY - 12, 'JACKHAMMER!', '#fb923c');
     } else if (type === 'lantern_flare') {
@@ -1692,7 +1701,7 @@ export class DiggerGameEngine {
       const hadNausea = this.nauseaTimer > 0 || wasEnlightened;
       const combinedDuration = hadNausea
         ? Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION)
-        : Math.max(this.moonshineTimer, 7.5);
+        : Math.max(this.moonshineTimer, MOONSHINE_DURATION);
       this.moonshineTimer = combinedDuration;
       soundFx.playMoonshine();
       this.spawnParticles(worldX, worldY, '#34d399', 14);
@@ -1727,7 +1736,7 @@ export class DiggerGameEngine {
         this.enlightenedActive = true;
         this.handleEnlightenedFusionOrChain(worldX, worldY, 'mushroom', wasEnlightened);
       } else {
-        this.nauseaTimer = Math.max(this.nauseaTimer, 7.0);
+        this.nauseaTimer = Math.max(this.nauseaTimer, NAUSEA_DURATION);
         this.addFloatingText(
           worldX,
           worldY - 14,
@@ -1739,9 +1748,10 @@ export class DiggerGameEngine {
   }
 
   private triggerHangoverPuke(worldX: number, worldY: number): void {
-    this.pukeTimer = 0.7;
+    this.pukeTimer = 0.85;
     this.shakeAmount = Math.max(this.shakeAmount, 3);
     soundFx.playPuke();
+    this.emitHud();
 
     const mouthX = this.player.x + PLAYER_WIDTH / 2 + this.player.facing * 9;
     const mouthY = this.player.y + PLAYER_HEIGHT / 2 - 4;
@@ -2556,6 +2566,13 @@ export class DiggerGameEngine {
 
     const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
     const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
+    const distToPlayer = Math.hypot(
+      this.player.x + PLAYER_WIDTH / 2 - ex,
+      this.player.y + PLAYER_HEIGHT / 2 - ey
+    );
+    if (distToPlayer <= TILE_SIZE * 5) {
+      this.flinchTimer = Math.max(this.flinchTimer, 0.45);
+    }
     this.tntBlasts.push({ x: ex, y: ey, timer: 0, duration: 0.44 });
     if (this.tntBlasts.length > MAX_BLAST_EFFECTS) {
       this.tntBlasts.splice(0, this.tntBlasts.length - MAX_BLAST_EFFECTS);
@@ -3061,7 +3078,7 @@ export class DiggerGameEngine {
   }
 
   private detonateFlareAtLight(x: number, y: number): void {
-    this.flareBlindTimer = 5.5;
+    this.flareBlindTimer = FLARE_BLIND_DURATION;
     this.suspicion = 0;
     this.collapseY = Math.min(this.collapseY, this.cameraY - 170);
     this.shakeAmount = Math.max(this.shakeAmount, 5.5);
@@ -3123,6 +3140,7 @@ export class DiggerGameEngine {
 
     this.moonshineGrace = false;
     this.graceInvulnTimer = 1.25;
+    this.flinchTimer = Math.max(this.flinchTimer, 0.65);
     this.shakeAmount = Math.max(this.shakeAmount, 7.5);
     soundFx.playDig('clang');
     soundFx.playRicochet();
@@ -3630,6 +3648,8 @@ export class DiggerGameEngine {
       enlightenedActive: this.enlightenedActive,
       enlightenedChain: this.enlightenedChain,
       hangoverTimer: this.hangoverTimer,
+      pukeTimer: this.pukeTimer,
+      flinchTimer: this.flinchTimer,
       nearEscapeHatch: this.nearEscapeHatch,
       checkpointsReached: this.checkpointsReached,
       obstaclesCleared: this.obstaclesCleared,

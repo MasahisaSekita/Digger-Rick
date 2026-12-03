@@ -1,12 +1,17 @@
 import { useSyncExternalStore } from 'react';
 import {
   ENLIGHTENED_DURATION,
+  FLARE_BLIND_DURATION,
   GOLD_RUSH_DURATION,
   HANGOVER_DURATION,
   MAX_STORED_FLARES,
+  MOONSHINE_DURATION,
+  NAUSEA_DURATION,
+  SHARP_EDGE_DURATION,
   getEnlightenedChainTier,
 } from '../game/constants';
 import type { HudSnapshot } from '../game/types';
+import { RickStatusPortrait } from './RickStatusPortrait';
 
 export type HudSubscribe = (listener: () => void) => () => void;
 export type HudGetter = () => HudSnapshot;
@@ -72,6 +77,130 @@ interface FloatingHudBarProps {
   onTogglePause: () => void;
 }
 
+interface ActiveEffectBar {
+  id: string;
+  label: string;
+  timeText: string;
+  pct: number;
+  color: string;
+  fill: string;
+  ending?: boolean;
+  mini?: boolean;
+}
+
+function clampPct(value: number, max: number): number {
+  if (max <= 0) return 0;
+  return Math.max(0, Math.min(100, (value / max) * 100));
+}
+
+function buildActiveEffectBars(
+  hud: HudSnapshot,
+  showEnlightenedStreak: boolean,
+  enlightenedTimer: number,
+  styleTier: ReturnType<typeof getEnlightenedChainTier>
+): ActiveEffectBar[] {
+  const bars: ActiveEffectBar[] = [];
+
+  if (hud.goldRushTimer > 0) {
+    bars.push({
+      id: 'gold_rush',
+      label: 'GOLD RUSH',
+      timeText: `${hud.goldRushTimer.toFixed(1)}s`,
+      pct: clampPct(hud.goldRushTimer, GOLD_RUSH_DURATION),
+      color: '#fef08a',
+      fill: 'linear-gradient(90deg, #ca8a04, #facc15)',
+      ending: hud.goldRushTimer <= 3.5,
+    });
+  } else {
+    const rushReady = hud.goldRushCharge >= 100;
+    const rushBlocked = rushReady && hud.hangoverTimer > 0;
+    bars.push({
+      id: 'gold_rush_charge',
+      label: rushReady ? (rushBlocked ? 'RUSH LOCKED' : 'RUSH READY!') : 'RUSH',
+      timeText: `${hud.goldRushCharge}%`,
+      pct: Math.max(0, Math.min(100, hud.goldRushCharge)),
+      color: rushReady ? (rushBlocked ? '#cbd5e1' : '#fde047') : '#fcd34d',
+      fill: rushReady
+        ? rushBlocked
+          ? '#94a3b8'
+          : 'linear-gradient(90deg, #eab308, #f59e0b)'
+        : '#eab308',
+      mini: true,
+    });
+  }
+
+  if (showEnlightenedStreak) {
+    const heldByGoldRush = enlightenedTimer <= 0 && hud.goldRushTimer > 0;
+    bars.push({
+      id: 'enlightened',
+      label: hud.enlightenedChain >= 2 ? `ENLIGHTENED ${hud.enlightenedChain}x` : 'ENLIGHTENED',
+      timeText: heldByGoldRush ? 'HOLD' : `${enlightenedTimer.toFixed(1)}s`,
+      pct: heldByGoldRush
+        ? clampPct(hud.goldRushTimer, GOLD_RUSH_DURATION)
+        : clampPct(enlightenedTimer, ENLIGHTENED_DURATION),
+      color: styleTier.color,
+      fill: styleTier.accent,
+    });
+  } else {
+    if (hud.moonshineTimer > 0) {
+      bars.push({
+        id: 'moonshine',
+        label: hud.moonshineGrace ? 'MOONSHINE +1' : 'MOONSHINE',
+        timeText: `${hud.moonshineTimer.toFixed(1)}s`,
+        pct: clampPct(hud.moonshineTimer, MOONSHINE_DURATION),
+        color: '#6ee7b7',
+        fill: '#10b981',
+      });
+    }
+    if (hud.nauseaTimer > 0) {
+      bars.push({
+        id: 'nausea',
+        label: 'NAUSEA II',
+        timeText: `${hud.nauseaTimer.toFixed(1)}s`,
+        pct: clampPct(hud.nauseaTimer, NAUSEA_DURATION),
+        color: '#bef264',
+        fill: '#84cc16',
+      });
+    }
+  }
+
+  if (hud.sharpEdgeTimer > 0) {
+    const sharpMax = hud.goldRushTimer > 0 ? GOLD_RUSH_DURATION : SHARP_EDGE_DURATION;
+    bars.push({
+      id: 'sharp_edge',
+      label: 'JACKHAMMER',
+      timeText: `${hud.sharpEdgeTimer.toFixed(1)}s`,
+      pct: clampPct(hud.sharpEdgeTimer, sharpMax),
+      color: '#fdba74',
+      fill: '#f97316',
+    });
+  }
+
+  if (hud.flareBlindTimer > 0) {
+    bars.push({
+      id: 'flare_blind',
+      label: 'MOB BLIND',
+      timeText: `${hud.flareBlindTimer.toFixed(1)}s`,
+      pct: clampPct(hud.flareBlindTimer, FLARE_BLIND_DURATION),
+      color: '#fed7aa',
+      fill: '#fb923c',
+    });
+  }
+
+  if (!showEnlightenedStreak && hud.hangoverTimer > 0) {
+    bars.push({
+      id: 'hangover',
+      label: hud.goldRushCharge >= 100 ? 'HANGOVER • RUSH LOCK' : 'HANGOVER',
+      timeText: `${hud.hangoverTimer.toFixed(1)}s`,
+      pct: clampPct(hud.hangoverTimer, HANGOVER_DURATION),
+      color: '#d6d3d1',
+      fill: '#a17045',
+    });
+  }
+
+  return bars;
+}
+
 export function FloatingHudBar({
   subscribe,
   getSnapshot,
@@ -91,47 +220,92 @@ export function FloatingHudBar({
   const showEnlightenedStreak =
     hudActivePhase &&
     ((hud.moonshineTimer > 0 && hud.nauseaTimer > 0) || hud.enlightenedActive);
-  const showHangoverCard = !showEnlightenedStreak && hudActivePhase && hud.hangoverTimer > 0;
-  const hangoverPct = Math.max(
-    0,
-    Math.min(100, Math.round((hud.hangoverTimer / HANGOVER_DURATION) * 100))
-  );
   const styleTier = getEnlightenedChainTier(hud.enlightenedChain);
   const heldByGoldRush = showEnlightenedStreak && enlightenedTimer <= 0 && hud.goldRushTimer > 0;
   const styleMeterPct = heldByGoldRush
     ? Math.max(0, Math.min(100, Math.round((hud.goldRushTimer / GOLD_RUSH_DURATION) * 100)))
     : Math.max(0, Math.min(100, Math.round((enlightenedTimer / ENLIGHTENED_DURATION) * 100)));
+  const effectBars = hudActivePhase
+    ? buildActiveEffectBars(hud, showEnlightenedStreak, enlightenedTimer, styleTier)
+    : [];
 
   return (
     <>
       <div className="hud-bar">
-        <div className="hud-pill">
-          <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
-          <span style={{ color: '#94a3b8', marginLeft: 6 }}>{hud.stratumLabel}</span>
+        <div className="hud-left-cluster">
+          <div className="rick-status-unit">
+            <RickStatusPortrait
+              phase={hud.phase}
+              moonshineTimer={hud.moonshineTimer}
+              moonshineGrace={hud.moonshineGrace}
+              nauseaTimer={hud.nauseaTimer}
+              enlightenedActive={hud.enlightenedActive}
+              enlightenedChain={hud.enlightenedChain}
+              goldRushTimer={hud.goldRushTimer}
+              hangoverTimer={hud.hangoverTimer}
+              pukeTimer={hud.pukeTimer}
+              flinchTimer={hud.flinchTimer}
+              sharpEdgeTimer={hud.sharpEdgeTimer}
+              suspicion={hud.suspicion}
+              mobAlerted={hud.mobAlerted}
+            />
+            {hudActivePhase && (
+              <button
+                type="button"
+                className={`rick-flare-dock ${flaresReady ? 'ready' : ''}`}
+                title="Stored Flares — press Space or click to throw (max 2; blinds mobsters)"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onThrowFlare();
+                }}
+              >
+                <span className="hud-flare-icons">
+                  {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
+                    <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
+                  ))}
+                </span>
+                <span className="rick-flare-num">
+                  {hud.storedFlares}/{MAX_STORED_FLARES}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="hud-left-telemetry">
+            <div className="hud-pill">
+              <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
+              <span style={{ color: '#94a3b8', marginLeft: 6 }}>{hud.stratumLabel}</span>
+            </div>
+
+            {effectBars.length > 0 && (
+              <div className="hud-effect-bars" aria-label="Active Status Effects">
+                {effectBars.map((bar) => (
+                  <div
+                    key={bar.id}
+                    className={`hud-effect-bar ${bar.mini ? 'is-mini' : ''} ${
+                      bar.ending ? 'gold-rush-ending' : ''
+                    }`}
+                    style={{ borderColor: `${bar.color}55` }}
+                  >
+                    <div
+                      className="hud-effect-bar-fill"
+                      style={{
+                        width: `${bar.pct}%`,
+                        background: bar.fill,
+                      }}
+                    />
+                    <span className="hud-effect-bar-label" style={{ color: bar.color }}>
+                      {bar.label}
+                    </span>
+                    <span className="hud-effect-bar-time">{bar.timeText}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="hud-actions">
-          {(hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying') && (
-            <button
-              type="button"
-              className={`icon-btn hud-flare-chip ${flaresReady ? 'ready' : ''}`}
-              title="Flares — press Space to throw (stores up to 2; 3rd auto-throws)"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onThrowFlare();
-              }}
-            >
-              <span>Flares</span>
-              <span className="hud-flare-icons">
-                {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
-                  <FlareItemIcon key={idx} active={idx < hud.storedFlares} compact />
-                ))}
-              </span>
-              <span className="hud-flare-count">
-                {hud.storedFlares}/{MAX_STORED_FLARES}
-              </span>
-            </button>
-          )}
           {hud.nearEscapeHatch && hud.phase === 'playing' && (
             <button
               className="icon-btn"
@@ -176,87 +350,50 @@ export function FloatingHudBar({
         </div>
       </div>
 
-      {(showEnlightenedStreak || showHangoverCard) && (
+      {showEnlightenedStreak && (
         <div className="style-rank-anchor" aria-live="polite">
-          {showEnlightenedStreak ? (
-            <div
-              key={styleTier.level}
-              className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
-              style={{
-                background: styleTier.bg,
-                borderColor: styleTier.border,
-                boxShadow: styleTier.glow,
-              }}
-            >
-              <div className="style-rank-row">
-                <span
-                  className="style-rank-grade"
-                  style={{
-                    color: styleTier.color,
-                    textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
-                  }}
-                >
-                  {styleTier.grade}
+          <div
+            key={styleTier.level}
+            className={`style-rank-card ${styleTier.level >= 5 ? 'is-max' : ''}`}
+            style={{
+              background: styleTier.bg,
+              borderColor: styleTier.border,
+              boxShadow: styleTier.glow,
+            }}
+          >
+            <div className="style-rank-row">
+              <span
+                className="style-rank-grade"
+                style={{
+                  color: styleTier.color,
+                  textShadow: `0 2px 0 rgba(0, 0, 0, 0.85), 0 0 14px ${styleTier.accent}`,
+                }}
+              >
+                {styleTier.grade}
+              </span>
+              <div className="style-rank-meta">
+                <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
+                  {styleTier.level >= 5
+                    ? 'MAX CHAIN'
+                    : heldByGoldRush
+                    ? 'GOLD RUSH HOLD'
+                    : 'SHROOM + SHINE'}
                 </span>
-                <div className="style-rank-meta">
-                  <span className="style-rank-kicker" style={{ color: styleTier.accent }}>
-                    {styleTier.level >= 5
-                      ? 'MAX CHAIN'
-                      : heldByGoldRush
-                      ? 'GOLD RUSH HOLD'
-                      : 'SHROOM + SHINE'}
-                  </span>
-                  <span className="style-rank-title" style={{ color: styleTier.color }}>
-                    {styleTier.title}
-                  </span>
-                </div>
-              </div>
-              <div className="style-rank-meter-track">
-                <div
-                  className="style-rank-meter-fill"
-                  style={{
-                    width: `${styleMeterPct}%`,
-                    background: heldByGoldRush ? '#facc15' : styleTier.accent,
-                  }}
-                />
+                <span className="style-rank-title" style={{ color: styleTier.color }}>
+                  {styleTier.title}
+                </span>
               </div>
             </div>
-          ) : (
-            <div key="hangover" className="style-rank-card is-hangover">
-              <div className="hangover-banner-stack">
-                <div className="hangover-top-row">
-                  <span className="hangover-kicker">
-                    {hud.goldRushCharge >= 100
-                      ? 'GOLD RUSH FULL • NEED ENLIGHTENED'
-                      : 'SOBER COOLDOWN • NO BUFFS'}
-                  </span>
-                  <span
-                    className="hangover-timer"
-                    style={{
-                      color: hangoverPct < 25 ? '#d97706' : '#a87e58',
-                    }}
-                  >
-                    {hud.hangoverTimer.toFixed(1)}s
-                  </span>
-                </div>
-                <div className="hangover-headline-wrap">
-                  <span className="hangover-headline">HANGOVER</span>
-                  <div className="hangover-underline-track">
-                    <div
-                      className="hangover-underline-fill"
-                      style={{
-                        width: `${hangoverPct}%`,
-                        background:
-                          hangoverPct < 25
-                            ? 'linear-gradient(90deg, #b45309, #d97706)'
-                            : 'linear-gradient(90deg, #6b4423, #a17045)',
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
+            <div className="style-rank-meter-track">
+              <div
+                className="style-rank-meter-fill"
+                style={{
+                  width: `${styleMeterPct}%`,
+                  background: heldByGoldRush ? '#facc15' : styleTier.accent,
+                }}
+              />
             </div>
-          )}
+          </div>
         </div>
       )}
     </>
@@ -431,90 +568,6 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
         >
           <span>Longest Enlightened (Run)</span>
           <strong>{hud.longestEnlightenedSeconds.toFixed(1)}s</strong>
-        </div>
-      )}
-
-      {(hud.sharpEdgeTimer > 0 ||
-        hud.flareBlindTimer > 0 ||
-        hud.moonshineTimer > 0 ||
-        hud.nauseaTimer > 0 ||
-        hud.enlightenedActive ||
-        hud.hangoverTimer > 0 ||
-        hud.goldRushTimer > 0) && (
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          {hud.goldRushTimer > 0 && (
-            <span
-              className={`title-badge ${hud.goldRushTimer <= 3.5 ? 'gold-rush-ending' : ''}`}
-              style={{ marginBottom: 0, color: '#fde047' }}
-            >
-              Gold Rush {hud.goldRushTimer.toFixed(1)}s
-            </span>
-          )}
-          {(hud.moonshineTimer > 0 && hud.nauseaTimer > 0) || hud.enlightenedActive ? (
-            (() => {
-              const chainTier = getEnlightenedChainTier(hud.enlightenedChain);
-              const timerLabel =
-                hud.moonshineTimer > 0
-                  ? `${hud.moonshineTimer.toFixed(1)}s`
-                  : '0.0s (Gold Rush)';
-              return (
-                <>
-                  <span className="title-badge" style={{ marginBottom: 0, color: '#34d399' }}>
-                    Invincible {timerLabel}
-                  </span>
-                  <span
-                    className="title-badge"
-                    style={{
-                      marginBottom: 0,
-                      color: chainTier.color,
-                      borderColor: chainTier.border,
-                      background: chainTier.bg,
-                    }}
-                  >
-                    Enlightened{hud.enlightenedChain >= 2 ? ` x${hud.enlightenedChain}` : ''}{' '}
-                    {hud.enlightenedStreakSeconds.toFixed(1)}s • Fast Dig
-                  </span>
-                </>
-              );
-            })()
-          ) : (
-            <>
-              {hud.moonshineTimer > 0 && (
-                <span className="title-badge" style={{ marginBottom: 0, color: '#34d399' }}>
-                  Moonshine {hud.moonshineTimer.toFixed(1)}s • Fast Dig
-                  {hud.moonshineGrace ? ' + 1-Hit' : ''}
-                </span>
-              )}
-              {hud.nauseaTimer > 0 && (
-                <span className="title-badge" style={{ marginBottom: 0, color: '#a3e635' }}>
-                  Nausea II {hud.nauseaTimer.toFixed(1)}s
-                </span>
-              )}
-            </>
-          )}
-          {hud.sharpEdgeTimer > 0 && (
-            <span className="title-badge" style={{ marginBottom: 0, color: '#fb923c' }}>
-              Jackhammer {hud.sharpEdgeTimer.toFixed(1)}s
-            </span>
-          )}
-          {hud.flareBlindTimer > 0 && (
-            <span className="title-badge" style={{ marginBottom: 0, color: '#fb923c' }}>
-              Mob Blinded {hud.flareBlindTimer.toFixed(1)}s
-            </span>
-          )}
-          {hud.hangoverTimer > 0 && (
-            <span
-              className="title-badge"
-              style={{
-                marginBottom: 0,
-                color: '#cbd5e1',
-                borderColor: 'rgba(148, 163, 184, 0.45)',
-                background: 'rgba(30, 41, 59, 0.72)',
-              }}
-            >
-              Hangover {hud.hangoverTimer.toFixed(1)}s
-            </span>
-          )}
         </div>
       )}
     </div>

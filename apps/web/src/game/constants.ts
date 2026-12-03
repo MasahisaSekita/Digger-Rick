@@ -61,6 +61,10 @@ export const MUSHROOM_SPAWN_RATES: Record<StratumId, number> =
   MUSHROOM_SPAWN_PRESETS[ACTIVE_MUSHROOM_PRESET];
 
 export const ENLIGHTENED_DURATION = 7.5;
+export const MOONSHINE_DURATION = 7.5;
+export const NAUSEA_DURATION = 7.0;
+export const SHARP_EDGE_DURATION = 7.5;
+export const FLARE_BLIND_DURATION = 5.5;
 export const HANGOVER_DURATION = 15.0;
 export const MAX_ENLIGHTENED_CHAIN = 5;
 export const GOLD_RUSH_DURATION = 10;
