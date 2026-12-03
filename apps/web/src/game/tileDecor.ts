@@ -19,6 +19,22 @@ export function requiresFloorForEmptyDecor(_decor: TileDecorKind): boolean {
   return true;
 }
 
+export function isDestructibleEmptyDecor(decor: TileDecorKind | undefined): boolean {
+  return (
+    decor === 'saddam_head' ||
+    decor === 'saddam_legs' ||
+    decor === 'vesuvius_l' ||
+    decor === 'vesuvius_r' ||
+    decor === 'ruins_free_gold_hand'
+  );
+}
+
+export function getDecorParticleColor(decor: TileDecorKind | undefined): string {
+  if (decor === 'saddam_head' || decor === 'saddam_legs') return '#99362b';
+  if (decor === 'ruins_free_gold_hand') return '#d6d3d1';
+  return '#a8a29e';
+}
+
 /**
  * Renders muted dark-violet Obsidian stone blocks for Infernal Core portal frames.
  */
@@ -101,7 +117,8 @@ export function drawTileDecor(
   x: number,
   y: number,
   s: number,
-  _time: number
+  _time: number,
+  cracked = false
 ): void {
   const floorY = y + s;
   ctx.save();
@@ -134,11 +151,17 @@ export function drawTileDecor(
       ctx.lineTo(x + 27, floorY - 9);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#4a1b14';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = cracked ? '#1c0907' : '#4a1b14';
+      ctx.lineWidth = cracked ? 1.8 : 1;
       ctx.beginPath();
       ctx.moveTo(x + 31, floorY - 12);
       ctx.lineTo(x + 36, floorY - 6);
+      if (cracked) {
+        ctx.moveTo(x + 16, floorY - 16);
+        ctx.lineTo(x + 23, floorY - 7);
+        ctx.moveTo(x + 41, floorY - 15);
+        ctx.lineTo(x + 44, floorY - 5);
+      }
       ctx.stroke();
       break;
     }
@@ -169,11 +192,17 @@ export function drawTileDecor(
       ctx.lineTo(x + 12, floorY - 9);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#4a1b14';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = cracked ? '#1c0907' : '#4a1b14';
+      ctx.lineWidth = cracked ? 1.8 : 1;
       ctx.beginPath();
       ctx.moveTo(x + 16, floorY - 16);
       ctx.lineTo(x + 21, floorY - 7);
+      if (cracked) {
+        ctx.moveTo(x + 8, floorY - 17);
+        ctx.lineTo(x + 12, floorY - 6);
+        ctx.moveTo(x + 28, floorY - 13);
+        ctx.lineTo(x + 33, floorY - 5);
+      }
       ctx.stroke();
       break;
     }
@@ -183,8 +212,8 @@ export function drawTileDecor(
       ctx.fillStyle = '#44403c';
       ctx.fillRect(x + 4, floorY - 5, s - 4, 5);
       ctx.fillStyle = '#78716c';
-      ctx.strokeStyle = '#292524';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = cracked ? '#1c1917' : '#292524';
+      ctx.lineWidth = cracked ? 1.7 : 1.3;
       ctx.beginPath();
       ctx.moveTo(x + 22, floorY - 6);
       ctx.lineTo(x + 12, floorY - 22);
@@ -200,6 +229,10 @@ export function drawTileDecor(
       ctx.beginPath();
       ctx.moveTo(x + 21, floorY - 20);
       ctx.quadraticCurveTo(x + 34, floorY - 12, x + 43, floorY - 9);
+      if (cracked) {
+        ctx.moveTo(x + 15, floorY - 24);
+        ctx.lineTo(x + 26, floorY - 11);
+      }
       ctx.stroke();
       ctx.fillStyle = '#a8a29e';
       ctx.beginPath();
@@ -214,8 +247,8 @@ export function drawTileDecor(
       ctx.fillStyle = '#44403c';
       ctx.fillRect(x, floorY - 5, s - 4, 5);
       ctx.fillStyle = '#78716c';
-      ctx.strokeStyle = '#292524';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = cracked ? '#1c1917' : '#292524';
+      ctx.lineWidth = cracked ? 1.7 : 1.3;
       ctx.beginPath();
       ctx.moveTo(x - 2, floorY - 12);
       ctx.lineTo(x + 14, floorY - 22);
@@ -225,6 +258,10 @@ export function drawTileDecor(
       ctx.lineTo(x - 2, floorY - 5);
       ctx.closePath();
       ctx.fill();
+      if (cracked) {
+        ctx.moveTo(x + 10, floorY - 18);
+        ctx.lineTo(x + 16, floorY - 9);
+      }
       ctx.stroke();
       break;
     }

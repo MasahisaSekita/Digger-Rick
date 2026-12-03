@@ -1631,11 +1631,11 @@ export class WorldGenerator {
       }
 
       // Rows 0-1: 2-block deep empty vertical shaft (no pipe/ladder/hatch),
-      // Row 2: horizontal chamber resting on Row 3 floor with red-stone lying figure
+      // Row 2: horizontal chamber resting on Row 3 floor with diggable red-stone lying figure
       r0[sc + 1] = createTile('empty', this.rng);
       r1[sc + 1] = createTile('empty', this.rng);
-      r2[sc + 1] = withDecor('empty', 'saddam_head');
-      r2[sc + 2] = withDecor('empty', 'saddam_legs');
+      r2[sc + 1] = { ...withDecor('empty', 'saddam_head'), hp: 3, maxHp: 3 };
+      r2[sc + 2] = { ...withDecor('empty', 'saddam_legs'), hp: 3, maxHp: 3 };
 
       return finalizeStructureRows([r0, r1, r2, r3]);
     }
@@ -1678,8 +1678,8 @@ export class WorldGenerator {
 
     switch (tag) {
       case 'vesuvius':
-        r1[sc + 1] = withDecor('empty', 'vesuvius_l');
-        r1[sc + 2] = withDecor('empty', 'vesuvius_r');
+        r1[sc + 1] = { ...withDecor('empty', 'vesuvius_l'), hp: 3, maxHp: 3 };
+        r1[sc + 2] = { ...withDecor('empty', 'vesuvius_r'), hp: 3, maxHp: 3 };
         break;
       case 'ruins_mural':
         r1[sc + 1] = withDecor('ruin_stone', 'ruins_mural_l');
@@ -1688,7 +1688,7 @@ export class WorldGenerator {
       case 'ruins_free_gold':
       default:
         r1[sc + 1] = createTile('boulder', this.rng);
-        r1[sc + 2] = withDecor('empty', 'ruins_free_gold_hand');
+        r1[sc + 2] = { ...withDecor('empty', 'ruins_free_gold_hand'), hp: 2, maxHp: 2 };
         break;
     }
 

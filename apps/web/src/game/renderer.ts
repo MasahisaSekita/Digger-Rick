@@ -250,7 +250,10 @@ function hashTerrainRegion(
       if (!t) continue;
       const code = TILE_TYPE_CODE[t.type] ?? 0;
       const mask = t.subMask ?? SUB_FULL_MASK;
-      const flags = (t.playerDug ? 1 : 0) | (t.fuseTimer !== undefined ? 2 : 0);
+      const flags =
+        (t.playerDug ? 1 : 0) |
+        (t.fuseTimer !== undefined ? 2 : 0) |
+        (t.hp < t.maxHp ? 4 : 0);
       const decorCode = hashTileDecor(t.decor);
       const val1 = (code << 20) | ((t.variant & 0xf) << 16) | (mask & 0xffff);
       const val2 =
@@ -4359,7 +4362,7 @@ function drawTile(
           !requiresFloorForEmptyDecor(tile.decor) ||
           isSolidTile(rows[r + 1]?.[c]?.type ?? 'empty');
         if (floorReady) {
-          drawTileDecor(ctx, tile.decor, x, y, s, time);
+          drawTileDecor(ctx, tile.decor, x, y, s, time, tile.hp < tile.maxHp);
         }
       }
       return;

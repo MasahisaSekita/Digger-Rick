@@ -1,4 +1,5 @@
 import { soundFx, type DigMaterial } from './audio';
+import { getDecorParticleColor, isDestructibleEmptyDecor } from './tileDecor';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -1149,6 +1150,11 @@ export class DiggerGameEngine {
     return this.canBreachSolids() && isSolidTile(type);
   }
 
+  private isTargetableTile(tile: Tile | undefined): boolean {
+    if (!tile) return false;
+    return this.canDigTile(tile.type) || isDestructibleEmptyDecor(tile.decor);
+  }
+
   private computeAimTarget(): AimTarget | null {
     const px = this.player.x + PLAYER_WIDTH / 2;
     const py = this.player.y + PLAYER_HEIGHT / 2;
@@ -1176,7 +1182,7 @@ export class DiggerGameEngine {
         row,
         col,
         isDigging,
-        isDestructible: Boolean(tile && this.canDigTile(tile.type)),
+        isDestructible: this.isTargetableTile(tile),
         inRange: true,
       };
     }
@@ -1202,7 +1208,7 @@ export class DiggerGameEngine {
         row,
         col,
         isDigging,
-        isDestructible: Boolean(tile && this.canDigTile(tile.type)),
+        isDestructible: this.isTargetableTile(tile),
         inRange: true,
       };
     }
@@ -1233,7 +1239,7 @@ export class DiggerGameEngine {
       row,
       col,
       isDigging: this.pointer.down,
-      isDestructible: Boolean(tile && this.canDigTile(tile.type)),
+      isDestructible: this.isTargetableTile(tile),
       inRange: true,
     };
   }
@@ -1364,6 +1370,27 @@ export class DiggerGameEngine {
             this.digCooldown = cooldown;
             this.player.digSwingTimer = 0.17;
             return true;
+          }
+          continue;
+        }
+
+        // Allow digging/breaking any floor-sitting gag artifact/formation (Saddam, Vesuvius ash cast, skeleton hand)
+        if (isDestructibleEmptyDecor(tile.decor)) {
+          const propCx = c * TILE_SIZE + TILE_SIZE / 2;
+          const propCy = r * TILE_SIZE + TILE_SIZE * 0.72;
+          if (Math.hypot(propCx - brushX, propCy - brushY) <= radius + 14) {
+            const debColor = getDecorParticleColor(tile.decor);
+            hitAnything = true;
+            primaryMaterial = 'stone';
+            primaryColor = debColor;
+            tile.hp = Math.max(0, tile.hp - damage);
+            if (tile.hp <= 0) {
+              row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+              this.obstaclesCleared++;
+              this.score += 35;
+              this.comboTimer = 1.65;
+              this.spawnParticles(propCx, propCy, debColor, 8);
+            }
           }
           continue;
         }
