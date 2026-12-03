@@ -227,7 +227,7 @@ export function FloatingHudBar({
                 <div className="hangover-top-row">
                   <span className="hangover-kicker">
                     {hud.goldRushCharge >= 100
-                      ? 'GOLD RUSH QUEUED • NO BUFFS'
+                      ? 'GOLD RUSH FULL • NEED ENLIGHTENED'
                       : 'SOBER COOLDOWN • NO BUFFS'}
                   </span>
                   <span
@@ -338,16 +338,18 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
             color:
               hud.goldRushTimer > 0
                 ? '#fde047'
-                : hud.goldRushCharge >= 100 && hud.hangoverTimer > 0
-                ? '#cbd5e1'
+                : hud.goldRushCharge >= 100
+                ? hud.hangoverTimer > 0
+                  ? '#cbd5e1'
+                  : '#f59e0b'
                 : '#fcd34d',
           }}
         >
           <span>
             {hud.goldRushTimer > 0
               ? 'GOLD RUSH ACTIVE!'
-              : hud.goldRushCharge >= 100 && hud.hangoverTimer > 0
-              ? 'GOLD RUSH QUEUED (HANGOVER)'
+              : hud.goldRushCharge >= 100
+              ? 'GOLD RUSH READY (NEED ENLIGHTENED)'
               : 'Gold Rush Bar'}
           </span>
           <strong>
@@ -368,8 +370,10 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
               background:
                 hud.goldRushTimer > 0
                   ? 'linear-gradient(90deg, #facc15, #f97316)'
-                  : hud.goldRushCharge >= 100 && hud.hangoverTimer > 0
-                  ? 'linear-gradient(90deg, #94a3b8, #eab308)'
+                  : hud.goldRushCharge >= 100
+                  ? hud.hangoverTimer > 0
+                    ? 'linear-gradient(90deg, #94a3b8, #eab308)'
+                    : 'linear-gradient(90deg, #eab308, #f59e0b)'
                   : '#eab308',
             }}
           />

@@ -667,7 +667,6 @@ export class DiggerGameEngine {
     if (this.nauseaTimer > 0) {
       this.nauseaTimer = Math.max(0, this.nauseaTimer - dt);
     }
-    const prevHangover = this.hangoverTimer;
     if (this.hangoverTimer > 0) {
       this.hangoverTimer = Math.max(0, this.hangoverTimer - dt);
     }
@@ -728,15 +727,6 @@ export class DiggerGameEngine {
     } else {
       this.currentEnlightenedSeconds = 0;
       this.enlightenedChain = 0;
-    }
-
-    if (
-      prevHangover > 0 &&
-      this.hangoverTimer === 0 &&
-      this.goldRushTimer <= 0 &&
-      this.goldRushCharge >= 100
-    ) {
-      this.activateGoldRush();
     }
 
     soundFx.updateMusic({
@@ -1792,6 +1782,9 @@ export class DiggerGameEngine {
         source === 'moonshine' ? 'MOONSHINE + SHROOMS! ENLIGHTENED!' : 'SHROOMS + BOOZE! ENLIGHTENED!',
         source === 'moonshine' ? '#f472b6' : '#e879f9'
       );
+      if (this.goldRushTimer <= 0 && this.goldRushCharge >= 100 && this.isEnlightenedActive()) {
+        this.activateGoldRush();
+      }
       return;
     }
 
@@ -1817,6 +1810,9 @@ export class DiggerGameEngine {
       this.spawnParticles(worldX, worldY, '#ffffff', 8);
     }
     this.addFloatingText(worldX, worldY - 16, `${tier.label} +${bonus}`, tier.color);
+    if (this.goldRushTimer <= 0 && this.goldRushCharge >= 100 && this.isEnlightenedActive()) {
+      this.activateGoldRush();
+    }
   }
 
   private releaseUnsupportedPickupsInRegion(
@@ -3327,12 +3323,12 @@ export class DiggerGameEngine {
     const prevCharge = this.goldRushCharge;
     this.goldRushCharge = Math.min(100, this.goldRushCharge + amount);
     if (this.goldRushCharge >= 100) {
-      if (this.hangoverTimer > 0) {
+      if (!this.isEnlightenedActive() || this.hangoverTimer > 0) {
         if (prevCharge < 100) {
           this.addFloatingText(
             this.player.x + PLAYER_WIDTH / 2,
             this.player.y - 18,
-            'GOLD RUSH FULL! WAITING FOR HANGOVER!',
+            'GOLD RUSH FULL! GET ENLIGHTENED TO TRIGGER!',
             '#fcd34d'
           );
           this.emitHud();
@@ -3344,30 +3340,25 @@ export class DiggerGameEngine {
   }
 
   private activateGoldRush(): void {
-    if (this.goldRushTimer > 0 || this.hangoverTimer > 0) return;
+    if (this.goldRushTimer > 0 || !this.isEnlightenedActive() || this.hangoverTimer > 0) return;
     this.goldRushTimer = GOLD_RUSH_DURATION;
     this.sharpEdgeTimer = Math.max(this.sharpEdgeTimer, GOLD_RUSH_DURATION);
-    const isEnlightened = this.isEnlightenedActive();
-    if (isEnlightened) {
-      const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
-      this.moonshineTimer = refreshed;
-      this.nauseaTimer = refreshed;
-      this.enlightenedActive = true;
-      this.spawnParticles(
-        this.player.x + PLAYER_WIDTH / 2,
-        this.player.y + PLAYER_HEIGHT / 2,
-        '#e879f9',
-        10
-      );
-    }
+    const refreshed = Math.max(this.moonshineTimer, this.nauseaTimer, ENLIGHTENED_DURATION);
+    this.moonshineTimer = refreshed;
+    this.nauseaTimer = refreshed;
+    this.enlightenedActive = true;
+    this.spawnParticles(
+      this.player.x + PLAYER_WIDTH / 2,
+      this.player.y + PLAYER_HEIGHT / 2,
+      '#e879f9',
+      10
+    );
     this.shakeAmount = Math.max(this.shakeAmount, 4.5);
     soundFx.playGoldRush();
     this.addFloatingText(
       this.player.x + PLAYER_WIDTH / 2,
-      this.player.y - 18,
-      isEnlightened
-        ? 'GOLD RUSH! ENLIGHTENED REFRESHED!'
-        : 'GOLD RUSH! IMMORTAL + 2x GOLD!',
+      this.player.y - 34,
+      'GOLD RUSH! ENLIGHTENED REFRESHED!',
       '#facc15'
     );
     this.boostRowsForGoldRush();
