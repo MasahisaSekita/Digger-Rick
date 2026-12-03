@@ -787,22 +787,43 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
 
   const mood = resolveMood(props);
   const theme = MOOD_THEME[mood];
+  const isGold = props.goldRushTimer > 0 && mood !== 'dead';
+  const needsAnimation =
+    (mood !== 'normal' && mood !== 'dead') || isGold;
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (ctx) {
+      drawPortraitFrame(ctx, propsRef.current, performance.now() * 0.001);
+    }
+    if (!needsAnimation) return;
+
     let rafId = 0;
+    let lastDraw = performance.now();
     const tick = (now: number) => {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          drawPortraitFrame(ctx, propsRef.current, now * 0.001);
+      if (now - lastDraw >= 42) {
+        lastDraw = now;
+        const c = canvasRef.current;
+        const cctx = c?.getContext('2d');
+        if (cctx) {
+          drawPortraitFrame(cctx, propsRef.current, now * 0.001);
         }
       }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [
+    needsAnimation,
+    mood,
+    isGold,
+    props.enlightenedChain,
+    props.moonshineGrace,
+    props.flinchTimer > 0,
+    props.tarBlindTimer > 0,
+    props.sharpEdgeTimer > 0,
+  ]);
 
   return (
     <div

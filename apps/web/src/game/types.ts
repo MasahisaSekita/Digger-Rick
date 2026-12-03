@@ -47,12 +47,24 @@ export type TileType =
   | 'tar_oil'
   | 'shock_relic';
 
+export type TileDecorKind =
+  | 'saddam_head'
+  | 'saddam_legs'
+  | 'obsidian'
+  | 'vesuvius_l'
+  | 'vesuvius_r'
+  | 'ruins_mural_l'
+  | 'ruins_mural_r'
+  | 'ruins_free_gold_hand';
+
 export interface Tile {
   type: TileType;
   hp: number;
   maxHp: number;
   /** Visual variant index (0-3) for subtle texture variety */
   variant: number;
+  /** Optional generated structure / Easter egg visual attached to this physical tile */
+  decor?: TileDecorKind;
   /** Countdown in seconds when triggered (e.g. dynamite fuse, gravel, or shock_relic wind-up) */
   fuseTimer?: number;
   /** Remaining seconds of burning surface fire ignited when TNT blasts tar_oil */

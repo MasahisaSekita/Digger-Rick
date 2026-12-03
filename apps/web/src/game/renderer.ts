@@ -1,4 +1,11 @@
 import {
+  drawObsidianTile,
+  drawSolidRuinDecor,
+  drawTileDecor,
+  hashTileDecor,
+  requiresFloorForEmptyDecor,
+} from './tileDecor';
+import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   CHECKPOINT_INTERVAL_ROWS,
@@ -150,10 +157,10 @@ function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
   };
 }
 
-const TERRAIN_CHUNK_ROWS = 4;
+const TERRAIN_CHUNK_ROWS = 2;
+const TERRAIN_CHUNK_COLS = 8;
 const TERRAIN_CHUNK_PAD = 6;
-const TERRAIN_CHUNK_WIDTH = PLAYFIELD_WIDTH + TERRAIN_CHUNK_PAD * 2;
-const MAX_TERRAIN_CHUNKS = 10;
+const MAX_TERRAIN_CHUNKS = 48;
 
 const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   empty: 1,
@@ -184,12 +191,13 @@ const TILE_TYPE_CODE: Record<Tile['type'], number> = {
 };
 
 interface TerrainChunkEntry {
-  chunkIndex: number;
+  chunkKey: number;
   rowsSpan: number;
+  colsSpan: number;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  h1: number[];
-  h2: number[];
+  h1: number;
+  h2: number;
   lastUsedFrame: number;
 }
 
@@ -221,53 +229,80 @@ function isStaticTerrainTile(tile: Tile): boolean {
   }
 }
 
-function computeRowTerrainHashes(row: Tile[] | undefined): [number, number] {
-  if (!row) return [0x9e3779b9, 0x85ebca6b];
+function hashTerrainRegion(
+  rows: Tile[][],
+  rFrom: number,
+  rTo: number,
+  cFrom: number,
+  cTo: number
+): [number, number] {
   let h1 = 2166136261;
   let h2 = 0x811c9dc5;
-  for (let c = 0; c < row.length; c++) {
-    const t = row[c];
-    const code = TILE_TYPE_CODE[t.type] ?? 0;
-    const mask = t.subMask ?? SUB_FULL_MASK;
-    const flags = (t.playerDug ? 1 : 0) | (t.fuseTimer !== undefined ? 2 : 0);
-    const val1 = (code << 20) | ((t.variant & 0xf) << 16) | (mask & 0xffff);
-    const val2 = (flags << 18) | (code << 10) | (mask ^ ((t.variant & 0xff) * 131));
-    h1 = Math.imul(h1 ^ val1, 16777619);
-    h2 = Math.imul(h2 ^ val2, 2246822519);
+  for (let r = rFrom; r <= rTo; r++) {
+    const row = r >= 0 && r < rows.length ? rows[r] : undefined;
+    if (!row) {
+      h1 = Math.imul(h1 ^ (0x9e3779b9 + r), 16777619);
+      h2 = Math.imul(h2 ^ 0x85ebca6b, 2246822519);
+      continue;
+    }
+    for (let c = cFrom; c <= cTo; c++) {
+      const t = row[c];
+      if (!t) continue;
+      const code = TILE_TYPE_CODE[t.type] ?? 0;
+      const mask = t.subMask ?? SUB_FULL_MASK;
+      const flags = (t.playerDug ? 1 : 0) | (t.fuseTimer !== undefined ? 2 : 0);
+      const decorCode = hashTileDecor(t.decor);
+      const val1 = (code << 20) | ((t.variant & 0xf) << 16) | (mask & 0xffff);
+      const val2 =
+        (decorCode << 22) | (flags << 18) | (code << 10) | (mask ^ ((t.variant & 0xff) * 131));
+      h1 = Math.imul(h1 ^ val1, 16777619);
+      h2 = Math.imul(h2 ^ val2, 2246822519);
+    }
   }
   return [h1 | 0, h2 | 0];
 }
 
-function getOrBakeTerrainChunk(rows: Tile[][], chunkIndex: number): TerrainChunkEntry | null {
+function getOrBakeTerrainChunk(
+  rows: Tile[][],
+  chunkRow: number,
+  chunkCol: number
+): TerrainChunkEntry | null {
   if (typeof document === 'undefined') return null;
   if (cachedTerrainRowsRef !== rows) {
     TERRAIN_CHUNK_CACHE.clear();
     cachedTerrainRowsRef = rows;
   }
 
-  const rStart = chunkIndex * TERRAIN_CHUNK_ROWS;
+  const rStart = chunkRow * TERRAIN_CHUNK_ROWS;
   if (rStart < 0 || rStart >= rows.length) return null;
   const rEnd = Math.min(rows.length - 1, rStart + TERRAIN_CHUNK_ROWS - 1);
+  const cStart = chunkCol * TERRAIN_CHUNK_COLS;
+  if (cStart < 0 || cStart >= GRID_COLS) return null;
+  const cEnd = Math.min(GRID_COLS - 1, cStart + TERRAIN_CHUNK_COLS - 1);
+
   const rowsSpan = rEnd - rStart + 1;
+  const colsSpan = cEnd - cStart + 1;
+  const neededWidth = colsSpan * TILE_SIZE + TERRAIN_CHUNK_PAD * 2;
   const neededHeight = rowsSpan * TILE_SIZE + TERRAIN_CHUNK_PAD * 2;
-  const checkStart = rStart - 1;
-  const checkEnd = rEnd + 1;
-  const checkCount = checkEnd - checkStart + 1;
+  const chunkKey = chunkRow * 8 + chunkCol;
 
-  let entry = TERRAIN_CHUNK_CACHE.get(chunkIndex);
-  let dirty = !entry || entry.rowsSpan !== rowsSpan || entry.canvas.height !== neededHeight;
+  const [h1, h2] = hashTerrainRegion(
+    rows,
+    rStart - 1,
+    rEnd + 1,
+    Math.max(0, cStart - 1),
+    Math.min(GRID_COLS - 1, cEnd + 1)
+  );
 
-  const nextH1: number[] = new Array(checkCount);
-  const nextH2: number[] = new Array(checkCount);
-  for (let i = 0; i < checkCount; i++) {
-    const r = checkStart + i;
-    const [a, b] = computeRowTerrainHashes(r >= 0 && r < rows.length ? rows[r] : undefined);
-    nextH1[i] = a;
-    nextH2[i] = b;
-    if (entry && !dirty && (entry.h1[i] !== a || entry.h2[i] !== b)) {
-      dirty = true;
-    }
-  }
+  let entry = TERRAIN_CHUNK_CACHE.get(chunkKey);
+  let dirty =
+    !entry ||
+    entry.rowsSpan !== rowsSpan ||
+    entry.colsSpan !== colsSpan ||
+    entry.canvas.width !== neededWidth ||
+    entry.canvas.height !== neededHeight ||
+    entry.h1 !== h1 ||
+    entry.h2 !== h2;
 
   if (!entry) {
     if (TERRAIN_CHUNK_CACHE.size >= MAX_TERRAIN_CHUNKS) {
@@ -284,46 +319,54 @@ function getOrBakeTerrainChunk(rows: Tile[][], chunkIndex: number): TerrainChunk
       }
     }
     const canvas = document.createElement('canvas');
-    canvas.width = TERRAIN_CHUNK_WIDTH;
+    canvas.width = neededWidth;
     canvas.height = neededHeight;
     const cctx = canvas.getContext('2d');
     if (!cctx) return null;
     entry = {
-      chunkIndex,
+      chunkKey,
       rowsSpan,
+      colsSpan,
       canvas,
       ctx: cctx,
-      h1: nextH1,
-      h2: nextH2,
+      h1,
+      h2,
       lastUsedFrame: terrainChunkFrame,
     };
-    TERRAIN_CHUNK_CACHE.set(chunkIndex, entry);
+    TERRAIN_CHUNK_CACHE.set(chunkKey, entry);
     dirty = true;
-  } else if (entry.canvas.height !== neededHeight) {
-    entry.canvas.height = neededHeight;
-    dirty = true;
+  } else {
+    if (entry.canvas.width !== neededWidth) {
+      entry.canvas.width = neededWidth;
+      dirty = true;
+    }
+    if (entry.canvas.height !== neededHeight) {
+      entry.canvas.height = neededHeight;
+      dirty = true;
+    }
   }
 
   entry.lastUsedFrame = terrainChunkFrame;
   if (!dirty) return entry;
 
   entry.rowsSpan = rowsSpan;
-  entry.h1 = nextH1;
-  entry.h2 = nextH2;
+  entry.colsSpan = colsSpan;
+  entry.h1 = h1;
+  entry.h2 = h2;
 
   const cctx = entry.ctx;
   cctx.setTransform(1, 0, 0, 1, 0, 0);
   cctx.globalAlpha = 1;
-  cctx.clearRect(0, 0, TERRAIN_CHUNK_WIDTH, neededHeight);
+  cctx.clearRect(0, 0, neededWidth, neededHeight);
 
   for (let r = rStart; r <= rEnd; r++) {
     const row = rows[r];
     if (!row) continue;
     const localY = TERRAIN_CHUNK_PAD + (r - rStart) * TILE_SIZE;
-    for (let c = 0; c < GRID_COLS; c++) {
+    for (let c = cStart; c <= cEnd; c++) {
       const tile = row[c];
       if (!tile || !isStaticTerrainTile(tile)) continue;
-      const localX = TERRAIN_CHUNK_PAD + c * TILE_SIZE;
+      const localX = TERRAIN_CHUNK_PAD + (c - cStart) * TILE_SIZE;
       const neighbors = getNeighborMask(rows, r, c);
       drawTile(cctx, rows, r, c, tile, localX, localY, 0, neighbors, 0);
     }
@@ -674,37 +717,27 @@ function renderWorldScene(
   );
 
   terrainChunkFrame++;
-  const srcX = Math.max(0, Math.floor(state.cameraX));
-  const srcEnd = Math.min(
-    TERRAIN_CHUNK_WIDTH,
-    Math.ceil(state.cameraX + CANVAS_WIDTH + TERRAIN_CHUNK_PAD * 2)
-  );
-  const srcW = Math.max(0, srcEnd - srcX);
-  const destX = srcX - TERRAIN_CHUNK_PAD - state.cameraX;
-
   let usedTerrainCache = false;
-  if (typeof document !== 'undefined' && srcW > 0) {
+  if (typeof document !== 'undefined') {
     usedTerrainCache = true;
-    const firstChunk = Math.floor(firstRow / TERRAIN_CHUNK_ROWS);
-    const lastChunk = Math.floor(lastRow / TERRAIN_CHUNK_ROWS);
-    for (let k = firstChunk; k <= lastChunk; k++) {
-      const chunk = getOrBakeTerrainChunk(state.rows, k);
-      if (!chunk) {
-        usedTerrainCache = false;
-        break;
+    const firstChunkRow = Math.floor(firstRow / TERRAIN_CHUNK_ROWS);
+    const lastChunkRow = Math.floor(lastRow / TERRAIN_CHUNK_ROWS);
+    const firstChunkCol = Math.max(0, Math.floor(firstCol / TERRAIN_CHUNK_COLS));
+    const lastChunkCol = Math.min(
+      Math.floor((GRID_COLS - 1) / TERRAIN_CHUNK_COLS),
+      Math.floor(lastCol / TERRAIN_CHUNK_COLS)
+    );
+    for (let kr = firstChunkRow; kr <= lastChunkRow && usedTerrainCache; kr++) {
+      const chunkTopY = kr * TERRAIN_CHUNK_ROWS * TILE_SIZE - TERRAIN_CHUNK_PAD;
+      for (let kc = firstChunkCol; kc <= lastChunkCol; kc++) {
+        const chunk = getOrBakeTerrainChunk(state.rows, kr, kc);
+        if (!chunk) {
+          usedTerrainCache = false;
+          break;
+        }
+        const chunkLeftX = kc * TERRAIN_CHUNK_COLS * TILE_SIZE - TERRAIN_CHUNK_PAD;
+        ctx.drawImage(chunk.canvas, chunkLeftX - state.cameraX, chunkTopY - state.cameraY);
       }
-      const chunkTopY = k * TERRAIN_CHUNK_ROWS * TILE_SIZE - TERRAIN_CHUNK_PAD;
-      ctx.drawImage(
-        chunk.canvas,
-        srcX,
-        0,
-        srcW,
-        chunk.canvas.height,
-        destX,
-        chunkTopY - state.cameraY,
-        srcW,
-        chunk.canvas.height
-      );
     }
   }
 
@@ -2573,6 +2606,23 @@ function tileVisualHash(r: number, c: number, variant: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+function drawBuriedResume(ctx: CanvasRenderingContext2D, borderColor: string): void {
+  ctx.fillStyle = '#c8bca2';
+  ctx.beginPath();
+  ctx.roundRect(-5.5, -6, 11, 13, 1.4);
+  ctx.fill();
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-5.5, -6, 11, 13);
+  ctx.fillStyle = 'rgba(51, 65, 85, 0.72)';
+  ctx.fillRect(-3.5, -3.5, 7, 1.3);
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.65)';
+  ctx.fillRect(-3.5, -0.5, 6, 1);
+  ctx.fillRect(-3.5, 1.8, 4.8, 1);
+  ctx.fillStyle = 'rgba(185, 48, 48, 0.75)';
+  ctx.fillRect(-3.5, 4, 6, 1.6);
+}
+
 function drawTerrainInclusion(
   ctx: CanvasRenderingContext2D,
   type: EarthTileType,
@@ -2585,10 +2635,10 @@ function drawTerrainInclusion(
   const roll = (hash >>> 5) % 100;
   const threshold =
     type === 'rock' || type === 'ruin_stone' || type === 'moss_earth' || type === 'hellstone'
-      ? 24
+      ? 26
       : type === 'clay'
-      ? 20
-      : 21;
+      ? 22
+      : 23;
   if (roll >= threshold) return;
 
   const ox = x + 15 + ((hash >>> 12) % 21);
@@ -2600,9 +2650,10 @@ function drawTerrainInclusion(
   ctx.translate(ox, oy);
   ctx.rotate(tilt);
   ctx.scale(flip, 1);
+  ctx.globalAlpha = 0.78;
 
   if (type === 'dirt') {
-    const kind = (hash >>> 8) % 5;
+    const kind = (hash >>> 8) % 9;
     if (kind === 0) {
       // Discarded glass bottle buried in cemetery dirt
       ctx.fillStyle = '#2d6a4f';
@@ -2662,7 +2713,7 @@ function drawTerrainInclusion(
       ctx.arc(-2.2, 0.2, 1.4, 0, Math.PI * 2);
       ctx.arc(2.2, 0.2, 1.4, 0, Math.PI * 2);
       ctx.fill();
-    } else {
+    } else if (kind === 4) {
       // Bent rusted coffin nail / boot-scrap trash
       ctx.strokeStyle = '#9a4923';
       ctx.lineWidth = 2.4;
@@ -2674,9 +2725,43 @@ function drawTerrainInclusion(
       ctx.stroke();
       ctx.fillStyle = '#6e3216';
       ctx.fillRect(-8.5, -0.5, 2.5, 5);
+    } else if (kind === 5) {
+      // Crumpled dirty résumé scrap
+      drawBuriedResume(ctx, '#6b5e4c');
+    } else if (kind === 6) {
+      // Unlucky rival digger skull wearing a flat cap + snapped shovel handle
+      ctx.fillStyle = '#bfb69f';
+      ctx.beginPath();
+      ctx.arc(-1, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5c3a21';
+      ctx.beginPath();
+      ctx.ellipse(-1, -4.5, 6.2, 2.4, 0.15, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6e3b1c';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(4, 5);
+      ctx.lineTo(8, -4);
+      ctx.stroke();
+    } else if (kind === 7) {
+      // Weathered 90s floppy disk
+      ctx.fillStyle = '#3b4a62';
+      ctx.fillRect(-5.5, -5.5, 11, 11);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-3, -5.5, 6, 4);
+    } else {
+      // Lost garden gnome pointy cap shard in dirt
+      ctx.fillStyle = '#8f3a36';
+      ctx.beginPath();
+      ctx.moveTo(-5.5, 4);
+      ctx.lineTo(0, -6.5);
+      ctx.lineTo(5.5, 4);
+      ctx.closePath();
+      ctx.fill();
     }
   } else if (type === 'clay') {
-    const kind = (hash >>> 8) % 4;
+    const kind = (hash >>> 8) % 7;
     if (kind === 0) {
       // Broken terracotta urn / pottery shard
       ctx.fillStyle = '#c96f4b';
@@ -2719,7 +2804,7 @@ function drawTerrainInclusion(
       ctx.beginPath();
       ctx.arc(0.8, 0.4, 2.6, 0.3, Math.PI * 1.9);
       ctx.stroke();
-    } else {
+    } else if (kind === 3) {
       // Small clay-stained rib bone fragment
       ctx.strokeStyle = '#d4c3ad';
       ctx.lineWidth = 2.6;
@@ -2728,9 +2813,25 @@ function drawTerrainInclusion(
       ctx.moveTo(-6, 3);
       ctx.quadraticCurveTo(0, -5, 7, 2);
       ctx.stroke();
+    } else if (kind === 4) {
+      drawBuriedResume(ctx, '#6b4226');
+    } else if (kind === 5) {
+      // Bent faded yellow utility tag
+      ctx.fillStyle = '#a88732';
+      ctx.fillRect(-7, -3.5, 14, 7);
+      ctx.fillStyle = '#3f2e10';
+      ctx.fillRect(-4.5, -1, 9, 2);
+    } else {
+      // Digger skull tucked beside tiny tipped moonshine bottle
+      ctx.fillStyle = '#c4b8a4';
+      ctx.beginPath();
+      ctx.arc(-3, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2d6a4f';
+      ctx.fillRect(3, -3, 5, 7);
     }
   } else if (type === 'ruin_stone') {
-    const kind = (hash >>> 8) % 3;
+    const kind = (hash >>> 8) % 7;
     if (kind === 0) {
       // Etched golden sun/eye glyph inlay
       ctx.strokeStyle = '#ca8a04';
@@ -2757,16 +2858,67 @@ function drawTerrainInclusion(
       ctx.strokeStyle = '#fbbf24';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-    } else {
+    } else if (kind === 2) {
       // Step-carved turquoise/gold idol silhouette
       ctx.fillStyle = '#0f766e';
       ctx.fillRect(-4, -6, 8, 12);
       ctx.fillStyle = '#eab308';
       ctx.fillRect(-2, -4, 4, 2);
       ctx.fillRect(-1, 1, 2, 3);
+    } else if (kind === 3) {
+      // Deadpan grumpy temple stone face carving
+      ctx.fillStyle = '#5a4a36';
+      ctx.fillRect(-5, -6, 10, 12);
+      ctx.fillStyle = '#292017';
+      ctx.fillRect(-4, -3, 3, 1.5);
+      ctx.fillRect(1, -3, 3, 1.5);
+      ctx.fillRect(-3, 2, 6, 1.5);
+    } else if (kind === 4) {
+      // Faint Vesuvius ash-cast miniature figure carved into stone
+      ctx.fillStyle = '#8b847a';
+      ctx.beginPath();
+      ctx.arc(-5, -3.5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8b847a';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, -1);
+      ctx.lineTo(1, 3);
+      ctx.lineTo(5, 0);
+      ctx.lineTo(8, 4);
+      ctx.stroke();
+    } else if (kind === 5) {
+      // Carved priest bowing toward glowing cyan shroom dot
+      ctx.strokeStyle = '#a18046';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(-4, -2, 1.8, 0, Math.PI * 2);
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-4, 5);
+      ctx.moveTo(-4, 1);
+      ctx.lineTo(1, -2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.72)';
+      ctx.beginPath();
+      ctx.arc(4, -2, 3, Math.PI, 0);
+      ctx.fill();
+    } else {
+      // Skull tightly ringed by tiny missed darts etched into wall
+      ctx.fillStyle = '#8c7d65';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#473c2d';
+      ctx.lineWidth = 1.2;
+      for (const [dx, dy] of [[-7, -4], [7, -4], [-7, 4], [7, 4]] as const) {
+        ctx.beginPath();
+        ctx.moveTo(dx - 2, dy);
+        ctx.lineTo(dx + 2, dy);
+        ctx.stroke();
+      }
     }
   } else if (type === 'moss_earth') {
-    const kind = (hash >>> 8) % 3;
+    const kind = (hash >>> 8) % 6;
     if (kind === 0) {
       // Bioluminescent cyan-emerald crystal cluster
       ctx.fillStyle = '#2dd4bf';
@@ -2792,15 +2944,47 @@ function drawTerrainInclusion(
       ctx.beginPath();
       ctx.arc(2.5, -2.5, 1.6, 0, Math.PI * 2);
       ctx.fill();
-    } else {
+    } else if (kind === 2) {
       // Bioluminescent moss nodule
       ctx.fillStyle = '#34d399';
       ctx.beginPath();
       ctx.ellipse(0, 0, 5.5, 3, 0, 0, Math.PI * 2);
       ctx.fill();
+    } else if (kind === 3) {
+      // Tiny prehistoric frog trapped in amber pocket
+      ctx.fillStyle = '#b46209';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 4) {
+      // Tiny mossy Moai statue head with shades
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-4, -6, 8, 12);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-4, -3, 3.5, 2.2);
+      ctx.fillRect(0.5, -3, 3.5, 2.2);
+    } else {
+      // Tiny dinosaur skull wearing wire specs
+      ctx.fillStyle = '#a8a29e';
+      ctx.beginPath();
+      ctx.moveTo(-6, 0);
+      ctx.lineTo(-2, -5);
+      ctx.lineTo(7, -2);
+      ctx.lineTo(5, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(-1, -1, 2.2, 0, Math.PI * 2);
+      ctx.stroke();
     }
   } else if (type === 'hellstone') {
-    const kind = (hash >>> 8) % 3;
+    const kind = (hash >>> 8) % 7;
     if (kind === 0) {
       // Glowing molten ember fissure pocket
       ctx.strokeStyle = '#fb923c';
@@ -2824,18 +3008,60 @@ function drawTerrainInclusion(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-    } else {
+    } else if (kind === 2) {
       // Scorched brimstone sulfur nodule
       ctx.fillStyle = '#eab308';
       ctx.beginPath();
       ctx.arc(-2, 0, 2.4, 0, Math.PI * 2);
       ctx.arc(3, 1.5, 1.8, 0, Math.PI * 2);
       ctx.fill();
+    } else if (kind === 3 || kind === 4) {
+      // Subtle glowing chalk/brimstone pentagram etched discreetly into hellstone
+      ctx.strokeStyle = 'rgba(220, 75, 65, 0.62)';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      for (let i = 0; i <= 5; i++) {
+        const ang = -Math.PI / 2 + (((i * 2) % 5) * Math.PI * 2) / 5;
+        const px = Math.cos(ang) * 5.2;
+        const py = Math.sin(ang) * 5.2;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    } else if (kind === 5) {
+      // Faint chalk Hell-torment sketch: tiny imp with pitchfork beside pot
+      ctx.fillStyle = 'rgba(220, 68, 55, 0.65)';
+      ctx.beginPath();
+      ctx.arc(-4, -2, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 4);
+      ctx.lineTo(-1, -4);
+      ctx.stroke();
+      ctx.fillStyle = '#1f0808';
+      ctx.beginPath();
+      ctx.arc(4, 1, 3.8, 0, Math.PI);
+      ctx.fill();
+    } else {
+      // Tiny scorched pitchfork prongs / broken horn
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(5, 0);
+      ctx.moveTo(2, -3);
+      ctx.lineTo(6, -3);
+      ctx.moveTo(2, 3);
+      ctx.lineTo(6, 3);
+      ctx.stroke();
     }
   } else {
     // Rock & deeper ancient strata relics / fossils
     const deepZone = r >= 150;
-    const kind = (hash >>> 8) % (deepZone ? 6 : 5);
+    const kind = (hash >>> 8) % (deepZone ? 10 : 8);
     if (kind === 0) {
       // Skull fossil pressed into stone
       ctx.fillStyle = '#9aa5b5';
@@ -2913,7 +3139,7 @@ function drawTerrainInclusion(
       ctx.moveTo(6.5, 0);
       ctx.lineTo(6.5, 2.5);
       ctx.stroke();
-    } else {
+    } else if (kind === 5) {
       // Muted deep-cavern mineral crystal shards (cool slate-teal so distinct from gold/flares)
       ctx.fillStyle = '#5b8a99';
       ctx.strokeStyle = '#1e293b';
@@ -2927,6 +3153,28 @@ function drawTerrainInclusion(
         ctx.fill();
         ctx.stroke();
       }
+    } else if (kind === 6) {
+      drawBuriedResume(ctx, '#475569');
+    } else if (kind === 7) {
+      // Tiny crowned rat fossil relief in crypt stone
+      ctx.fillStyle = '#737d8c';
+      ctx.beginPath();
+      ctx.ellipse(-1, 1, 5, 3.2, 0, 0, Math.PI * 2);
+      ctx.arc(3.5, -0.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a17f28';
+      ctx.fillRect(2, -4.5, 3, 2);
+    } else if (kind === 8) {
+      // Indestructible retro Nokia brick phone wedged in deep rock
+      ctx.fillStyle = '#364152';
+      ctx.fillRect(-4, -7, 8, 14);
+      ctx.fillStyle = '#658c38';
+      ctx.fillRect(-2.5, -5, 5, 4);
+    } else {
+      // Fallen chess king & pawn silhouette fossilized in stone
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-5, -2, 3, 5);
+      ctx.fillRect(1, 0, 5, 3);
     }
   }
 
@@ -3251,8 +3499,8 @@ function drawSubCellEarth(
     drawCavernBackdrop(ctx, x, y, TILE_SIZE);
   }
   const earthType: EarthTileType = isEarthTileType(tile.type) ? tile.type : 'dirt';
-  const baseColor = earthToneFor(earthType, r, c, tile.variant);
-  const rimColor = EARTH_STYLE[earthType].rim;
+  const baseColor = tile.decor === 'obsidian' ? '#150a22' : earthToneFor(earthType, r, c, tile.variant);
+  const rimColor = tile.decor === 'obsidian' ? '#581c87' : EARTH_STYLE[earthType].rim;
   const subHash = tileVisualHash(r, c, tile.variant);
 
   const sz = SUB_SIZE + 0.7;
@@ -4106,6 +4354,14 @@ function drawTile(
       ctx.fillRect(x, y, s, s);
       // Concave organic earth fillets at tunnel corners
       drawTunnelCornerFillets(ctx, rows, r, c, x, y, s, n);
+      if (tile.decor) {
+        const floorReady =
+          !requiresFloorForEmptyDecor(tile.decor) ||
+          isSolidTile(rows[r + 1]?.[c]?.type ?? 'empty');
+        if (floorReady) {
+          drawTileDecor(ctx, tile.decor, x, y, s, time);
+        }
+      }
       return;
     }
 
@@ -4117,19 +4373,26 @@ function drawTile(
     case 'hellstone': {
       const kind = tile.type;
       const hash = tileVisualHash(r, c, tile.variant);
-      const baseColor = earthToneFor(kind, r, c, tile.variant);
+      const baseColor = tile.decor === 'obsidian' ? '#150a22' : earthToneFor(kind, r, c, tile.variant);
 
       if (n.top && n.bottom && n.left && n.right) {
         // Fast path for flush interior blocks: zero clip() or rim curve work
         ctx.fillStyle = baseColor;
         ctx.fillRect(x - 0.4, y - 0.4, s + 0.8, s + 0.8);
-        drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
+        if (tile.decor === 'obsidian') {
+          drawObsidianTile(ctx, x, y, s, hash);
+        } else {
+          drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
+          if (tile.decor === 'ruins_mural_l' || tile.decor === 'ruins_mural_r') {
+            drawSolidRuinDecor(ctx, tile.decor, x, y, s);
+          }
+        }
         drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
         break;
       }
 
       if (tl || tr || br || bl) drawCavernBackdrop(ctx, x, y, s);
-      const rimColor = EARTH_STYLE[kind].rim;
+      const rimColor = tile.decor === 'obsidian' ? '#581c87' : EARTH_STYLE[kind].rim;
 
       ctx.save();
       traceOrganicEarthBlock(ctx, x, y, s, n, hash);
@@ -4137,10 +4400,17 @@ function drawTile(
       ctx.fill();
       ctx.clip();
 
-      if (kind === 'dirt' && !n.top) {
-        drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
+      if (tile.decor === 'obsidian') {
+        drawObsidianTile(ctx, x, y, s, hash);
+      } else {
+        if (kind === 'dirt' && !n.top) {
+          drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
+        }
+        drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
+        if (tile.decor === 'ruins_mural_l' || tile.decor === 'ruins_mural_r') {
+          drawSolidRuinDecor(ctx, tile.decor, x, y, s);
+        }
       }
-      drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
       ctx.restore();
 
       ctx.strokeStyle = rimColor;
@@ -7117,6 +7387,25 @@ function drawMoonshineSprite(
   ctx.restore();
 }
 
+let cachedSporeGlowSprite: HTMLCanvasElement | null = null;
+function getMushroomSporeGlowSprite(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedSporeGlowSprite) return cachedSporeGlowSprite;
+  const c = document.createElement('canvas');
+  c.width = 36;
+  c.height = 36;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const grad = gctx.createRadialGradient(18, 18, 2, 18, 18, 16);
+  grad.addColorStop(0, 'rgba(163, 230, 53, 0.24)');
+  grad.addColorStop(0.65, 'rgba(168, 85, 247, 0.18)');
+  grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, 36, 36);
+  cachedSporeGlowSprite = c;
+  return c;
+}
+
 function drawMushroomSprite(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -7128,16 +7417,14 @@ function drawMushroomSprite(
   ctx.save();
   ctx.translate(cx, cy + 2);
 
-  // Faint toxic spore halo (distinct purple/lime hazard cue, NOT golden/positive glint)
+  // Faint toxic spore halo (pre-baked radial glow sprite; avoids per-frame gradient allocation)
   const pulse = 0.65 + 0.35 * Math.sin(time * 4.5 + seed);
-  const sporeGlow = ctx.createRadialGradient(0, -3, 2, 0, -3, 16);
-  sporeGlow.addColorStop(0, `rgba(163, 230, 53, ${(0.22 * pulse).toFixed(3)})`);
-  sporeGlow.addColorStop(0.65, `rgba(168, 85, 247, ${(0.18 * pulse).toFixed(3)})`);
-  sporeGlow.addColorStop(1, 'rgba(168, 85, 247, 0)');
-  ctx.fillStyle = sporeGlow;
-  ctx.beginPath();
-  ctx.arc(0, -3, 16, 0, Math.PI * 2);
-  ctx.fill();
+  const halo = getMushroomSporeGlowSprite();
+  if (halo) {
+    ctx.globalAlpha = pulse;
+    ctx.drawImage(halo, -18, -21);
+    ctx.globalAlpha = 1;
+  }
 
   // Stalk
   ctx.fillStyle = '#d9f99d';

@@ -9,7 +9,14 @@ import {
   SURFACE_GROUND_ROW,
   getStratumForDepth,
 } from './constants';
-import type { EarthTileType, StratumId, Tile, TileType, ZoneSegment } from './types';
+import type {
+  EarthTileType,
+  StratumId,
+  Tile,
+  TileDecorKind,
+  TileType,
+  ZoneSegment,
+} from './types';
 
 export type RngFn = () => number;
 
@@ -556,6 +563,8 @@ export class WorldGenerator {
   private rowsSinceRushMoon = 1;
   private prevRow: Tile[] | null = null;
   private queuedRows: Tile[][] = [];
+  private rowsSinceStructure = 6;
+  private lastStructureTag = '';
   private zoneSegments: ZoneSegment[] = [
     { minDepth: 0, maxDepth: 60, id: 'topsoil' },
     { minDepth: 60, maxDepth: 160, id: 'clay_mains' },
@@ -699,6 +708,38 @@ export class WorldGenerator {
         continue;
       }
 
+      // Authentic rare buried structures (Saddam spider-hole, Nether Portal frame, sunken Ancient Ruins niches)
+      const nearVault =
+        depthRow >= 180 && (vaultStratum === 'crypts' || vaultStratum === 'ancient_ruins') &&
+        Math.abs((depthRow % 53) - 14) <= 4;
+      const supportsStructure =
+        vaultStratum === 'clay_mains' ||
+        vaultStratum === 'bedrock' ||
+        vaultStratum === 'ancient_ruins' ||
+        vaultStratum === 'infernal_core';
+      if (
+        supportsStructure &&
+        depthRow >= 24 &&
+        !nearCheckpoint &&
+        !nearCrypt &&
+        !nearVault &&
+        this.rowsSinceStructure >= 24 &&
+        (this.rowsSinceStructure >= 34 || this.rng() < 0.22)
+      ) {
+        this.rowsSinceStructure = 0;
+        const structRows = this.buildGagStructure(vaultStratum, r, goldRushActive);
+        for (let i = 0; i < structRows.length; i++) {
+          if (r < endRow) {
+            rows.push(this.finalizeRow(structRows[i], r));
+            r++;
+          } else {
+            this.queuedRows.push(structRows[i]);
+          }
+        }
+        continue;
+      }
+
+      this.rowsSinceStructure++;
       rows.push(this.finalizeRow(this.generateSingleRow(r, goldRushActive), r));
       r++;
     }
@@ -954,306 +995,313 @@ export class WorldGenerator {
     }
 
     // Width-aware, per-lane pacing for permanent Jackhammer, Lantern Flare & Bore Charge pickups.
-    // Each horizontal lane (Left / Center / Right) maintains its own vertical cadence so digging
-    // down any side of the wide cavern yields a steady, predictable flow of power-ups.
-    if (depthMeters >= 10) {
-      const sharpMin = 20;
-      const sharpMax = 30;
-      const flareMin = 22;
-      const flareMax = 32;
-      const boreMin = 23;
-      const boreMax = 34;
-      const moonMin = stratum === 'hollow_earth' ? 18 : 30;
-      const moonMax = stratum === 'hollow_earth' ? 28 : 44;
-      const minGapBetweenLanePickups = 4;
+    this.applyLanePickupsToRow(row, depthMeters, stratum, goldRushActive);
 
-      const normalPickupCols: number[] = [];
+    return row;
+  }
 
-      const pickLaneCol = (lane: PickupLane, avoidCols: number[]): number => {
-        const candidates: number[] = [];
+  private applyLanePickupsToRow(
+    row: Tile[],
+    depthMeters: number,
+    stratum: StratumId,
+    goldRushActive: boolean,
+    protectedMinCol = -1,
+    protectedMaxCol = -1
+  ): void {
+    if (depthMeters < 10) return;
+
+    const sharpMin = 20;
+    const sharpMax = 30;
+    const flareMin = 22;
+    const flareMax = 32;
+    const boreMin = 23;
+    const boreMax = 34;
+    const moonMin = stratum === 'hollow_earth' ? 18 : 30;
+    const moonMax = stratum === 'hollow_earth' ? 28 : 44;
+    const minGapBetweenLanePickups = 4;
+
+    const normalPickupCols: number[] = [];
+
+    const pickLaneCol = (lane: PickupLane, avoidCols: number[]): number => {
+      const candidates: number[] = [];
+      for (let c = lane.minCol; c <= lane.maxCol; c++) {
+        if (c >= protectedMinCol && c <= protectedMaxCol) continue;
+        const t = row[c].type;
+        if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
+          continue;
+        }
+        if (avoidCols.some((ac) => Math.abs(ac - c) < 3)) continue;
+        candidates.push(c);
+      }
+      if (candidates.length === 0) {
         for (let c = lane.minCol; c <= lane.maxCol; c++) {
+          if (c >= protectedMinCol && c <= protectedMaxCol) continue;
           const t = row[c].type;
           if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
             continue;
           }
-          if (avoidCols.some((ac) => Math.abs(ac - c) < 3)) continue;
-          candidates.push(c);
+          if (!avoidCols.includes(c)) candidates.push(c);
         }
-        if (candidates.length === 0) {
-          for (let c = lane.minCol; c <= lane.maxCol; c++) {
-            const t = row[c].type;
-            if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
-              continue;
-            }
-            if (!avoidCols.includes(c)) candidates.push(c);
-          }
-        }
-        if (candidates.length === 0) return -1;
-        return candidates[Math.floor(this.rng() * candidates.length)];
-      };
+      }
+      if (candidates.length === 0) return -1;
+      return candidates[Math.floor(this.rng() * candidates.length)];
+    };
 
-      for (let laneIdx = 0; laneIdx < PICKUP_LANES.length; laneIdx++) {
-        const lane = PICKUP_LANES[laneIdx];
-        const state = this.laneStates[laneIdx];
+    for (let laneIdx = 0; laneIdx < PICKUP_LANES.length; laneIdx++) {
+      const lane = PICKUP_LANES[laneIdx];
+      const state = this.laneStates[laneIdx];
 
-        state.rowsSinceSharp++;
-        state.rowsSinceFlare++;
-        if (depthMeters >= 14) {
-          state.rowsSinceBore++;
-        }
-        if (depthMeters >= 18) {
-          state.rowsSinceMoon++;
-        }
-        state.rowsSinceAny++;
+      state.rowsSinceSharp++;
+      state.rowsSinceFlare++;
+      if (depthMeters >= 14) {
+        state.rowsSinceBore++;
+      }
+      if (depthMeters >= 18) {
+        state.rowsSinceMoon++;
+      }
+      state.rowsSinceAny++;
 
-        let spawnedInLane = false;
+      let spawnedInLane = false;
 
-        if (
-          state.rowsSinceSharp >= sharpMin &&
-          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceSharp >= sharpMax)
-        ) {
-          const chance =
-            state.rowsSinceSharp >= sharpMax
-              ? 1
-              : (state.rowsSinceSharp - (sharpMin - 1)) * 0.11;
-          if (this.rng() < chance) {
-            const col = pickLaneCol(lane, normalPickupCols);
-            if (col !== -1) {
-              row[col] = createTile('sharp_edge', this.rng);
-              state.rowsSinceSharp = 0;
-              state.rowsSinceAny = 0;
-              normalPickupCols.push(col);
-              spawnedInLane = true;
-            }
-          }
-        }
-
-        if (
-          !spawnedInLane &&
-          state.rowsSinceFlare >= flareMin &&
-          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceFlare >= flareMax)
-        ) {
-          const chance =
-            state.rowsSinceFlare >= flareMax
-              ? 1
-              : (state.rowsSinceFlare - (flareMin - 1)) * 0.11;
-          if (this.rng() < chance) {
-            const col = pickLaneCol(lane, normalPickupCols);
-            if (col !== -1) {
-              row[col] = createTile('lantern_flare', this.rng);
-              state.rowsSinceFlare = 0;
-              state.rowsSinceAny = 0;
-              normalPickupCols.push(col);
-              spawnedInLane = true;
-            }
-          }
-        }
-
-        if (
-          !spawnedInLane &&
-          depthMeters >= 14 &&
-          state.rowsSinceBore >= boreMin &&
-          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceBore >= boreMax)
-        ) {
-          const chance =
-            state.rowsSinceBore >= boreMax
-              ? 1
-              : (state.rowsSinceBore - (boreMin - 1)) * 0.1;
-          if (this.rng() < chance) {
-            const col = pickLaneCol(lane, normalPickupCols);
-            if (col !== -1) {
-              row[col] = createTile('bore_bomb', this.rng);
-              state.rowsSinceBore = 0;
-              state.rowsSinceAny = 0;
-              normalPickupCols.push(col);
-              spawnedInLane = true;
-            }
-          }
-        }
-
-        if (
-          !spawnedInLane &&
-          depthMeters >= 18 &&
-          state.rowsSinceMoon >= moonMin &&
-          (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceMoon >= moonMax)
-        ) {
-          const chance =
-            state.rowsSinceMoon >= moonMax
-              ? 1
-              : (state.rowsSinceMoon - (moonMin - 1)) * 0.09;
-          if (this.rng() < chance) {
-            const col = pickLaneCol(lane, normalPickupCols);
-            if (col !== -1) {
-              row[col] = createTile('moonshine', this.rng);
-              state.rowsSinceMoon = 0;
-              state.rowsSinceAny = 0;
-              normalPickupCols.push(col);
-            }
+      if (
+        state.rowsSinceSharp >= sharpMin &&
+        (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceSharp >= sharpMax)
+      ) {
+        const chance =
+          state.rowsSinceSharp >= sharpMax
+            ? 1
+            : (state.rowsSinceSharp - (sharpMin - 1)) * 0.11;
+        if (this.rng() < chance) {
+          const col = pickLaneCol(lane, normalPickupCols);
+          if (col !== -1) {
+            row[col] = createTile('sharp_edge', this.rng);
+            state.rowsSinceSharp = 0;
+            state.rowsSinceAny = 0;
+            normalPickupCols.push(col);
+            spawnedInLane = true;
           }
         }
       }
 
-      // Temporary Gold Rush bonus spawns (distributed across horizontal lanes; vanish when Gold Rush ends)
-      if (goldRushActive) {
-        this.rowsSinceRushSharp++;
-        this.rowsSinceRushFlare++;
-        this.rowsSinceRushBore++;
-        this.rowsSinceRushMoon++;
-
-        const toEarthType = (t: TileType): EarthTileType => {
-          if (isEarthTileType(t)) return t;
-          const fill = this.baseFillForStratum(stratum);
-          return isEarthTileType(fill) ? fill : 'dirt';
-        };
-
-        const usedRushCols = [...normalPickupCols];
-        const pickNextRushLaneCol = (preferredLaneIdx?: number): { col: number; laneIdx: number } => {
-          const startLane =
-            preferredLaneIdx !== undefined
-              ? preferredLaneIdx % PICKUP_LANES.length
-              : this.rushLaneCursor++ % PICKUP_LANES.length;
-          for (let attempt = 0; attempt < PICKUP_LANES.length; attempt++) {
-            const laneIdx = (startLane + attempt) % PICKUP_LANES.length;
-            const col = pickLaneCol(PICKUP_LANES[laneIdx], usedRushCols);
-            if (col !== -1) {
-              usedRushCols.push(col);
-              return { col, laneIdx };
-            }
-          }
-          return { col: -1, laneIdx: startLane };
-        };
-
-        let firstRushBoreLane = -1;
-        if (this.rowsSinceRushBore >= 1) {
-          const { col, laneIdx } = pickNextRushLaneCol();
+      if (
+        !spawnedInLane &&
+        state.rowsSinceFlare >= flareMin &&
+        (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceFlare >= flareMax)
+      ) {
+        const chance =
+          state.rowsSinceFlare >= flareMax
+            ? 1
+            : (state.rowsSinceFlare - (flareMin - 1)) * 0.11;
+        if (this.rng() < chance) {
+          const col = pickLaneCol(lane, normalPickupCols);
           if (col !== -1) {
-            const origType = toEarthType(row[col].type);
-            row[col] = {
+            row[col] = createTile('lantern_flare', this.rng);
+            state.rowsSinceFlare = 0;
+            state.rowsSinceAny = 0;
+            normalPickupCols.push(col);
+            spawnedInLane = true;
+          }
+        }
+      }
+
+      if (
+        !spawnedInLane &&
+        depthMeters >= 14 &&
+        state.rowsSinceBore >= boreMin &&
+        (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceBore >= boreMax)
+      ) {
+        const chance =
+          state.rowsSinceBore >= boreMax
+            ? 1
+            : (state.rowsSinceBore - (boreMin - 1)) * 0.1;
+        if (this.rng() < chance) {
+          const col = pickLaneCol(lane, normalPickupCols);
+          if (col !== -1) {
+            row[col] = createTile('bore_bomb', this.rng);
+            state.rowsSinceBore = 0;
+            state.rowsSinceAny = 0;
+            normalPickupCols.push(col);
+            spawnedInLane = true;
+          }
+        }
+      }
+
+      if (
+        !spawnedInLane &&
+        depthMeters >= 18 &&
+        state.rowsSinceMoon >= moonMin &&
+        (state.rowsSinceAny >= minGapBetweenLanePickups || state.rowsSinceMoon >= moonMax)
+      ) {
+        const chance =
+          state.rowsSinceMoon >= moonMax
+            ? 1
+            : (state.rowsSinceMoon - (moonMin - 1)) * 0.09;
+        if (this.rng() < chance) {
+          const col = pickLaneCol(lane, normalPickupCols);
+          if (col !== -1) {
+            row[col] = createTile('moonshine', this.rng);
+            state.rowsSinceMoon = 0;
+            state.rowsSinceAny = 0;
+            normalPickupCols.push(col);
+          }
+        }
+      }
+    }
+
+    // Temporary Gold Rush bonus spawns (distributed across horizontal lanes; vanish when Gold Rush ends)
+    if (goldRushActive) {
+      this.rowsSinceRushSharp++;
+      this.rowsSinceRushFlare++;
+      this.rowsSinceRushBore++;
+      this.rowsSinceRushMoon++;
+
+      const toEarthType = (t: TileType): EarthTileType => {
+        if (isEarthTileType(t)) return t;
+        const fill = this.baseFillForStratum(stratum);
+        return isEarthTileType(fill) ? fill : 'dirt';
+      };
+
+      const usedRushCols = [...normalPickupCols];
+      const pickNextRushLaneCol = (preferredLaneIdx?: number): { col: number; laneIdx: number } => {
+        const startLane =
+          preferredLaneIdx !== undefined
+            ? preferredLaneIdx % PICKUP_LANES.length
+            : this.rushLaneCursor++ % PICKUP_LANES.length;
+        for (let attempt = 0; attempt < PICKUP_LANES.length; attempt++) {
+          const laneIdx = (startLane + attempt) % PICKUP_LANES.length;
+          const col = pickLaneCol(PICKUP_LANES[laneIdx], usedRushCols);
+          if (col !== -1) {
+            usedRushCols.push(col);
+            return { col, laneIdx };
+          }
+        }
+        return { col: -1, laneIdx: startLane };
+      };
+
+      let firstRushBoreLane = -1;
+      if (this.rowsSinceRushBore >= 1) {
+        const { col, laneIdx } = pickNextRushLaneCol();
+        if (col !== -1) {
+          const origType = toEarthType(row[col].type);
+          row[col] = {
+            ...createTile('bore_bomb', this.rng),
+            goldRushBonus: true,
+            goldRushOriginalType: origType,
+          };
+          this.rowsSinceRushBore = 0;
+          firstRushBoreLane = laneIdx;
+        }
+      }
+
+      if (firstRushBoreLane !== -1) {
+        const laneStep = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
+        const secondLane = (firstRushBoreLane + laneStep) % PICKUP_LANES.length;
+        if (this.rng() < 0.92) {
+          const { col: col2 } = pickNextRushLaneCol(secondLane);
+          if (col2 !== -1) {
+            const origType = toEarthType(row[col2].type);
+            row[col2] = {
               ...createTile('bore_bomb', this.rng),
               goldRushBonus: true,
               goldRushOriginalType: origType,
             };
-            this.rowsSinceRushBore = 0;
-            firstRushBoreLane = laneIdx;
           }
         }
 
-        // Second & occasional third Bore Detonators across other horizontal lanes for bigger chains
-        if (firstRushBoreLane !== -1) {
-          const laneStep = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
-          const secondLane = (firstRushBoreLane + laneStep) % PICKUP_LANES.length;
-          if (this.rng() < 0.92) {
-            const { col: col2 } = pickNextRushLaneCol(secondLane);
-            if (col2 !== -1) {
-              const origType = toEarthType(row[col2].type);
-              row[col2] = {
-                ...createTile('bore_bomb', this.rng),
-                goldRushBonus: true,
-                goldRushOriginalType: origType,
-              };
-            }
-          }
-
-          if (PICKUP_LANES.length >= 3 && this.rng() < 0.25) {
-            const thirdLane = (firstRushBoreLane + (laneStep === 1 ? 2 : 1)) % PICKUP_LANES.length;
-            const { col: col3 } = pickNextRushLaneCol(thirdLane);
-            if (col3 !== -1) {
-              const origType = toEarthType(row[col3].type);
-              row[col3] = {
-                ...createTile('bore_bomb', this.rng),
-                goldRushBonus: true,
-                goldRushOriginalType: origType,
-              };
-            }
-          }
-        }
-
-        if (this.rowsSinceRushSharp >= 2) {
-          const chance =
-            this.rowsSinceRushSharp >= 3 ? 1 : 0.55;
-          if (this.rng() < chance) {
-            const { col } = pickNextRushLaneCol();
-            if (col !== -1) {
-              const origType = toEarthType(row[col].type);
-              row[col] = {
-                ...createTile('sharp_edge', this.rng),
-                goldRushBonus: true,
-                goldRushOriginalType: origType,
-              };
-              this.rowsSinceRushSharp = 0;
-            }
-          }
-        }
-
-        if (this.rowsSinceRushFlare >= 2) {
-          const chance =
-            this.rowsSinceRushFlare >= 3 ? 1 : 0.55;
-          if (this.rng() < chance) {
-            const { col } = pickNextRushLaneCol();
-            if (col !== -1) {
-              const origType = toEarthType(row[col].type);
-              row[col] = {
-                ...createTile('lantern_flare', this.rng),
-                goldRushBonus: true,
-                goldRushOriginalType: origType,
-              };
-              this.rowsSinceRushFlare = 0;
-            }
-          }
-        }
-
-        // Bonus gold coin piles spread across horizontal lanes during Gold Rush
-        const placeRushLoot = (preferredLane?: number): number => {
-          const { col, laneIdx } = pickNextRushLaneCol(preferredLane);
-          if (
-            col !== -1 &&
-            isPassableOrBreakable(row[col].type) &&
-            row[col].type !== 'coffin' &&
-            row[col].type !== 'loot'
-          ) {
-            const origType = toEarthType(row[col].type);
-            row[col] = {
-              ...createTile('loot', this.rng),
+        if (PICKUP_LANES.length >= 3 && this.rng() < 0.25) {
+          const thirdLane = (firstRushBoreLane + (laneStep === 1 ? 2 : 1)) % PICKUP_LANES.length;
+          const { col: col3 } = pickNextRushLaneCol(thirdLane);
+          if (col3 !== -1) {
+            const origType = toEarthType(row[col3].type);
+            row[col3] = {
+              ...createTile('bore_bomb', this.rng),
               goldRushBonus: true,
               goldRushOriginalType: origType,
             };
-            return laneIdx;
-          }
-          return -1;
-        };
-
-        if (this.rng() < 0.75) {
-          const firstLootLane = placeRushLoot();
-          if (firstLootLane !== -1 && this.rng() < 0.45) {
-            const offset = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
-            placeRushLoot((firstLootLane + offset) % PICKUP_LANES.length);
           }
         }
-
-        if (this.rowsSinceRushMoon >= 5) {
-          const chance = this.rowsSinceRushMoon >= 7 ? 1 : 0.45;
-          if (this.rng() < chance) {
-            const { col } = pickNextRushLaneCol();
-            if (col !== -1) {
-              const origType = toEarthType(row[col].type);
-              row[col] = {
-                ...createTile('moonshine', this.rng),
-                goldRushBonus: true,
-                goldRushOriginalType: origType,
-              };
-              this.rowsSinceRushMoon = 0;
-            }
-          }
-        }
-      } else {
-        this.rowsSinceRushSharp = 1;
-        this.rowsSinceRushFlare = 1;
-        this.rowsSinceRushBore = 1;
-        this.rowsSinceRushMoon = 1;
       }
-    }
 
-    return row;
+      if (this.rowsSinceRushSharp >= 2) {
+        const chance = this.rowsSinceRushSharp >= 3 ? 1 : 0.55;
+        if (this.rng() < chance) {
+          const { col } = pickNextRushLaneCol();
+          if (col !== -1) {
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('sharp_edge', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushSharp = 0;
+          }
+        }
+      }
+
+      if (this.rowsSinceRushFlare >= 2) {
+        const chance = this.rowsSinceRushFlare >= 3 ? 1 : 0.55;
+        if (this.rng() < chance) {
+          const { col } = pickNextRushLaneCol();
+          if (col !== -1) {
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('lantern_flare', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushFlare = 0;
+          }
+        }
+      }
+
+      const placeRushLoot = (preferredLane?: number): number => {
+        const { col, laneIdx } = pickNextRushLaneCol(preferredLane);
+        if (
+          col !== -1 &&
+          isPassableOrBreakable(row[col].type) &&
+          row[col].type !== 'coffin' &&
+          row[col].type !== 'loot'
+        ) {
+          const origType = toEarthType(row[col].type);
+          row[col] = {
+            ...createTile('loot', this.rng),
+            goldRushBonus: true,
+            goldRushOriginalType: origType,
+          };
+          return laneIdx;
+        }
+        return -1;
+      };
+
+      if (this.rng() < 0.75) {
+        const firstLootLane = placeRushLoot();
+        if (firstLootLane !== -1 && this.rng() < 0.45) {
+          const offset = 1 + Math.floor(this.rng() * Math.max(1, PICKUP_LANES.length - 1));
+          placeRushLoot((firstLootLane + offset) % PICKUP_LANES.length);
+        }
+      }
+
+      if (this.rowsSinceRushMoon >= 5) {
+        const chance = this.rowsSinceRushMoon >= 7 ? 1 : 0.45;
+        if (this.rng() < chance) {
+          const { col } = pickNextRushLaneCol();
+          if (col !== -1) {
+            const origType = toEarthType(row[col].type);
+            row[col] = {
+              ...createTile('moonshine', this.rng),
+              goldRushBonus: true,
+              goldRushOriginalType: origType,
+            };
+            this.rowsSinceRushMoon = 0;
+          }
+        }
+      }
+    } else {
+      this.rowsSinceRushSharp = 1;
+      this.rowsSinceRushFlare = 1;
+      this.rowsSinceRushBore = 1;
+      this.rowsSinceRushMoon = 1;
+    }
   }
 
   private baseFillForStratum(stratum: StratumId): TileType {
@@ -1500,5 +1548,150 @@ export class WorldGenerator {
     }
 
     return [r0, r1, r2];
+  }
+
+  private buildGagStructure(
+    stratum: StratumId,
+    startRowIndex: number,
+    goldRushActive = false
+  ): Tile[][] {
+    const mid = Math.floor(GRID_COLS / 2);
+    const placeLeft = this.pathCol > mid;
+    // Choose a 4-col wide footprint [sc .. sc+3] comfortably clear of outer walls and the corridor
+    const minLeft = 2;
+    const maxRight = GRID_COLS - 6;
+    const rawSc = placeLeft
+      ? minLeft + Math.floor(this.rng() * 5)
+      : maxRight - Math.floor(this.rng() * 5);
+    const sc = Math.max(minLeft, Math.min(maxRight, rawSc));
+
+    const wallEarth = this.baseFillForStratum(stratum);
+    const makeFillRow = (rowIdx: number): Tile[] =>
+      Array.from({ length: GRID_COLS }, (_, col) => {
+        if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+        return this.pickTileForStratum(stratum, rowIdx, col);
+      });
+
+    const withDecor = (type: TileType, decor?: TileDecorKind): Tile => {
+      const t = createTile(type, this.rng);
+      if (decor) t.decor = decor;
+      return t;
+    };
+
+    const pickTag = (candidates: readonly string[]): string => {
+      const filtered = candidates.filter((c) => c !== this.lastStructureTag);
+      const pool = filtered.length > 0 ? filtered : candidates;
+      const chosen = pool[Math.floor(this.rng() * pool.length)];
+      this.lastStructureTag = chosen;
+      return chosen;
+    };
+
+    const finalizeStructureRows = (gridRows: Tile[][]): Tile[][] => {
+      const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+      for (let i = 0; i < gridRows.length; i++) {
+        const row = gridRows[i];
+        const rowIdx = startRowIndex + i;
+        const depthMeters = Math.max(0, rowIdx - (SURFACE_GROUND_ROW - 1));
+        this.applyLanePickupsToRow(row, depthMeters, stratum, goldRushActive, sc, sc + 3);
+        if (!isSafeEscapeTile(row[this.pathCol].type)) {
+          row[this.pathCol] = createTile(wallEarth, this.rng);
+        }
+        if (!isSafeEscapeTile(row[neighborCol].type)) {
+          row[neighborCol] = createTile(wallEarth, this.rng);
+        }
+      }
+      return gridRows;
+    };
+
+    const tag = (() => {
+      switch (stratum) {
+        case 'clay_mains':
+        case 'bedrock':
+          return 'saddam';
+        case 'infernal_core':
+          return 'nether_portal';
+        case 'ancient_ruins':
+        default:
+          return pickTag(['vesuvius', 'ruins_mural', 'ruins_free_gold']);
+      }
+    })();
+
+    // 1. Saddam Hussein hiding-spot pocket: plain 2-block-deep shaft into a horizontal chamber
+    if (tag === 'saddam') {
+      const r0 = makeFillRow(startRowIndex);
+      const r1 = makeFillRow(startRowIndex + 1);
+      const r2 = makeFillRow(startRowIndex + 2);
+      const r3 = makeFillRow(startRowIndex + 3);
+
+      for (let dc = 0; dc < 4; dc++) {
+        r0[sc + dc] = createTile(wallEarth, this.rng);
+        r1[sc + dc] = createTile(wallEarth, this.rng);
+        r2[sc + dc] = createTile(wallEarth, this.rng);
+        r3[sc + dc] = createTile(wallEarth, this.rng);
+      }
+
+      // Rows 0-1: 2-block deep empty vertical shaft (no pipe/ladder/hatch),
+      // Row 2: horizontal chamber resting on Row 3 floor with red-stone lying figure
+      r0[sc + 1] = createTile('empty', this.rng);
+      r1[sc + 1] = createTile('empty', this.rng);
+      r2[sc + 1] = withDecor('empty', 'saddam_head');
+      r2[sc + 2] = withDecor('empty', 'saddam_legs');
+
+      return finalizeStructureRows([r0, r1, r2, r3]);
+    }
+
+    // 2. Obsidian Nether Portal Frame in Infernal Core (4x3 obsidian frame with unlit hollow middle)
+    if (tag === 'nether_portal') {
+      const r0 = makeFillRow(startRowIndex);
+      const r1 = makeFillRow(startRowIndex + 1);
+      const r2 = makeFillRow(startRowIndex + 2);
+      const grid = [r0, r1, r2];
+      const ruined = this.rng() < 0.55;
+
+      for (let dr = 0; dr < 3; dr++) {
+        for (let dc = 0; dc < 4; dc++) {
+          const isBorder = dr === 0 || dr === 2 || dc === 0 || dc === 3;
+          if (isBorder) {
+            if (ruined && dr === 0 && dc === 3) {
+              grid[dr][sc + dc] = createTile('empty', this.rng);
+            } else {
+              grid[dr][sc + dc] = withDecor('hellstone', 'obsidian');
+            }
+          } else {
+            grid[dr][sc + dc] = createTile('empty', this.rng);
+          }
+        }
+      }
+      return finalizeStructureRows(grid);
+    }
+
+    // 3. Compact 3-row x 4-col embedded biome chambers / structures
+    const r0 = makeFillRow(startRowIndex);
+    const r1 = makeFillRow(startRowIndex + 1);
+    const r2 = makeFillRow(startRowIndex + 2);
+
+    for (let dc = 0; dc < 4; dc++) {
+      r0[sc + dc] = createTile(wallEarth, this.rng);
+      r1[sc + dc] = createTile(wallEarth, this.rng);
+      r2[sc + dc] = createTile(wallEarth, this.rng);
+    }
+
+    switch (tag) {
+      case 'vesuvius':
+        r1[sc + 1] = withDecor('empty', 'vesuvius_l');
+        r1[sc + 2] = withDecor('empty', 'vesuvius_r');
+        break;
+      case 'ruins_mural':
+        r1[sc + 1] = withDecor('ruin_stone', 'ruins_mural_l');
+        r1[sc + 2] = withDecor('ruin_stone', 'ruins_mural_r');
+        break;
+      case 'ruins_free_gold':
+      default:
+        r1[sc + 1] = createTile('boulder', this.rng);
+        r1[sc + 2] = withDecor('empty', 'ruins_free_gold_hand');
+        break;
+    }
+
+    return finalizeStructureRows([r0, r1, r2]);
   }
 }

@@ -36,7 +36,6 @@ function FlareItemIcon({
       style={{
         display: 'block',
         flexShrink: 0,
-        filter: active ? 'drop-shadow(0 0 4px rgba(251, 146, 60, 0.75))' : 'none',
       }}
     >
       {/* Brass ignition cap (solid gold when filled, hollow outline when empty) */}
