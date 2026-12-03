@@ -6637,33 +6637,48 @@ function drawMoonshineSprite(
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Curved stoneware handle on the right shoulder
-  ctx.strokeStyle = isGolden ? '#facc15' : '#cbd5e1';
+  // Curved glass handle on the right shoulder
+  ctx.strokeStyle = isGolden ? '#facc15' : '#2d6a4f';
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.arc(7, -4, 4.5, -Math.PI * 0.55, Math.PI * 0.55);
   ctx.stroke();
 
-  // Jug body (two-tone earthenware)
-  ctx.fillStyle = isGolden ? '#eab308' : '#e7e5e4';
+  // Jug body (distinct bottle-green glass matching buried bottle artifacts)
+  ctx.fillStyle = isGolden ? '#eab308' : '#2d6a4f';
   ctx.beginPath();
   ctx.roundRect(-9, -3, 18, 16, 5);
   ctx.fill();
-  ctx.strokeStyle = isGolden ? '#854d0e' : '#57534e';
+  ctx.strokeStyle = isGolden ? '#854d0e' : '#1b4332';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Warm amber/brown shoulder glaze
-  ctx.fillStyle = isGolden ? '#fef08a' : '#9a5b32';
+  // Upper glass shoulder (solid bottle-green base + subtle mint glass sheen)
+  ctx.fillStyle = isGolden ? '#fef08a' : '#2d6a4f';
   ctx.beginPath();
   ctx.roundRect(-8.5, -6, 17, 7, [6, 6, 2, 2]);
   ctx.fill();
+  if (!isGolden) {
+    ctx.fillStyle = 'rgba(183, 228, 199, 0.22)';
+    ctx.fill();
+  }
 
   // Bottle neck + cork stopper
-  ctx.fillStyle = isGolden ? '#facc15' : '#783f1d';
+  ctx.fillStyle = isGolden ? '#facc15' : '#2d6a4f';
   ctx.fillRect(-3.5, -11, 7, 5);
   ctx.fillStyle = '#d6a36c';
   ctx.fillRect(-3, -14, 6, 4);
+
+  // White paper label wrapped across the green glass bottle (non-golden)
+  if (!isGolden) {
+    ctx.fillStyle = '#f5f5f4';
+    ctx.beginPath();
+    ctx.roundRect(-7.5, 1.8, 15, 9.2, 1.5);
+    ctx.fill();
+    ctx.strokeStyle = '#1b4332';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
 
   // "XXX" prohibition mark
   ctx.fillStyle = isGolden ? '#713f12' : '#065f46';
@@ -6674,9 +6689,11 @@ function drawMoonshineSprite(
 
   // Highlight glint on bottle shoulder
   const gl = 0.55 + 0.4 * Math.sin(time * 6 + seed);
-  ctx.fillStyle = `rgba(255, 255, 255, ${gl.toFixed(2)})`;
+  ctx.fillStyle = isGolden
+    ? `rgba(255, 255, 255, ${gl.toFixed(2)})`
+    : `rgba(183, 228, 199, ${gl.toFixed(2)})`;
   ctx.beginPath();
-  ctx.ellipse(-4.5, 1, 1.4, 3.2, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(-4.5, -2.2, 1.3, 2.6, 0.25, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
