@@ -47,20 +47,19 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 3. **Opening Cutscene:** Expand the surface mobster confrontation into a dedicated animated opening cutscene before digging begins.
 4. **Improved Death Visuals:** Upgrade in-canvas death animations and Game Over cause visuals for more impact and polish.
 5. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop:** Arcade progression unlocks (cosmetic hats / light perks tied to stats milestones like deep depth, Enlightened streaks, and escapes) plus a seeded Daily Drop mode.
-6. **Wider Cavern Map (+50% Horizontal Width):** Expand the cavern grid horizontally by ~50% (e.g. from `21` columns to ~`31–32` columns) to give more room for exploration, side routes, and large setpieces.
-7. **Buried Structures & Open Biomes / Caverns:**
+6. **Buried Structures & Open Biomes / Caverns:**
    - Embedded visual/structural silhouettes while digging through earth (e.g. buried stone building outlines and columns framed inside contrasting softer earth in Ancient Ruins so you discover shapes naturally as you dig without changing digging feel).
    - Giant fossilized skeleton structures and larger open subterranean caverns—especially in Hollow Earth, including full open cavern chambers featuring subterranean trees and giant mushrooms (both spawning generous clusters of collectible shrooms).
-8. **More Biomes:** Expand the underground progression and deep-cycle pool with additional distinct strata beyond the current 7 zones:
+7. **More Biomes:** Expand the underground progression and deep-cycle pool with additional distinct strata beyond the current 7 zones:
    - **Flesh / Body-Horror ("MeatCanyon ARG"-style) Biome:** Uncanny, grotesque fleshy subterranean organic biome inspired by surreal horror/MeatCanyon ARG aesthetics.
    - **Secret Underground Alien / Lizard-People Station:** A sleek, sterile sci-fi subterranean complex full of lizard people, structured as deliberate metallic corridors and small connected rooms rather than traditional rough-dug earth/cavern generation.
-9. **Terraria-Style Varied Terrain & Loot Pockets:** Add organic multi-material terrain layering and occasional natural open pockets/chambers scattered through the earth with loot, pickups, or props lying inside.
-10. **Unique & Funny Biome Environmental Props / Easter Eggs:** Add a ton more distinct, humorous static details that randomly appear as you dig through each zone:
-    - **Infernal Core (Hell):** Buried/background gag scenes like someone comically being tormented, glowing chalk/brimstone pentagrams, etc.
-    - **Ancient Ruins:** Brainstorm unique humorous/curious buried relics, statues, murals, or trapped/forgotten temple gags specific to the ruins.
-11. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches). Hold off until core gameplay settles, since the game is changing rapidly right now.
-12. **Escape Doors / Hatches Redesign:** Redesign Escape Doors so they offer meaningful gameplay benefits beyond simply ending/exiting the run (e.g., checkpoint rewards/resupplies, banking score, clearing hangover/suspicion, pushing back the Hit Squad, or granting buffs/greed-vs-safety choices when reached or passed).
-13. **Stompable / Crushable Underground Critters & Wildlife:** Populate tunnels and open caverns across biomes with general underground wildlife—like burrowing moles in earthy strata, cavern critters in Hollow Earth, beetles, etc.—that scuttle around and can be bug-stomped / crumped to bits when Rick drops onto them.
+8. **Terraria-Style Varied Terrain & Loot Pockets:** Add organic multi-material terrain layering and occasional natural open pockets/chambers scattered through the earth with loot, pickups, or props lying inside.
+9. **Unique & Funny Biome Environmental Props / Easter Eggs:** Add a ton more distinct, humorous static details that randomly appear as you dig through each zone:
+   - **Infernal Core (Hell):** Buried/background gag scenes like someone comically being tormented, glowing chalk/brimstone pentagrams, etc.
+   - **Ancient Ruins:** Brainstorm unique humorous/curious buried relics, statues, murals, or trapped/forgotten temple gags specific to the ruins.
+10. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches). Hold off until core gameplay settles, since the game is changing rapidly right now.
+11. **Escape Doors / Hatches Redesign:** Redesign Escape Doors so they offer meaningful gameplay benefits beyond simply ending/exiting the run (e.g., checkpoint rewards/resupplies, banking score, clearing hangover/suspicion, pushing back the Hit Squad, or granting buffs/greed-vs-safety choices when reached or passed).
+12. **Stompable / Crushable Underground Critters & Wildlife:** Populate tunnels and open caverns across biomes with general underground wildlife—like burrowing moles in earthy strata, cavern critters in Hollow Earth, beetles, etc.—that scuttle around and can be bug-stomped / crumped to bits when Rick drops onto them.
 
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.

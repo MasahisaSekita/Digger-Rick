@@ -1,8 +1,8 @@
 import type { CauseOfEnd, StratumId, ZoneSegment } from './types';
 
-export const GRID_COLS = 21;
+export const GRID_COLS = 31;
 export const TILE_SIZE = 52;
-export const PLAYFIELD_WIDTH = GRID_COLS * TILE_SIZE; // 1092px (~2.1x screen width)
+export const PLAYFIELD_WIDTH = GRID_COLS * TILE_SIZE; // 1612px (~2.9x screen width, ~50% wider cavern)
 export const SUB_RES = 4;
 export const SUB_SIZE = TILE_SIZE / SUB_RES; // 13px
 export const SUB_FULL_MASK = 0xffff;

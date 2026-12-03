@@ -1444,7 +1444,8 @@ export class WorldGenerator {
   private buildVaultChamber(stratum: StratumId, startRowIndex: number): Tile[][] {
     const mid = Math.floor(GRID_COLS / 2);
     const vaultLeft = this.pathCol > mid;
-    const vc = vaultLeft ? 4 : GRID_COLS - 5;
+    const vaultOffset = Math.max(4, Math.floor(GRID_COLS * 0.22));
+    const vc = vaultLeft ? vaultOffset : GRID_COLS - 1 - vaultOffset;
     const wallEarth = this.baseFillForStratum(stratum);
     const guardCol = vaultLeft ? vc + 3 : vc - 3;
 

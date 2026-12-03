@@ -895,10 +895,14 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState)
   ctx.arc(moonX, moonY, 24, 0, Math.PI * 2);
   ctx.fill();
 
-  // Tombstone silhouettes spread across the wide graveyard lawn
+  const centerWorldX = PLAYFIELD_WIDTH / 2;
+
+  // Tombstone silhouettes spread across the wide graveyard lawn (clear of center mobster zone)
   ctx.fillStyle = '#0f172a';
-  const stones = [70, 165, 280, 390, 690, 805, 920, 1010];
-  for (const worldSx of stones) {
+  const stoneOffsets = [-685, -575, -465, -355, -245, 225, 335, 445, 555, 665];
+  for (const offset of stoneOffsets) {
+    const worldSx = centerWorldX + offset;
+    if (worldSx < 44 || worldSx > PLAYFIELD_WIDTH - 72) continue;
     const sx = worldSx - cameraX;
     if (sx < -36 || sx > CANVAS_WIDTH + 36) continue;
     ctx.beginPath();
@@ -910,7 +914,6 @@ function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState)
   ctx.fillStyle = '#1d3522';
   ctx.fillRect(0, surfaceY - 4, CANVAS_WIDTH, 5);
 
-  const centerWorldX = PLAYFIELD_WIDTH / 2;
   const leftMobX = centerWorldX - 140 - cameraX;
   const rightMobX = centerWorldX + 136 - cameraX;
   const graveScreenX = centerWorldX - cameraX;
