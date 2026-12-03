@@ -2458,8 +2458,7 @@ export class DiggerGameEngine {
         t.type === 'escape_hatch' ||
         t.type === 'crypt_brick' ||
         t.type === 'pipe' ||
-        t.type === 'steam_pipe' ||
-        t.type === 'bounce_cap'
+        t.type === 'steam_pipe'
       ) {
         continue;
       }
@@ -2606,13 +2605,13 @@ export class DiggerGameEngine {
           continue;
         }
 
-        if (tileDist <= blastRadiusTiles && t.type === 'mushroom') {
+        if (tileDist <= blastRadiusTiles && (t.type === 'mushroom' || t.type === 'bounce_cap')) {
           this.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
           this.spawnParticles(
             cc * TILE_SIZE + TILE_SIZE / 2,
             rr * TILE_SIZE + TILE_SIZE / 2,
-            '#a855f7',
-            6
+            t.type === 'bounce_cap' ? '#3b82f6' : '#a855f7',
+            t.type === 'bounce_cap' ? 10 : 6
           );
           continue;
         }
@@ -3546,6 +3545,8 @@ export class DiggerGameEngine {
         return '#ca8a04';
       case 'moss_earth':
         return '#14b8a6';
+      case 'bounce_cap':
+        return '#3b82f6';
       case 'hellstone':
         return '#dc2626';
       case 'root':
