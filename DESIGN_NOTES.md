@@ -62,6 +62,7 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 10. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches). Hold off until core gameplay settles, since the game is changing rapidly right now.
 11. **Escape Doors / Hatches Redesign:** Redesign Escape Doors so they offer meaningful gameplay benefits beyond simply ending/exiting the run (e.g., checkpoint rewards/resupplies, banking score, clearing hangover/suspicion, pushing back the Hit Squad, or granting buffs/greed-vs-safety choices when reached or passed).
 12. **Stompable / Crushable Underground Critters & Wildlife:** Populate tunnels and open caverns across biomes with general underground wildlife—like burrowing moles in earthy strata, cavern critters in Hollow Earth, beetles, etc.—that scuttle around and can be bug-stomped / crumped to bits when Rick drops onto them.
+13. **Boss Fights:** Eventually add full boss fight encounters during runs (e.g., milestone depth / biome guardians or escalated Hit Squad / monster boss battles).
 
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
