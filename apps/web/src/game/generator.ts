@@ -434,7 +434,7 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'ruin_stone':
       return { type, hp: 4, maxHp: 4, variant, subMask: SUB_FULL_MASK };
     case 'hellstone':
-      return { type, hp: 5, maxHp: 5, variant, subMask: SUB_FULL_MASK };
+      return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
     case 'steam_pipe': {
       const allDirs: SteamDirection[] = ['up', 'down', 'left', 'right'];
       return {

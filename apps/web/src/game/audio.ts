@@ -9,69 +9,431 @@ export interface MusicLayers {
 const MUSIC_STEP_SEC = 60 / 132 / 4; // 132 BPM 16th notes (~113.6ms)
 const MUSIC_LOOP_STEPS = 32;
 
-const GOLD_RUSH_BELL_NOTES: readonly (number | null)[] = [
-  // Sparkling golden octave chimes locked to the D-minor progression
-  1174.66, null, 880.0, 1174.66, 1396.91, null, 1174.66, null,
-  1046.5, null, 880.0, 1046.5, 1318.51, null, 1174.66, null,
-  1174.66, null, 932.33, 1174.66, 1567.98, null, 1396.91, null,
-  1318.51, null, 1108.73, 1318.51, 1760.0, null, 1318.51, null,
+const GOLD_RUSH_BAR_COUNT = 12; // Length 3 (1.5x the 8-bar Choir)
+const MOONSHINE_BAR_COUNT = 8; // Length 2 (matches the 8-bar Choir)
+const MUSHROOM_BAR_COUNT = 8; // Length 2 (matches the 8-bar Choir)
+const ENLIGHTENED_LEAD_BAR_COUNT = 12; // Length 3 (1.5x the 8-bar Choir)
+const MUSIC_CYCLE_BARS = 24; // LCM(8, 12) keeps all stems phase-aligned
+
+// 12-bar Gold Rush (Length 3): sparkling golden bell chimes & brass fanfares over D-minor progression
+const GOLD_RUSH_BAR_BELLS: readonly (readonly (number | null)[])[] = [
+  // Bar 0: Classic golden fanfare
+  [
+    1174.66, null, 880.0, 1174.66, 1396.91, null, 1174.66, null,
+    1046.5, null, 880.0, 1046.5, 1318.51, null, 1174.66, null,
+    1174.66, null, 932.33, 1174.66, 1567.98, null, 1396.91, null,
+    1318.51, null, 1108.73, 1318.51, 1760.0, null, 1318.51, null,
+  ],
+  // Bar 1: Ascending bell cascade
+  [
+    1174.66, 1396.91, 1760.0, null, 1396.91, null, 1174.66, null,
+    1396.91, 1760.0, 2093.0, null, 1760.0, null, 1396.91, null,
+    1567.98, null, 1396.91, 1174.66, 1396.91, null, 1567.98, null,
+    1760.0, null, 1318.51, 1108.73, 1318.51, 1760.0, 2217.46, null,
+  ],
+  // Bar 2: Syncopated coin-sparkle hops
+  [
+    null, 1760.0, 1396.91, null, 1174.66, 1396.91, null, 1760.0,
+    null, 1396.91, 1046.5, null, 1318.51, 1396.91, null, 1760.0,
+    null, 1567.98, 1396.91, 1174.66, 1567.98, null, 1864.66, null,
+    1760.0, null, 1318.51, 1760.0, 1318.51, null, 1108.73, null,
+  ],
+  // Bar 3: High celebratory octave turnaround
+  [
+    1174.66, null, 1760.0, 1174.66, 2349.32, null, 1760.0, null,
+    1396.91, null, 2093.0, 1760.0, 1396.91, null, 1318.51, null,
+    1567.98, null, 1864.66, 1567.98, 1396.91, null, 1174.66, null,
+    1108.73, 1318.51, 1760.0, null, 1318.51, null, 1108.73, null,
+  ],
+  // Bar 4: Glinting half-time bell tolls
+  [
+    1760.0, null, null, 1396.91, 1174.66, null, 1318.51, null,
+    1396.91, null, null, 1318.51, 1046.5, null, 1174.66, null,
+    1567.98, null, null, 1396.91, 1174.66, null, 932.33, null,
+    1108.73, null, 1318.51, null, 1760.0, null, 1318.51, null,
+  ],
+  // Bar 5: Shimmering upper-register trill
+  [
+    1174.66, 1318.51, 1396.91, 1760.0, 1396.91, 1318.51, 1174.66, null,
+    1046.5, 1318.51, 1396.91, 1760.0, 2093.0, null, 1760.0, null,
+    1567.98, 1396.91, 1174.66, 1567.98, 1864.66, null, 1567.98, null,
+    1760.0, 1318.51, 1108.73, 1318.51, 1760.0, null, 2217.46, null,
+  ],
+  // Bar 6: Crisp arpeggiated vault motif
+  [
+    880.0, null, 1174.66, null, 1396.91, null, 1760.0, null,
+    1046.5, null, 1396.91, null, 1760.0, null, 2093.0, null,
+    932.33, null, 1174.66, null, 1567.98, null, 1864.66, null,
+    1108.73, null, 1318.51, null, 1760.0, null, 2217.46, null,
+  ],
+  // Bar 7: Descending golden shower
+  [
+    2349.32, null, 1760.0, 1396.91, 1174.66, null, 1396.91, null,
+    2093.0, null, 1760.0, 1396.91, 1318.51, null, 1046.5, null,
+    1864.66, null, 1567.98, 1396.91, 1174.66, null, 932.33, null,
+    1760.0, null, 1318.51, 1108.73, 880.0, null, 1318.51, null,
+  ],
+  // Bar 8: Playful bouncing coin cadence
+  [
+    1174.66, 880.0, 1174.66, null, 1396.91, 1174.66, 1396.91, null,
+    1396.91, 1046.5, 1396.91, null, 1760.0, 1396.91, 1318.51, null,
+    1567.98, 1174.66, 1567.98, null, 1864.66, 1567.98, 1396.91, null,
+    1318.51, 1108.73, 1318.51, null, 1760.0, null, 1318.51, null,
+  ],
+  // Bar 9: Bright upper harmonic answer
+  [
+    1760.0, null, 1396.91, 1760.0, 2349.32, null, 2093.0, null,
+    1760.0, null, 1396.91, 1760.0, 2093.0, null, 1760.0, null,
+    1864.66, null, 1567.98, 1864.66, 1567.98, null, 1396.91, null,
+    1760.0, null, 1318.51, 1760.0, 2217.46, null, 1760.0, null,
+  ],
+  // Bar 10: High-energy drive into climax
+  [
+    1174.66, 1396.91, 1174.66, 1760.0, 1396.91, 1760.0, 2349.32, null,
+    1046.5, 1396.91, 1318.51, 1760.0, 2093.0, null, 1760.0, null,
+    1174.66, 1567.98, 1396.91, 1864.66, 1567.98, null, 1864.66, null,
+    1318.51, 1760.0, 1318.51, 2217.46, 1760.0, null, 1318.51, null,
+  ],
+  // Bar 11: Grand jackpot finale resolution back to Bar 0
+  [
+    2349.32, null, 1760.0, null, 1396.91, 1760.0, 2349.32, null,
+    2093.0, null, 1760.0, null, 1396.91, 1760.0, 2093.0, null,
+    1864.66, null, 1567.98, 1396.91, 1567.98, null, 1864.66, null,
+    2217.46, null, 1760.0, null, 1318.51, 1108.73, 880.0, null,
+  ],
 ];
 
-const GOLD_RUSH_BRASS_CHORDS: Readonly<Record<number, readonly [number, number]>> = {
-  0: [146.83, 220.0], // D3 + A3
-  6: [174.61, 261.63], // F3 + C4
-  12: [146.83, 220.0], // D3 + A3
-  16: [196.0, 293.66], // G3 + D4
-  22: [174.61, 261.63], // F3 + C4
-  26: [220.0, 329.63], // A3 + E4
-};
-
-// 2-bar D-minor / Dorian progression shared across Moonshine, Mushroom & Enlightened stems
-const MOONSHINE_BASS_NOTES: readonly (number | null)[] = [
-  // Bar 1: Dm7 -> F6
-  73.42, null, 110.0, null, 87.31, null, 110.0, null,
-  73.42, null, 87.31, null, 98.0, null, 110.0, null,
-  // Bar 2: Gm7 -> A7
-  98.0, null, 146.83, null, 116.54, null, 98.0, null,
-  110.0, null, 82.41, null, 110.0, null, 138.59, null,
+const GOLD_RUSH_BAR_BRASS: readonly Readonly<Record<number, readonly [number, number]>>[] = [
+  { 0: [146.83, 220.0], 6: [174.61, 261.63], 12: [146.83, 220.0], 16: [196.0, 293.66], 22: [174.61, 261.63], 26: [220.0, 329.63] },
+  { 0: [146.83, 293.66], 8: [174.61, 261.63], 14: [146.83, 220.0], 16: [196.0, 293.66], 24: [220.0, 277.18], 28: [220.0, 329.63] },
+  { 2: [146.83, 220.0], 10: [174.61, 261.63], 18: [196.0, 293.66], 24: [164.81, 277.18], 30: [220.0, 329.63] },
+  { 0: [146.83, 220.0], 4: [174.61, 261.63], 8: [174.61, 349.23], 16: [196.0, 293.66], 20: [174.61, 261.63], 24: [220.0, 329.63], 28: [220.0, 277.18] },
+  { 0: [146.83, 220.0], 8: [174.61, 261.63], 16: [196.0, 293.66], 24: [220.0, 329.63] },
+  { 0: [146.83, 220.0], 6: [146.83, 293.66], 8: [174.61, 261.63], 14: [174.61, 349.23], 16: [196.0, 293.66], 24: [220.0, 277.18], 28: [220.0, 329.63] },
+  { 0: [146.83, 261.63], 8: [174.61, 293.66], 16: [196.0, 293.66], 22: [196.0, 233.08], 24: [220.0, 329.63] },
+  { 0: [146.83, 293.66], 6: [174.61, 261.63], 12: [130.81, 261.63], 16: [196.0, 293.66], 24: [220.0, 329.63], 28: [164.81, 277.18] },
+  { 0: [146.83, 220.0], 4: [146.83, 220.0], 8: [174.61, 261.63], 12: [174.61, 261.63], 16: [196.0, 293.66], 20: [196.0, 293.66], 24: [220.0, 329.63], 28: [220.0, 277.18] },
+  { 0: [146.83, 261.63], 8: [174.61, 349.23], 16: [196.0, 293.66], 22: [174.61, 261.63], 24: [220.0, 329.63], 30: [220.0, 277.18] },
+  { 0: [146.83, 220.0], 6: [174.61, 261.63], 12: [174.61, 349.23], 16: [196.0, 293.66], 20: [233.08, 293.66], 24: [220.0, 329.63], 28: [220.0, 277.18] },
+  { 0: [146.83, 293.66], 4: [146.83, 220.0], 8: [174.61, 349.23], 12: [174.61, 261.63], 16: [196.0, 293.66], 20: [174.61, 261.63], 24: [220.0, 329.63], 28: [220.0, 277.18], 30: [164.81, 277.18] },
 ];
 
-const MOONSHINE_CHORD_STABS: Readonly<Record<number, readonly number[]>> = {
-  2: [293.66, 349.23, 440.0], // Dm
-  6: [293.66, 349.23, 440.0],
-  10: [349.23, 440.0, 523.25], // F
-  14: [349.23, 440.0, 523.25],
-  18: [392.0, 466.16, 587.33], // Gm
-  22: [392.0, 466.16, 587.33],
-  26: [329.63, 392.0, 554.37], // A7
-  30: [329.63, 440.0, 554.37],
-};
-
-// Hypnotic psychedelic spore arpeggio locked to the exact same harmony
-const MUSHROOM_ARP_NOTES: readonly (number | null)[] = [
-  // Bar 1 (Dm9 / Fmaj7)
-  293.66, 349.23, 440.0, 523.25, 659.25, 523.25, 440.0, 349.23,
-  293.66, 440.0, 523.25, 659.25, 587.33, 523.25, 440.0, 349.23,
-  // Bar 2 (Gm7 / A7)
-  392.0, 466.16, 587.33, 698.46, 659.25, 587.33, 466.16, 392.0,
-  440.0, 554.37, 659.25, 783.99, 659.25, 554.37, 440.0, 329.63,
+// 8-bar D-minor / Dorian Prohibition stride progression (Length 2, matching the Choir)
+const MOONSHINE_BAR_BASS: readonly (readonly (number | null)[])[] = [
+  // Bar 0: Classic Dm7 -> F6 -> Gm7 -> A7 stride
+  [
+    73.42, null, 110.0, null, 87.31, null, 110.0, null,
+    73.42, null, 87.31, null, 98.0, null, 110.0, null,
+    98.0, null, 146.83, null, 116.54, null, 98.0, null,
+    110.0, null, 82.41, null, 110.0, null, 138.59, null,
+  ],
+  // Bar 1: Bouncy octave ragtime stride
+  [
+    73.42, null, 146.83, null, 110.0, null, 87.31, null,
+    87.31, null, 174.61, null, 130.81, null, 110.0, null,
+    98.0, null, 196.0, null, 146.83, null, 116.54, null,
+    110.0, null, 164.81, null, 138.59, null, 110.0, null,
+  ],
+  // Bar 2: Smoky syncopated speakeasy walk
+  [
+    73.42, null, null, 110.0, 87.31, null, 98.0, null,
+    87.31, null, null, 130.81, 110.0, null, 103.83, null,
+    98.0, null, null, 116.54, 146.83, null, 130.81, null,
+    110.0, null, 82.41, null, 98.0, null, 103.83, null,
+  ],
+  // Bar 3: Chromatic brass-era turnaround
+  [
+    73.42, null, 87.31, null, 98.0, null, 103.83, null,
+    110.0, null, 130.81, null, 146.83, null, 130.81, null,
+    98.0, null, 116.54, null, 146.83, null, 116.54, null,
+    110.0, null, 138.59, null, 164.81, null, 138.59, null,
+  ],
+  // Bar 4: Half-time noir swagger
+  [
+    73.42, null, null, null, 110.0, null, 87.31, null,
+    87.31, null, null, null, 130.81, null, 110.0, null,
+    98.0, null, null, null, 146.83, null, 116.54, null,
+    110.0, null, 82.41, null, 110.0, null, 138.59, null,
+  ],
+  // Bar 5: Brisk ragtime double-step
+  [
+    73.42, 110.0, 146.83, null, 110.0, null, 87.31, null,
+    87.31, 130.81, 174.61, null, 130.81, null, 98.0, null,
+    98.0, 116.54, 146.83, null, 116.54, null, 98.0, null,
+    110.0, 138.59, 164.81, null, 138.59, null, 110.0, null,
+  ],
+  // Bar 6: Descending F/C noir lament walk
+  [
+    73.42, null, 110.0, null, 73.42, null, 69.3, null,
+    65.41, null, 130.81, null, 87.31, null, 98.0, null,
+    98.0, null, 146.83, null, 116.54, null, 98.0, null,
+    82.41, null, 110.0, null, 138.59, null, 110.0, null,
+  ],
+  // Bar 7: Swinging climax pickup into Bar 0
+  [
+    73.42, null, 146.83, null, 110.0, null, 87.31, null,
+    87.31, null, 130.81, null, 174.61, null, 130.81, null,
+    98.0, null, 146.83, null, 196.0, null, 146.83, null,
+    110.0, null, 138.59, null, 164.81, null, 220.0, null,
+  ],
 ];
 
-// Soaring epic lead melody added when Moonshine + Mushrooms fuse into Enlightened
-const ENLIGHTENED_LEAD_NOTES: Readonly<Record<number, { freq: number; steps: number }>> = {
-  0: { freq: 587.33, steps: 3 }, // D5
-  3: { freq: 698.46, steps: 3 }, // F5
-  6: { freq: 880.0, steps: 2 }, // A5
-  8: { freq: 1046.5, steps: 3 }, // C6
-  11: { freq: 880.0, steps: 3 }, // A5
-  14: { freq: 783.99, steps: 2 }, // G5
-  16: { freq: 698.46, steps: 2 }, // F5
-  18: { freq: 783.99, steps: 2 }, // G5
-  20: { freq: 932.33, steps: 4 }, // Bb5
-  24: { freq: 880.0, steps: 3 }, // A5
-  27: { freq: 659.25, steps: 2 }, // E5
-  29: { freq: 554.37, steps: 3 }, // C#5
-};
+const MOONSHINE_BAR_CHORDS: readonly Readonly<Record<number, readonly number[]>>[] = [
+  { 2: [293.66, 349.23, 440.0], 6: [293.66, 349.23, 440.0], 10: [349.23, 440.0, 523.25], 14: [349.23, 440.0, 523.25], 18: [392.0, 466.16, 587.33], 22: [392.0, 466.16, 587.33], 26: [329.63, 392.0, 554.37], 30: [329.63, 440.0, 554.37] },
+  { 2: [293.66, 349.23, 523.25], 6: [293.66, 440.0, 523.25], 10: [349.23, 440.0, 587.33], 14: [349.23, 523.25, 659.25], 18: [392.0, 466.16, 587.33], 22: [392.0, 523.25, 698.46], 26: [329.63, 392.0, 554.37], 30: [349.23, 440.0, 554.37] },
+  { 4: [293.66, 349.23, 440.0], 12: [349.23, 440.0, 523.25], 20: [392.0, 466.16, 587.33], 26: [329.63, 392.0, 554.37], 30: [349.23, 466.16, 554.37] },
+  { 2: [293.66, 329.63, 440.0], 6: [293.66, 349.23, 440.0], 10: [349.23, 440.0, 523.25], 14: [392.0, 466.16, 587.33], 18: [392.0, 466.16, 587.33], 22: [349.23, 466.16, 587.33], 26: [329.63, 392.0, 554.37], 30: [392.0, 440.0, 554.37] },
+  { 2: [293.66, 349.23, 440.0], 10: [349.23, 440.0, 523.25], 18: [392.0, 466.16, 587.33], 26: [329.63, 392.0, 554.37] },
+  { 2: [349.23, 440.0, 587.33], 6: [293.66, 349.23, 440.0], 10: [440.0, 523.25, 659.25], 14: [349.23, 440.0, 523.25], 18: [466.16, 587.33, 698.46], 22: [392.0, 466.16, 587.33], 26: [392.0, 440.0, 554.37], 30: [329.63, 440.0, 554.37] },
+  { 2: [293.66, 349.23, 440.0], 6: [293.66, 349.23, 523.25], 10: [261.63, 349.23, 440.0], 14: [261.63, 349.23, 523.25], 18: [392.0, 466.16, 587.33], 22: [349.23, 466.16, 587.33], 26: [329.63, 392.0, 554.37], 30: [329.63, 466.16, 554.37] },
+  { 2: [293.66, 349.23, 440.0], 6: [329.63, 440.0, 587.33], 10: [349.23, 440.0, 523.25], 14: [392.0, 523.25, 659.25], 18: [392.0, 466.16, 587.33], 22: [466.16, 587.33, 698.46], 26: [329.63, 392.0, 554.37], 30: [440.0, 554.37, 659.25] },
+];
+
+// 8-bar hypnotic psychedelic spore arpeggio (Length 2, matching the Choir)
+const MUSHROOM_BAR_ARPS: readonly (readonly (number | null)[])[] = [
+  // Bar 0: Classic rising-falling Dm9 / Fmaj7 / Gm7 / A7 wave
+  [
+    293.66, 349.23, 440.0, 523.25, 659.25, 523.25, 440.0, 349.23,
+    293.66, 440.0, 523.25, 659.25, 587.33, 523.25, 440.0, 349.23,
+    392.0, 466.16, 587.33, 698.46, 659.25, 587.33, 466.16, 392.0,
+    440.0, 554.37, 659.25, 783.99, 659.25, 554.37, 440.0, 329.63,
+  ],
+  // Bar 1: Wide upper shimmer cascade
+  [
+    440.0, 523.25, 659.25, 880.0, 698.46, 659.25, 523.25, 440.0,
+    349.23, 523.25, 659.25, 783.99, 698.46, 659.25, 523.25, 440.0,
+    466.16, 587.33, 698.46, 783.99, 880.0, 783.99, 587.33, 466.16,
+    554.37, 659.25, 880.0, 932.33, 880.0, 659.25, 554.37, 440.0,
+  ],
+  // Bar 2: Calm dreamy sparse break (echoes Choir bar 2)
+  [
+    293.66, null, 440.0, null, 523.25, null, 440.0, null,
+    349.23, null, 523.25, null, 659.25, null, 523.25, null,
+    392.0, null, 466.16, null, 587.33, null, 466.16, null,
+    440.0, null, 554.37, null, 659.25, null, 554.37, null,
+  ],
+  // Bar 3: Spiraling triplet-feel hypno loop
+  [
+    293.66, 440.0, 587.33, 349.23, 523.25, 698.46, 440.0, 349.23,
+    349.23, 523.25, 659.25, 440.0, 587.33, 783.99, 659.25, 523.25,
+    392.0, 466.16, 698.46, 466.16, 587.33, 783.99, 698.46, 587.33,
+    440.0, 554.37, 659.25, 554.37, 659.25, 880.0, 659.25, 554.37,
+  ],
+  // Bar 4: Suspended minor-9th tide
+  [
+    329.63, 440.0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0,
+    349.23, 440.0, 523.25, 659.25, 783.99, 659.25, 523.25, 440.0,
+    392.0, 466.16, 587.33, 698.46, 783.99, 698.46, 587.33, 466.16,
+    440.0, 523.25, 554.37, 659.25, 783.99, 659.25, 554.37, 440.0,
+  ],
+  // Bar 5: Bouncing spore droplets
+  [
+    587.33, 440.0, 349.23, 440.0, 659.25, 523.25, 440.0, 523.25,
+    698.46, 523.25, 349.23, 523.25, 783.99, 659.25, 523.25, 440.0,
+    783.99, 587.33, 466.16, 587.33, 880.0, 698.46, 587.33, 466.16,
+    880.0, 659.25, 554.37, 440.0, 659.25, 554.37, 440.0, 329.63,
+  ],
+  // Bar 6: Deep descending trance
+  [
+    587.33, 523.25, 440.0, 349.23, 329.63, 349.23, 440.0, 523.25,
+    523.25, 440.0, 349.23, 329.63, 293.66, 329.63, 349.23, 440.0,
+    466.16, 392.0, 349.23, 293.66, 392.0, 466.16, 587.33, 698.46,
+    659.25, 554.37, 440.0, 329.63, 440.0, 554.37, 659.25, 554.37,
+  ],
+  // Bar 7: Swelling cosmic ascent back to Bar 0
+  [
+    293.66, 349.23, 440.0, 587.33, 659.25, 698.46, 783.99, 880.0,
+    349.23, 440.0, 523.25, 659.25, 698.46, 783.99, 880.0, 1046.5,
+    392.0, 466.16, 587.33, 698.46, 783.99, 880.0, 932.33, 880.0,
+    659.25, 554.37, 440.0, 554.37, 659.25, 554.37, 440.0, 329.63,
+  ],
+];
+
+const MUSHROOM_BAR_PADS: readonly Readonly<Record<number, readonly [number, number]>>[] = [
+  { 0: [146.83, 220.0], 16: [196.0, 293.66] },
+  { 0: [146.83, 261.63], 16: [196.0, 233.08] },
+  { 0: [146.83, 220.0], 16: [174.61, 261.63] },
+  { 0: [146.83, 329.63], 16: [196.0, 293.66] },
+  { 0: [146.83, 220.0], 16: [220.0, 277.18] },
+  { 0: [174.61, 261.63], 16: [196.0, 293.66] },
+  { 0: [130.81, 220.0], 16: [196.0, 277.18] },
+  { 0: [146.83, 293.66], 16: [220.0, 329.63] },
+];
+
+// 12-bar soaring Enlightened lead (Length 3: 1.5x the 8-bar Choir for rich 3:2 phrasing interplay)
+const ENLIGHTENED_LEAD_BARS: readonly Readonly<
+  Record<number, { freq: number; steps: number }>
+>[] = [
+  // Bar 0: Signature heroic theme
+  {
+    0: { freq: 587.33, steps: 3 },
+    3: { freq: 698.46, steps: 3 },
+    6: { freq: 880.0, steps: 2 },
+    8: { freq: 1046.5, steps: 3 },
+    11: { freq: 880.0, steps: 3 },
+    14: { freq: 783.99, steps: 2 },
+    16: { freq: 698.46, steps: 2 },
+    18: { freq: 783.99, steps: 2 },
+    20: { freq: 932.33, steps: 4 },
+    24: { freq: 880.0, steps: 3 },
+    27: { freq: 659.25, steps: 2 },
+    29: { freq: 554.37, steps: 3 },
+  },
+  // Bar 1: Answering climb to high D6
+  {
+    0: { freq: 587.33, steps: 2 },
+    2: { freq: 698.46, steps: 2 },
+    4: { freq: 880.0, steps: 4 },
+    8: { freq: 1046.5, steps: 2 },
+    10: { freq: 1174.66, steps: 4 },
+    14: { freq: 1046.5, steps: 2 },
+    16: { freq: 932.33, steps: 3 },
+    19: { freq: 880.0, steps: 3 },
+    22: { freq: 783.99, steps: 2 },
+    24: { freq: 880.0, steps: 4 },
+    28: { freq: 698.46, steps: 2 },
+    30: { freq: 659.25, steps: 2 },
+  },
+  // Bar 2: Syncopated staccato drive
+  {
+    0: { freq: 587.33, steps: 2 },
+    4: { freq: 659.25, steps: 2 },
+    6: { freq: 698.46, steps: 2 },
+    8: { freq: 880.0, steps: 2 },
+    12: { freq: 783.99, steps: 2 },
+    14: { freq: 698.46, steps: 2 },
+    16: { freq: 783.99, steps: 3 },
+    19: { freq: 932.33, steps: 3 },
+    22: { freq: 880.0, steps: 2 },
+    24: { freq: 880.0, steps: 3 },
+    27: { freq: 1108.73, steps: 3 },
+    30: { freq: 880.0, steps: 2 },
+  },
+  // Bar 3: Lyrical long-arc resolution
+  {
+    0: { freq: 1174.66, steps: 4 },
+    4: { freq: 1046.5, steps: 4 },
+    8: { freq: 880.0, steps: 4 },
+    12: { freq: 698.46, steps: 4 },
+    16: { freq: 783.99, steps: 4 },
+    20: { freq: 698.46, steps: 4 },
+    24: { freq: 659.25, steps: 4 },
+    28: { freq: 554.37, steps: 4 },
+  },
+  // Bar 4: Breath space call-and-response (lets choir shine on beats 1 & 3)
+  {
+    2: { freq: 659.25, steps: 3 },
+    5: { freq: 698.46, steps: 3 },
+    10: { freq: 783.99, steps: 3 },
+    13: { freq: 880.0, steps: 3 },
+    18: { freq: 932.33, steps: 4 },
+    22: { freq: 783.99, steps: 2 },
+    24: { freq: 698.46, steps: 3 },
+    27: { freq: 659.25, steps: 3 },
+  },
+  // Bar 5: Rising octave leap variation
+  {
+    0: { freq: 440.0, steps: 2 },
+    2: { freq: 587.33, steps: 2 },
+    4: { freq: 880.0, steps: 4 },
+    8: { freq: 523.25, steps: 2 },
+    10: { freq: 698.46, steps: 2 },
+    12: { freq: 1046.5, steps: 4 },
+    16: { freq: 587.33, steps: 2 },
+    18: { freq: 783.99, steps: 2 },
+    20: { freq: 932.33, steps: 4 },
+    24: { freq: 880.0, steps: 3 },
+    27: { freq: 659.25, steps: 2 },
+    29: { freq: 554.37, steps: 3 },
+  },
+  // Bar 6: High cascading peak
+  {
+    0: { freq: 1174.66, steps: 3 },
+    3: { freq: 1046.5, steps: 3 },
+    6: { freq: 880.0, steps: 2 },
+    8: { freq: 1046.5, steps: 3 },
+    11: { freq: 880.0, steps: 3 },
+    14: { freq: 698.46, steps: 2 },
+    16: { freq: 783.99, steps: 3 },
+    19: { freq: 698.46, steps: 3 },
+    22: { freq: 587.33, steps: 2 },
+    24: { freq: 659.25, steps: 3 },
+    27: { freq: 783.99, steps: 2 },
+    29: { freq: 880.0, steps: 3 },
+  },
+  // Bar 7: Urgent rhythmic fanfare bridge
+  {
+    0: { freq: 587.33, steps: 2 },
+    2: { freq: 587.33, steps: 2 },
+    4: { freq: 698.46, steps: 2 },
+    6: { freq: 880.0, steps: 2 },
+    8: { freq: 698.46, steps: 2 },
+    10: { freq: 698.46, steps: 2 },
+    12: { freq: 880.0, steps: 2 },
+    14: { freq: 1046.5, steps: 2 },
+    16: { freq: 932.33, steps: 3 },
+    19: { freq: 783.99, steps: 3 },
+    22: { freq: 698.46, steps: 2 },
+    24: { freq: 659.25, steps: 4 },
+    28: { freq: 554.37, steps: 4 },
+  },
+  // Bar 8: Dark suspended tension build
+  {
+    0: { freq: 659.25, steps: 6 },
+    6: { freq: 587.33, steps: 2 },
+    8: { freq: 698.46, steps: 6 },
+    14: { freq: 659.25, steps: 2 },
+    16: { freq: 783.99, steps: 4 },
+    20: { freq: 932.33, steps: 4 },
+    24: { freq: 880.0, steps: 4 },
+    28: { freq: 1108.73, steps: 4 },
+  },
+  // Bar 9: Counter-melody sparkle
+  {
+    0: { freq: 880.0, steps: 2 },
+    2: { freq: 698.46, steps: 2 },
+    4: { freq: 587.33, steps: 2 },
+    6: { freq: 880.0, steps: 2 },
+    8: { freq: 1046.5, steps: 2 },
+    10: { freq: 880.0, steps: 2 },
+    12: { freq: 698.46, steps: 2 },
+    14: { freq: 1046.5, steps: 2 },
+    16: { freq: 932.33, steps: 2 },
+    18: { freq: 783.99, steps: 2 },
+    20: { freq: 698.46, steps: 2 },
+    22: { freq: 932.33, steps: 2 },
+    24: { freq: 880.0, steps: 3 },
+    27: { freq: 659.25, steps: 2 },
+    29: { freq: 554.37, steps: 3 },
+  },
+  // Bar 10: Triumphant soaring ascent
+  {
+    0: { freq: 587.33, steps: 3 },
+    3: { freq: 698.46, steps: 3 },
+    6: { freq: 880.0, steps: 2 },
+    8: { freq: 1046.5, steps: 2 },
+    10: { freq: 1174.66, steps: 2 },
+    12: { freq: 1318.51, steps: 4 },
+    16: { freq: 1174.66, steps: 3 },
+    19: { freq: 1046.5, steps: 3 },
+    22: { freq: 932.33, steps: 2 },
+    24: { freq: 880.0, steps: 4 },
+    28: { freq: 1108.73, steps: 4 },
+  },
+  // Bar 11: Grand heroic finale cadence back to Bar 0
+  {
+    0: { freq: 1174.66, steps: 4 },
+    4: { freq: 880.0, steps: 4 },
+    8: { freq: 1046.5, steps: 4 },
+    12: { freq: 1396.91, steps: 4 },
+    16: { freq: 1174.66, steps: 3 },
+    19: { freq: 932.33, steps: 3 },
+    22: { freq: 783.99, steps: 2 },
+    24: { freq: 880.0, steps: 3 },
+    27: { freq: 659.25, steps: 2 },
+    29: { freq: 554.37, steps: 3 },
+  },
+];
 
 type ChoirVowel = 'oo' | 'oh' | 'ah' | 'eh';
 
@@ -246,6 +608,7 @@ class SoundFX {
   private musicBus: GainNode | null = null;
   private musicActive = false;
   private musicStep = 0;
+  private musicBar = 0;
   private choirBar = 0;
   private nextStepTime = 0;
   private choirRig: {
@@ -1435,6 +1798,7 @@ class SoundFX {
 
     if (!this.musicActive) {
       this.musicStep = 0;
+      this.musicBar = 0;
       this.choirBar = 0;
       this.nextStepTime = now + 0.04;
     } else if (this.nextStepTime < now - 0.15) {
@@ -1456,12 +1820,12 @@ class SoundFX {
 
     const scheduleAhead = now + 0.12;
     while (this.nextStepTime < scheduleAhead) {
-      const globalChoirStep = this.choirBar * MUSIC_LOOP_STEPS + this.musicStep;
-      this.scheduleMusicStep(ctx, bus, this.musicStep, this.nextStepTime, layers, globalChoirStep);
+      this.scheduleMusicStep(ctx, bus, this.musicStep, this.musicBar, this.nextStepTime, layers);
       this.nextStepTime += MUSIC_STEP_SEC;
       this.musicStep = (this.musicStep + 1) % MUSIC_LOOP_STEPS;
       if (this.musicStep === 0) {
-        this.choirBar = (this.choirBar + 1) % CHOIR_BAR_COUNT;
+        this.musicBar = (this.musicBar + 1) % MUSIC_CYCLE_BARS;
+        this.choirBar = this.musicBar % CHOIR_BAR_COUNT;
       }
     }
   }
@@ -1470,9 +1834,9 @@ class SoundFX {
     ctx: AudioContext,
     bus: GainNode,
     step: number,
+    barIndex: number,
     baseTime: number,
-    layers: MusicLayers,
-    globalChoirStep: number
+    layers: MusicLayers
   ): void {
     const playMoonshine = layers.moonshine;
     const playMushroom = layers.mushroom;
@@ -1482,15 +1846,20 @@ class SoundFX {
 
     // Subtle swing on off-beat 16ths gives Moonshine / Enlightened a lively noir bounce
     const t = baseTime + (playMoonshine && step % 2 === 1 ? 0.011 : 0);
+    const choirBar = barIndex % CHOIR_BAR_COUNT;
+    const globalChoirStep = choirBar * MUSIC_LOOP_STEPS + step;
 
-    // 0. Sung Orchestral Choir Phrases (when Enlightened streak >= 1)
+    // 0. Sung Orchestral Choir Phrases (Length 2 = 8 bars, when Enlightened streak >= 1)
     if (this.lastChoirLevel > 0) {
       this.scheduleChoirStep(ctx, globalChoirStep, t);
     }
 
-    // 1. Nausea I (Moonshine): Prohibition stride bass & off-beat ragtime chops
+    const moonshineBar = barIndex % MOONSHINE_BAR_COUNT;
+    const moonshineBass = MOONSHINE_BAR_BASS[moonshineBar] ?? MOONSHINE_BAR_BASS[0];
+
+    // 1. Nausea I (Moonshine, Length 2 = 8 bars): Prohibition stride bass & off-beat ragtime chops
     if (playMoonshine) {
-      const bassFreq = MOONSHINE_BASS_NOTES[step];
+      const bassFreq = moonshineBass[step];
       if (bassFreq) {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
@@ -1505,7 +1874,8 @@ class SoundFX {
         osc.stop(t + 0.2);
       }
 
-      const chord = MOONSHINE_CHORD_STABS[step];
+      const chordTable = MOONSHINE_BAR_CHORDS[moonshineBar] ?? MOONSHINE_BAR_CHORDS[0];
+      const chord = chordTable[step];
       if (chord) {
         for (let i = 0; i < chord.length; i++) {
           const osc = ctx.createOscillator();
@@ -1523,11 +1893,12 @@ class SoundFX {
       }
     }
 
-    // 2. Nausea II (Mushroom): Trippy swirling minor-9th arpeggio & dreamy pad
+    // 2. Nausea II (Mushroom, Length 2 = 8 bars): Trippy swirling minor-9th arpeggio & dreamy pad
     //    Softer & warmer when playing solo (Nausea II) so it sits comfortably in the background
     if (playMushroom) {
+      const mushroomBar = barIndex % MUSHROOM_BAR_COUNT;
       const soloMushroom = !isEnlightened && !playGoldRush;
-      const arpFreq = MUSHROOM_ARP_NOTES[step];
+      const arpFreq = (MUSHROOM_BAR_ARPS[mushroomBar] ?? MUSHROOM_BAR_ARPS[0])[step];
       if (arpFreq) {
         const oscA = ctx.createOscillator();
         const oscB = ctx.createOscillator();
@@ -1570,8 +1941,9 @@ class SoundFX {
         oscB.stop(t + 0.19);
       }
 
-      if (step === 0 || step === 16) {
-        const padNotes = step === 0 ? [146.83, 220.0] : [196.0, 293.66];
+      const padTable = MUSHROOM_BAR_PADS[mushroomBar] ?? MUSHROOM_BAR_PADS[0];
+      const padNotes = padTable[step];
+      if (padNotes) {
         for (const freq of padNotes) {
           const pad = ctx.createOscillator();
           const g = ctx.createGain();
@@ -1591,7 +1963,7 @@ class SoundFX {
       }
     }
 
-    // 3. Enlightened / Gold Rush Driving Percussion & Heroic Lead
+    // 3. Enlightened / Gold Rush Driving Percussion & Heroic Lead (Length 3 = 12 bars)
     if (isEnlightened || playGoldRush) {
       // Quarter-note kick punch
       if (step % 4 === 0) {
@@ -1644,7 +2016,8 @@ class SoundFX {
     }
 
     if (isEnlightened) {
-      const lead = ENLIGHTENED_LEAD_NOTES[step];
+      const leadBar = barIndex % ENLIGHTENED_LEAD_BAR_COUNT;
+      const lead = (ENLIGHTENED_LEAD_BARS[leadBar] ?? ENLIGHTENED_LEAD_BARS[0])[step];
       if (lead) {
         const dur = lead.steps * MUSIC_STEP_SEC;
         const leadOsc = ctx.createOscillator();
@@ -1678,9 +2051,10 @@ class SoundFX {
       }
     }
 
-    // 4. Gold Rush Layer: shimmering golden bell arps, driving pulse bass (if Moonshine absent), & royal brass fifths
+    // 4. Gold Rush Layer (Length 3 = 12 bars): shimmering golden bell arps, driving pulse bass (if Moonshine absent), & royal brass fifths
     if (playGoldRush) {
-      const bellFreq = GOLD_RUSH_BELL_NOTES[step];
+      const goldRushBar = barIndex % GOLD_RUSH_BAR_COUNT;
+      const bellFreq = (GOLD_RUSH_BAR_BELLS[goldRushBar] ?? GOLD_RUSH_BAR_BELLS[0])[step];
       if (bellFreq) {
         const bell = ctx.createOscillator();
         const bg = ctx.createGain();
@@ -1695,7 +2069,8 @@ class SoundFX {
         bell.stop(t + 0.18);
       }
 
-      const brass = GOLD_RUSH_BRASS_CHORDS[step];
+      const brassTable = GOLD_RUSH_BAR_BRASS[goldRushBar] ?? GOLD_RUSH_BAR_BRASS[0];
+      const brass = brassTable[step];
       if (brass) {
         for (const freq of brass) {
           const osc = ctx.createOscillator();
@@ -1718,7 +2093,7 @@ class SoundFX {
 
       // Pumping octave bass when Gold Rush runs solo (without Moonshine's walking bass)
       if (!playMoonshine && step % 2 === 0) {
-        const bassFreq = MOONSHINE_BASS_NOTES[Math.floor(step / 2) * 2] ?? 73.42;
+        const bassFreq = moonshineBass[Math.floor(step / 2) * 2] ?? 73.42;
         const osc = ctx.createOscillator();
         const bg = ctx.createGain();
         osc.type = 'triangle';
