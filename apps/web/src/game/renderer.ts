@@ -546,6 +546,21 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawHangoverOverlay(ctx, state.time, hangoverIntensity * (nauseaIntensity > 0 ? 0.5 : 1));
   }
 
+  if (state.pukeTimer > 0 && state.phase === 'playing') {
+    const pukeIntensity = Math.min(1, state.pukeTimer / 0.55);
+    const cx = CANVAS_WIDTH / 2;
+    const cy = CANVAS_HEIGHT / 2;
+    ctx.save();
+    ctx.fillStyle = `rgba(132, 204, 22, ${(0.14 * pukeIntensity).toFixed(3)})`;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    const vig = ctx.createRadialGradient(cx, cy, CANVAS_WIDTH * 0.22, cx, cy, CANVAS_HEIGHT * 0.68);
+    vig.addColorStop(0, 'rgba(101, 163, 13, 0)');
+    vig.addColorStop(1, `rgba(101, 163, 13, ${(0.26 * pukeIntensity).toFixed(3)})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.restore();
+  }
+
   if (goldRushIntensity > 0) {
     const shimmer = 0.6 + 0.3 * Math.sin(state.time * 10);
     ctx.strokeStyle = `rgba(250, 204, 21, ${(0.42 * shimmer * goldRushIntensity).toFixed(3)})`;
