@@ -6655,17 +6655,17 @@ function getTarSplatterMask(): HTMLCanvasElement | null {
   const mctx = canvas.getContext('2d');
   if (!mctx) return null;
 
-  // Heavy crude-tar screen coat punched with partial visibility holes
-  mctx.fillStyle = 'rgba(7, 6, 5, 0.84)';
+  // Murky crude-tar screen coat punched with clearer visibility peek-holes
+  mctx.fillStyle = 'rgba(7, 6, 5, 0.58)';
   mctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
   mctx.globalCompositeOperation = 'destination-out';
-  mctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+  mctx.fillStyle = 'rgba(0, 0, 0, 0.86)';
   for (const [hx, hy, rx, ry, rot] of [
-    [280, 310, 95, 72, -0.2],
-    [165, 455, 62, 48, 0.3],
-    [395, 420, 58, 42, -0.35],
-    [295, 195, 48, 36, 0.15],
+    [280, 320, 128, 102, -0.18],
+    [155, 455, 76, 58, 0.3],
+    [405, 425, 72, 54, -0.32],
+    [290, 195, 64, 48, 0.15],
   ] as const) {
     mctx.beginPath();
     mctx.ellipse(hx, hy, rx, ry, rot, 0, Math.PI * 2);
@@ -6673,15 +6673,15 @@ function getTarSplatterMask(): HTMLCanvasElement | null {
   }
 
   mctx.globalCompositeOperation = 'source-over';
-  mctx.fillStyle = '#09090b';
+  mctx.fillStyle = 'rgba(9, 9, 11, 0.78)';
   for (const [bx, by, r] of [
-    [92, 95, 76],
-    [475, 110, 82],
-    [110, 620, 88],
-    [465, 610, 94],
-    [355, 210, 48],
-    [195, 250, 42],
-    [325, 495, 52],
+    [76, 86, 62],
+    [486, 98, 66],
+    [94, 628, 72],
+    [474, 622, 76],
+    [392, 196, 34],
+    [168, 232, 30],
+    [336, 524, 38],
   ] as const) {
     mctx.beginPath();
     mctx.arc(bx, by, r, 0, Math.PI * 2);
@@ -6699,11 +6699,11 @@ function drawTarBlindOverlay(
 ): void {
   const mask = getTarSplatterMask();
   ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, intensity));
+  ctx.globalAlpha = Math.max(0, Math.min(1, intensity)) * 0.82;
   if (mask) {
     ctx.drawImage(mask, 0, 0);
   } else {
-    ctx.fillStyle = 'rgba(7, 6, 5, 0.78)';
+    ctx.fillStyle = 'rgba(7, 6, 5, 0.55)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   }
 
