@@ -67,5 +67,8 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
 
+## Technical & Bundle Size Budget
+- **2 MB Browser Cap:** The shipped web game (`apps/web/dist`) should try to **never exceed 2 MB** total in the browser, keeping initial load instant and CloudFront/S3 Free Tier bandwidth usage minimal. Favor procedural Canvas/Web Audio generation, keep JS lean (code-split non-essential UI if needed), and avoid shipping heavy unoptimized media/assets.
+
 
 
