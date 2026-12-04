@@ -41,6 +41,7 @@ import {
   STALL_CREEP_MAX_SPEED,
   STALL_GRACE_SECONDS,
   STRATA_CONFIG,
+  SUB_FULL_MASK,
   SUB_RES,
   SUB_SIZE,
   SURFACE_GROUND_ROW,
@@ -2064,6 +2065,9 @@ export class DiggerGameEngine {
         }
 
         if (tile.fireTimer !== undefined && tile.fireTimer > 0 && isSolidTile(tile.type)) {
+          if (!this.isNearSolidSubCells(tile, r, c, pad)) {
+            continue;
+          }
           if (this.isInvulnerable()) {
             if (this.goldDeflectCooldown <= 0) {
               this.goldDeflectCooldown = 0.25;
@@ -2081,6 +2085,31 @@ export class DiggerGameEngine {
         }
       }
     }
+  }
+
+  private isNearSolidSubCells(tile: Tile, r: number, c: number, pad: number): boolean {
+    const mask = tile.subMask ?? SUB_FULL_MASK;
+    if (mask === 0) return false;
+    const pLeft = this.player.x - pad;
+    const pRight = this.player.x + PLAYER_WIDTH + pad;
+    const pTop = this.player.y - pad;
+    const pBottom = this.player.y + PLAYER_HEIGHT + pad;
+    const tx = c * TILE_SIZE;
+    const ty = r * TILE_SIZE;
+    if (mask === SUB_FULL_MASK) {
+      return pRight > tx && pLeft < tx + TILE_SIZE && pBottom > ty && pTop < ty + TILE_SIZE;
+    }
+    for (let sr = 0; sr < SUB_RES; sr++) {
+      for (let sc = 0; sc < SUB_RES; sc++) {
+        if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) continue;
+        const sx0 = tx + sc * SUB_SIZE;
+        const sy0 = ty + sr * SUB_SIZE;
+        if (pRight > sx0 && pLeft < sx0 + SUB_SIZE && pBottom > sy0 && pTop < sy0 + SUB_SIZE) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private triggerTarBlindness(x: number, y: number, immediate: boolean): void {
@@ -2159,14 +2188,16 @@ export class DiggerGameEngine {
         if (!target || !isSolidTile(target.type)) continue;
         if (target.type === 'escape_hatch' || target.type === 'tar_oil') continue;
 
-        // Only burn exposed block surfaces bordering open air/non-solid space (like Minecraft fire)
+        // Only burn exposed block surfaces bordering open air or carved crater sub-cells
+        const hasPartialCarve = target.subMask !== undefined && target.subMask < SUB_FULL_MASK;
         const hasOpenFace =
+          hasPartialCarve ||
           !isSolidTile(this.rows[rr - 1]?.[cc]?.type ?? 'empty') ||
           !isSolidTile(this.rows[rr + 1]?.[cc]?.type ?? 'empty') ||
           !isSolidTile(this.rows[rr]?.[cc - 1]?.type ?? 'empty') ||
           !isSolidTile(this.rows[rr]?.[cc + 1]?.type ?? 'empty');
 
-        if (hasOpenFace) {
+        if (hasOpenFace && (target.subMask ?? SUB_FULL_MASK) !== 0) {
           target.fireTimer = Math.max(target.fireTimer ?? 0, TAR_FIRE_DURATION);
         }
       }
@@ -2258,15 +2289,33 @@ export class DiggerGameEngine {
         // Surface fire timer from TNT-ignited Infernal Core tar
         if (tile.fireTimer !== undefined) {
           tile.fireTimer -= dt;
-          if (tile.fireTimer <= 0 || !isSolidTile(tile.type)) {
+          const mask = tile.subMask ?? SUB_FULL_MASK;
+          if (tile.fireTimer <= 0 || !isSolidTile(tile.type) || mask === 0) {
             tile.fireTimer = undefined;
           } else if (Math.random() < dt * 2.2 && this.particles.length < MAX_PARTICLES) {
-            this.spawnParticles(
-              c * TILE_SIZE + 8 + Math.random() * (TILE_SIZE - 16),
-              r * TILE_SIZE + 4,
-              Math.random() < 0.5 ? '#f97316' : '#fbbf24',
-              1
-            );
+            // Spawn ember sparks directly from an actual solid sub-cell instead of carved empty air
+            let pickedBit = -1;
+            if (mask === SUB_FULL_MASK) {
+              pickedBit = Math.floor(Math.random() * 4);
+            } else {
+              for (let tryIdx = 0; tryIdx < 6; tryIdx++) {
+                const bit = Math.floor(Math.random() * 16);
+                if ((mask >> bit) & 1) {
+                  pickedBit = bit;
+                  break;
+                }
+              }
+            }
+            if (pickedBit >= 0) {
+              const sr = Math.floor(pickedBit / SUB_RES);
+              const sc = pickedBit % SUB_RES;
+              this.spawnParticles(
+                c * TILE_SIZE + sc * SUB_SIZE + SUB_SIZE * 0.5,
+                r * TILE_SIZE + sr * SUB_SIZE + 2,
+                Math.random() < 0.5 ? '#f97316' : '#fbbf24',
+                1
+              );
+            }
           }
         }
 
