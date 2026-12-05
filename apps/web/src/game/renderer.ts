@@ -91,28 +91,38 @@ function hasPartialNeighbor(rows: Tile[][], r: number, c: number): boolean {
   );
 }
 
+const scratchNeighborMask: NeighborMask = {
+  top: false,
+  bottom: false,
+  left: false,
+  right: false,
+  topType: undefined,
+  bottomType: undefined,
+  leftType: undefined,
+  rightType: undefined,
+};
+
 function getNeighborMask(rows: Tile[][], r: number, c: number): NeighborMask {
   const topTile = rows[r - 1]?.[c];
   const botTile = rows[r + 1]?.[c];
   const leftTile = c > 0 ? rows[r]?.[c - 1] : undefined;
   const rightTile = c < GRID_COLS - 1 ? rows[r]?.[c + 1] : undefined;
 
-  return {
-    top: hasEdgeFillForCell(rows, r - 1, c, 0xf000),
-    bottom: hasEdgeFillForCell(rows, r + 1, c, 0x000f),
-    left: c === 0 ? true : hasEdgeFillForCell(rows, r, c - 1, 0x8888),
-    right: c === GRID_COLS - 1 ? true : hasEdgeFillForCell(rows, r, c + 1, 0x1111),
-    topType: topTile?.type,
-    bottomType: botTile?.type,
-    leftType: leftTile?.type,
-    rightType: rightTile?.type,
-  };
+  scratchNeighborMask.top = hasEdgeFillForCell(rows, r - 1, c, 0xf000);
+  scratchNeighborMask.bottom = hasEdgeFillForCell(rows, r + 1, c, 0x000f);
+  scratchNeighborMask.left = c === 0 ? true : hasEdgeFillForCell(rows, r, c - 1, 0x8888);
+  scratchNeighborMask.right = c === GRID_COLS - 1 ? true : hasEdgeFillForCell(rows, r, c + 1, 0x1111);
+  scratchNeighborMask.topType = topTile?.type;
+  scratchNeighborMask.bottomType = botTile?.type;
+  scratchNeighborMask.leftType = leftTile?.type;
+  scratchNeighborMask.rightType = rightTile?.type;
+  return scratchNeighborMask;
 }
 
 const TERRAIN_CHUNK_ROWS = 2;
 const TERRAIN_CHUNK_COLS = 8;
 const TERRAIN_CHUNK_PAD = 6;
-const MAX_TERRAIN_CHUNKS = 48;
+const MAX_TERRAIN_CHUNKS = 64;
 
 const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   empty: 1,
@@ -181,13 +191,16 @@ function isStaticTerrainTile(tile: Tile): boolean {
   }
 }
 
-function hashTerrainRegion(
+let terrainHashOut1 = 0;
+let terrainHashOut2 = 0;
+
+function computeTerrainRegionHash(
   rows: Tile[][],
   rFrom: number,
   rTo: number,
   cFrom: number,
   cTo: number
-): [number, number] {
+): void {
   let h1 = 2166136261;
   let h2 = 0x811c9dc5;
   for (let r = rFrom; r <= rTo; r++) {
@@ -214,7 +227,8 @@ function hashTerrainRegion(
       h2 = Math.imul(h2 ^ val2, 2246822519);
     }
   }
-  return [h1 | 0, h2 | 0];
+  terrainHashOut1 = h1 | 0;
+  terrainHashOut2 = h2 | 0;
 }
 
 function getOrBakeTerrainChunk(
@@ -241,13 +255,15 @@ function getOrBakeTerrainChunk(
   const neededHeight = rowsSpan * TILE_SIZE + TERRAIN_CHUNK_PAD * 2;
   const chunkKey = chunkRow * 8 + chunkCol;
 
-  const [h1, h2] = hashTerrainRegion(
+  computeTerrainRegionHash(
     rows,
     rStart - 1,
     rEnd + 1,
     Math.max(0, cStart - 1),
     Math.min(GRID_COLS - 1, cEnd + 1)
   );
+  const h1 = terrainHashOut1;
+  const h2 = terrainHashOut2;
 
   let entry = TERRAIN_CHUNK_CACHE.get(chunkKey);
   let dirty =
@@ -2031,16 +2047,14 @@ function earthToneFor(kind: EarthTileType, r: number, c: number, variant: number
 }
 
 function stratumEarthKind(r: number, rows: Tile[][], c: number): EarthTileType {
-  const neighbors = [
-    rows[r - 1]?.[c]?.type,
-    rows[r + 1]?.[c]?.type,
-    rows[r]?.[c - 1]?.type,
-    rows[r]?.[c + 1]?.type,
-  ];
-  for (let i = 0; i < neighbors.length; i++) {
-    const nt = neighbors[i];
-    if (nt && isEarthTileType(nt)) return nt;
-  }
+  const top = rows[r - 1]?.[c]?.type;
+  if (top && isEarthTileType(top)) return top;
+  const bot = rows[r + 1]?.[c]?.type;
+  if (bot && isEarthTileType(bot)) return bot;
+  const left = rows[r]?.[c - 1]?.type;
+  if (left && isEarthTileType(left)) return left;
+  const right = rows[r]?.[c + 1]?.type;
+  if (right && isEarthTileType(right)) return right;
   const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
   const stratum = getStratumForDepth(depthMeters);
   if (stratum === 'topsoil') return 'dirt';

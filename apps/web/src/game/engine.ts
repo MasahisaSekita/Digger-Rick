@@ -644,6 +644,7 @@ export class DiggerGameEngine {
     this.nearEscapeHatch = false;
     this.pendingRun = null;
     this.deathSequence = null;
+    this.needsPausedRender = true;
     this.resetControls();
   }
 
@@ -657,9 +658,10 @@ export class DiggerGameEngine {
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
       this.update(dt);
-      if (this.phase !== 'paused' || this.needsPausedRender) {
+      const isAnimatedPhase = this.phase === 'playing' || this.phase === 'dying';
+      if (isAnimatedPhase || this.needsPausedRender) {
         this.render();
-        if (this.phase === 'paused') {
+        if (!isAnimatedPhase) {
           this.needsPausedRender = false;
         }
       }
@@ -671,9 +673,8 @@ export class DiggerGameEngine {
   }
 
   private update(dt: number): void {
-    this.time += dt;
-
     if (this.phase === 'dying') {
+      this.time += dt;
       soundFx.updateMusic(null);
       soundFx.updateStreakChoir(0);
       this.updateDeathSequence(dt);
@@ -686,6 +687,8 @@ export class DiggerGameEngine {
       soundFx.updateStreakChoir(0);
       return;
     }
+
+    this.time += dt;
 
     this.durationSeconds += dt;
     if (this.digCooldown > 0) this.digCooldown = Math.max(0, this.digCooldown - dt);
@@ -4242,6 +4245,7 @@ export class DiggerGameEngine {
   private completeDeathToGameOver(): void {
     if (this.phase === 'gameover') return;
     this.phase = 'gameover';
+    this.needsPausedRender = true;
     if (this.pendingRun) {
       this.lastRun = this.pendingRun;
       this.onRunComplete(this.pendingRun);
