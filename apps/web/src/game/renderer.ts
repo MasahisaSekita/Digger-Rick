@@ -6845,46 +6845,66 @@ function drawSurfaceFires(
   lastCol: number
 ): void {
   const s = TILE_SIZE;
+  const sub = SUB_SIZE;
   const rStart = Math.max(0, firstRow);
   const rEnd = Math.min(state.rows.length - 1, lastRow);
   const cStart = Math.max(0, firstCol);
   const cEnd = Math.min(GRID_COLS - 1, lastCol);
 
-  const drawEdgeFlames = (
-    ox: number,
-    oy: number,
-    dx: number,
-    dy: number,
-    nx: number,
-    ny: number,
+  const drawCurvedFlame = (
+    bx: number,
+    by: number,
+    spanDx: number,
+    spanDy: number,
+    tipOffsetX: number,
+    tipOffsetY: number,
+    halfBase: number,
     fade: number,
-    seed: number
+    sway: number
   ) => {
-    const tongues = 4;
-    for (let i = 0; i < tongues; i++) {
-      const tPos = (i + 0.5) / tongues;
-      const bx = ox + dx * s * tPos;
-      const by = oy + dy * s * tPos;
-      const flicker = Math.sin(state.time * 16 + seed + i * 2.1) * 3.5;
-      const h = (11 + flicker) * fade;
-      if (h <= 2) continue;
+    const tipX = bx + tipOffsetX + sway;
+    const tipY = by + tipOffsetY;
+    const midX = bx + tipOffsetX * 0.45 - sway * 0.35;
+    const midY = by + tipOffsetY * 0.45;
 
-      ctx.fillStyle = `rgba(239, 68, 68, ${(0.84 * fade).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.moveTo(bx - dx * 5.2, by - dy * 5.2);
-      ctx.lineTo(bx + nx * h, by + ny * h);
-      ctx.lineTo(bx + dx * 5.2, by + dy * 5.2);
-      ctx.closePath();
-      ctx.fill();
+    ctx.fillStyle = `rgba(220, 38, 38, ${(0.82 * fade).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.moveTo(bx - spanDx * halfBase, by - spanDy * halfBase);
+    ctx.quadraticCurveTo(midX - spanDx * halfBase * 0.6, midY - spanDy * halfBase * 0.6, tipX, tipY);
+    ctx.quadraticCurveTo(
+      midX + spanDx * halfBase * 0.6,
+      midY + spanDy * halfBase * 0.6,
+      bx + spanDx * halfBase,
+      by + spanDy * halfBase
+    );
+    ctx.closePath();
+    ctx.fill();
 
-      ctx.fillStyle = `rgba(251, 191, 36, ${(0.92 * fade).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.moveTo(bx - dx * 2.7, by - dy * 2.7);
-      ctx.lineTo(bx + nx * (h * 0.62), by + ny * (h * 0.62));
-      ctx.lineTo(bx + dx * 2.7, by + dy * 2.7);
-      ctx.closePath();
-      ctx.fill();
-    }
+    ctx.fillStyle = `rgba(249, 115, 22, ${(0.9 * fade).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.moveTo(bx - spanDx * halfBase * 0.66, by - spanDy * halfBase * 0.66);
+    ctx.quadraticCurveTo(
+      midX - spanDx * halfBase * 0.32,
+      midY - spanDy * halfBase * 0.32,
+      bx + tipOffsetX * 0.78 + sway * 0.7,
+      by + tipOffsetY * 0.78
+    );
+    ctx.quadraticCurveTo(
+      midX + spanDx * halfBase * 0.32,
+      midY + spanDy * halfBase * 0.32,
+      bx + spanDx * halfBase * 0.66,
+      by + spanDy * halfBase * 0.66
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(253, 224, 71, ${(0.92 * fade).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.moveTo(bx - spanDx * halfBase * 0.35, by - spanDy * halfBase * 0.35);
+    ctx.lineTo(bx + tipOffsetX * 0.46 + sway * 0.4, by + tipOffsetY * 0.46);
+    ctx.lineTo(bx + spanDx * halfBase * 0.35, by + spanDy * halfBase * 0.35);
+    ctx.closePath();
+    ctx.fill();
   };
 
   for (let r = rStart; r <= rEnd; r++) {
@@ -6895,22 +6915,57 @@ function drawSurfaceFires(
       if (!tile || tile.fireTimer === undefined || tile.fireTimer <= 0 || !isSolidTile(tile.type)) {
         continue;
       }
+      const mask = tile.subMask ?? SUB_FULL_MASK;
+      if (mask === 0) continue;
+
       const fade = Math.min(1, tile.fireTimer / 0.8);
       const x = c * s - state.cameraX;
       const y = r * s - state.cameraY;
-      const seed = r * 7 + c * 13;
 
-      if (!isSolidTile(state.rows[r - 1]?.[c]?.type ?? 'empty')) {
-        drawEdgeFlames(x, y, 1, 0, 0, -1, fade, seed);
-      }
-      if (!isSolidTile(state.rows[r + 1]?.[c]?.type ?? 'empty')) {
-        drawEdgeFlames(x, y + s, 1, 0, 0, 1, fade * 0.85, seed + 5);
-      }
-      if (!isSolidTile(state.rows[r]?.[c - 1]?.type ?? 'empty')) {
-        drawEdgeFlames(x, y, 0, 1, -1, 0, fade * 0.9, seed + 11);
-      }
-      if (!isSolidTile(state.rows[r]?.[c + 1]?.type ?? 'empty')) {
-        drawEdgeFlames(x + s, y, 0, 1, 1, 0, fade * 0.9, seed + 17);
+      for (let sr = 0; sr < SUB_RES; sr++) {
+        for (let sc = 0; sc < SUB_RES; sc++) {
+          if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) continue;
+
+          const sx = x + sc * sub;
+          const sy = y + sr * sub;
+          const gSr = r * SUB_RES + sr;
+          const gSc = c * SUB_RES + sc;
+          const seed = gSr * 19 + gSc * 31;
+
+          const openTop = !isSubCellSolid(state.rows, gSr - 1, gSc);
+          const openBot = !isSubCellSolid(state.rows, gSr + 1, gSc);
+          const openLeft = !isSubCellSolid(state.rows, gSr, gSc - 1);
+          const openRight = !isSubCellSolid(state.rows, gSr, gSc + 1);
+          if (!openTop && !openBot && !openLeft && !openRight) continue;
+
+          // Hot scorched ember rim glued directly onto exposed sub-cell edge
+          ctx.fillStyle = `rgba(249, 115, 22, ${(0.36 * fade).toFixed(2)})`;
+          if (openTop) ctx.fillRect(sx, sy - 1.5, sub, 3.5);
+          if (openBot) ctx.fillRect(sx, sy + sub - 2, sub, 3.5);
+          if (openLeft) ctx.fillRect(sx - 1.5, sy, 3.5, sub);
+          if (openRight) ctx.fillRect(sx + sub - 2, sy, 3.5, sub);
+
+          if (openTop) {
+            const sway = Math.sin(state.time * 15 + seed) * 2.4;
+            const h = (11.5 + Math.sin(state.time * 18 + seed * 1.3) * 3.5) * fade;
+            if (h > 2) drawCurvedFlame(sx + sub * 0.5, sy + 1, 1, 0, 0, -h, 4.8, fade, sway);
+          }
+          if (openBot) {
+            const sway = Math.sin(state.time * 13 + seed + 3) * 1.6;
+            const h = (7.0 + Math.cos(state.time * 16 + seed) * 2.2) * fade;
+            if (h > 2) drawCurvedFlame(sx + sub * 0.5, sy + sub - 1, 1, 0, 0, h, 3.8, fade * 0.85, sway);
+          }
+          if (openLeft) {
+            const sway = Math.sin(state.time * 14 + seed + 7) * 1.5;
+            const h = (9.5 + Math.sin(state.time * 17 + seed) * 2.8) * fade;
+            if (h > 2) drawCurvedFlame(sx + 1, sy + sub * 0.55, 0, 1, -h * 0.78, -h * 0.52, 4.2, fade * 0.9, sway);
+          }
+          if (openRight) {
+            const sway = Math.sin(state.time * 14 + seed + 11) * 1.5;
+            const h = (9.5 + Math.cos(state.time * 17 + seed) * 2.8) * fade;
+            if (h > 2) drawCurvedFlame(sx + sub - 1, sy + sub * 0.55, 0, 1, h * 0.78, -h * 0.52, 4.2, fade * 0.9, sway);
+          }
+        }
       }
     }
   }
