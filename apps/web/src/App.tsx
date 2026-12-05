@@ -7,11 +7,20 @@ import {
   DEATH_CAUSE_META,
   ZONE_META,
   clearGuestProfile,
+  createEmptyCauseMap,
+  createEmptyZoneMap,
   formatPlaytestSummary,
   loadControlMode,
   loadGuestProfile,
+  toLocalDateTag,
 } from './game/storage';
-import type { CauseOfEnd, ControlMode, GuestProfile, HudSnapshot } from './game/types';
+import type {
+  CauseOfEnd,
+  ControlMode,
+  DeathLogEntry,
+  GuestProfile,
+  HudSnapshot,
+} from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -93,7 +102,13 @@ export default function App() {
   const [copiedStats, setCopiedStats] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [statsTab, setStatsTab] = useState<'cause' | 'zone'>('cause');
+  const [statsDateFilter, setStatsDateFilter] = useState<string>('all');
   const [expandedStatKey, setExpandedStatKey] = useState<string | null>(null);
+  const [selectedDeath, setSelectedDeath] = useState<{
+    rowKey: string;
+    entry: DeathLogEntry;
+    chipId: string;
+  } | null>(null);
   const isMobileTouch = useIsMobileTouch();
 
   useEffect(() => {
@@ -103,7 +118,7 @@ export default function App() {
   }, [confirmReset]);
 
   const handleCopyStats = async () => {
-    const summary = formatPlaytestSummary(guest);
+    const summary = formatPlaytestSummary(guest, statsDateFilter);
     try {
       await navigator.clipboard.writeText(summary);
       setCopiedStats(true);
@@ -119,6 +134,8 @@ export default function App() {
       return;
     }
     setGuest(clearGuestProfile());
+    setStatsDateFilter('all');
+    setSelectedDeath(null);
     setConfirmReset(false);
   };
 
@@ -130,18 +147,171 @@ export default function App() {
       : { label: cause, color: '#94a3b8' };
   };
 
-  const totalDeaths = useMemo(
-    () =>
-      DEATH_CAUSE_META.reduce((sum, item) => sum + (guest.causeCounts[item.cause] ?? 0), 0),
-    [guest]
-  );
-  const sortedDeathStats = useMemo(
-    () =>
-      [...DEATH_CAUSE_META].sort(
-        (a, b) => (guest.causeCounts[b.cause] ?? 0) - (guest.causeCounts[a.cause] ?? 0)
-      ),
-    [guest]
-  );
+  const zoneLabelFor = (stratum: DeathLogEntry['stratum']): string =>
+    ZONE_META.find((z) => z.zone === stratum)?.label ?? stratum;
+
+  const formatTimeTag = (iso: string): string => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const formatSecsCompact = (secs?: number): string => {
+    if (typeof secs !== 'number' || !Number.isFinite(secs)) return '—';
+    if (secs >= 60) {
+      const m = Math.floor(secs / 60);
+      const rem = (secs - m * 60).toFixed(1).padStart(4, '0');
+      return `${m}m ${rem}s`;
+    }
+    return `${secs.toFixed(1)}s`;
+  };
+
+  const availableDeathDates = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of guest.deathLog) {
+      const tag = entry.dateTag || toLocalDateTag(entry.playedAt);
+      if (!tag) continue;
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([dateTag, count]) => ({ dateTag, count }));
+  }, [guest.deathLog]);
+
+  const activeDateFilter =
+    statsDateFilter !== 'all' &&
+    availableDeathDates.some((d) => d.dateTag === statsDateFilter)
+      ? statsDateFilter
+      : 'all';
+
+  const scopedStats = useMemo(() => {
+    const isFiltered = activeDateFilter !== 'all';
+    const filteredLog = isFiltered
+      ? guest.deathLog.filter(
+          (e) => (e.dateTag || toLocalDateTag(e.playedAt)) === activeDateFilter
+        )
+      : guest.deathLog;
+
+    const causeCounts = isFiltered ? createEmptyCauseMap() : guest.causeCounts;
+    const depthByCause = isFiltered ? createEmptyCauseMap() : guest.depthByCause;
+    const deathsByZone = isFiltered ? createEmptyZoneMap() : guest.deathsByZone;
+
+    if (isFiltered) {
+      for (const e of filteredLog) {
+        causeCounts[e.cause] += 1;
+        depthByCause[e.cause] += e.depthMeters;
+        deathsByZone[e.stratum] += 1;
+      }
+    }
+
+    const total = DEATH_CAUSE_META.reduce(
+      (sum, item) => sum + (causeCounts[item.cause] ?? 0),
+      0
+    );
+    const sortedCauses = [...DEATH_CAUSE_META].sort(
+      (a, b) => (causeCounts[b.cause] ?? 0) - (causeCounts[a.cause] ?? 0)
+    );
+
+    return {
+      deathLog: filteredLog,
+      causeCounts,
+      depthByCause,
+      deathsByZone,
+      totalDeaths: total,
+      sortedCauses,
+    };
+  }, [guest, activeDateFilter]);
+
+  const toggleDeathSelection = (rowKey: string, entry: DeathLogEntry, chipId: string) => {
+    setSelectedDeath((prev) =>
+      prev && prev.rowKey === rowKey && prev.chipId === chipId
+        ? null
+        : { rowKey, entry, chipId }
+    );
+  };
+
+  const renderDeathDetail = (rowKey: string) => {
+    if (!selectedDeath || selectedDeath.rowKey !== rowKey) return null;
+    const { entry } = selectedDeath;
+    const tag = shortCauseTag(entry.cause);
+    const dateTag = entry.dateTag || toLocalDateTag(entry.playedAt) || '—';
+    const timeTag = formatTimeTag(entry.playedAt);
+
+    return (
+      <div className="death-detail-card">
+        <div className="death-detail-head">
+          <span>
+            {entry.depthMeters}m{' '}
+            <span style={{ color: tag.color }}>• {tag.label}</span>
+            <span className="death-detail-sub"> • {zoneLabelFor(entry.stratum)}</span>
+          </span>
+          <button
+            type="button"
+            className="death-detail-close"
+            aria-label="Close death details"
+            onClick={() => setSelectedDeath(null)}
+          >
+            ×
+          </button>
+        </div>
+        <div className="death-detail-grid">
+          <div className="death-detail-item">
+            <span className="death-detail-label">Date</span>
+            <span className="death-detail-val">
+              <span>{dateTag}</span>
+              {dateTag !== '—' && activeDateFilter !== dateTag && (
+                <button
+                  type="button"
+                  className="death-date-filter-pill"
+                  onClick={() => {
+                    setStatsDateFilter(dateTag);
+                    setSelectedDeath(null);
+                  }}
+                >
+                  Filter
+                </button>
+              )}
+            </span>
+          </div>
+          <div className="death-detail-item">
+            <span className="death-detail-label">Time</span>
+            <span className="death-detail-val">
+              <span>{timeTag}</span>
+              {entry.durationSeconds !== undefined && (
+                <span className="death-detail-sub">
+                  {formatSecsCompact(entry.durationSeconds)}
+                </span>
+              )}
+            </span>
+          </div>
+          <div className="death-detail-item">
+            <span className="death-detail-label">Longest Gold Rush</span>
+            <span className="death-detail-val" style={{ color: '#facc15' }}>
+              {formatSecsCompact(entry.longestGoldRushSeconds)}
+            </span>
+          </div>
+          <div className="death-detail-item">
+            <span className="death-detail-label">Longest Enlightened</span>
+            <span className="death-detail-val" style={{ color: '#f472b6' }}>
+              {formatSecsCompact(entry.longestEnlightenedSeconds)}
+            </span>
+          </div>
+          <div className="death-detail-item" style={{ gridColumn: '1 / -1' }}>
+            <span className="death-detail-label">Time Sober</span>
+            <span className="death-detail-val" style={{ color: '#94a3b8' }}>
+              <span>{formatSecsCompact(entry.soberSeconds)}</span>
+              {entry.durationSeconds !== undefined && (
+                <span className="death-detail-sub">
+                  of {formatSecsCompact(entry.durationSeconds)} run
+                </span>
+              )}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   useEffect(() => {
     const engine = new DiggerGameEngine(
@@ -679,8 +849,26 @@ export default function App() {
             {guest.totalRuns > 0 && (
               <div className="death-breakdown">
                 <div className="death-breakdown-header">
-                  <span>Deaths ({totalDeaths})</span>
+                  <span>Deaths ({scopedStats.totalDeaths})</span>
                   <div className="stats-action-row">
+                    {availableDeathDates.length > 0 && (
+                      <select
+                        className="stats-date-select"
+                        aria-label="Filter deaths by date"
+                        value={activeDateFilter}
+                        onChange={(e) => {
+                          setStatsDateFilter(e.target.value);
+                          setSelectedDeath(null);
+                        }}
+                      >
+                        <option value="all">All Dates</option>
+                        {availableDeathDates.map((d) => (
+                          <option key={d.dateTag} value={d.dateTag}>
+                            {d.dateTag} ({d.count})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       type="button"
                       className="stats-mini-btn"
@@ -704,7 +892,10 @@ export default function App() {
                     role="tab"
                     aria-selected={statsTab === 'cause'}
                     className={`stats-tab-btn ${statsTab === 'cause' ? 'active' : ''}`}
-                    onClick={() => setStatsTab('cause')}
+                    onClick={() => {
+                      setStatsTab('cause');
+                      setSelectedDeath(null);
+                    }}
                   >
                     By Cause
                   </button>
@@ -713,22 +904,29 @@ export default function App() {
                     role="tab"
                     aria-selected={statsTab === 'zone'}
                     className={`stats-tab-btn ${statsTab === 'zone' ? 'active' : ''}`}
-                    onClick={() => setStatsTab('zone')}
+                    onClick={() => {
+                      setStatsTab('zone');
+                      setSelectedDeath(null);
+                    }}
                   >
                     By Zone
                   </button>
                 </div>
 
                 {statsTab === 'cause'
-                  ? sortedDeathStats.map((item) => {
-                      const count = guest.causeCounts[item.cause] ?? 0;
-                      const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
+                  ? scopedStats.sortedCauses.map((item) => {
+                      const rowKey = `cause:${item.cause}`;
+                      const count = scopedStats.causeCounts[item.cause] ?? 0;
+                      const pct =
+                        scopedStats.totalDeaths > 0
+                          ? Math.round((count / scopedStats.totalDeaths) * 100)
+                          : 0;
                       const avgDepth =
                         count > 0
-                          ? Math.round((guest.depthByCause[item.cause] ?? 0) / count)
+                          ? Math.round((scopedStats.depthByCause[item.cause] ?? 0) / count)
                           : null;
-                      const entries = guest.deathLog.filter((e) => e.cause === item.cause);
-                      const isExpanded = expandedStatKey === `cause:${item.cause}`;
+                      const entries = scopedStats.deathLog.filter((e) => e.cause === item.cause);
+                      const isExpanded = expandedStatKey === rowKey;
                       const visibleEntries = isExpanded ? entries : entries.slice(0, 6);
 
                       return (
@@ -755,36 +953,48 @@ export default function App() {
                           </div>
                           {entries.length > 0 && (
                             <div className="death-height-chips">
-                              {visibleEntries.map((entry, idx) => (
-                                <span
-                                  key={`${entry.playedAt}-${idx}`}
-                                  className="death-height-chip"
-                                  style={{ borderColor: `${item.color}55`, color: '#cbd5e1' }}
-                                >
-                                  {entry.depthMeters}m
-                                </span>
-                              ))}
+                              {visibleEntries.map((entry, idx) => {
+                                const chipId = `${entry.playedAt}-${idx}`;
+                                const isSelected =
+                                  selectedDeath?.rowKey === rowKey &&
+                                  selectedDeath.chipId === chipId;
+                                return (
+                                  <button
+                                    key={chipId}
+                                    type="button"
+                                    className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
+                                    style={{ borderColor: `${item.color}55`, color: '#cbd5e1' }}
+                                    title="Click for death breakdown"
+                                    onClick={() => toggleDeathSelection(rowKey, entry, chipId)}
+                                  >
+                                    {entry.depthMeters}m
+                                  </button>
+                                );
+                              })}
                               {entries.length > 6 && (
                                 <button
                                   type="button"
                                   className="death-height-more"
-                                  onClick={() =>
-                                    setExpandedStatKey(isExpanded ? null : `cause:${item.cause}`)
-                                  }
+                                  onClick={() => setExpandedStatKey(isExpanded ? null : rowKey)}
                                 >
                                   {isExpanded ? 'Less' : `+${entries.length - 6} more`}
                                 </button>
                               )}
                             </div>
                           )}
+                          {renderDeathDetail(rowKey)}
                         </div>
                       );
                     })
                   : ZONE_META.map((z) => {
-                      const count = guest.deathsByZone[z.zone] ?? 0;
-                      const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
-                      const entries = guest.deathLog.filter((e) => e.stratum === z.zone);
-                      const isExpanded = expandedStatKey === `zone:${z.zone}`;
+                      const rowKey = `zone:${z.zone}`;
+                      const count = scopedStats.deathsByZone[z.zone] ?? 0;
+                      const pct =
+                        scopedStats.totalDeaths > 0
+                          ? Math.round((count / scopedStats.totalDeaths) * 100)
+                          : 0;
+                      const entries = scopedStats.deathLog.filter((e) => e.stratum === z.zone);
+                      const isExpanded = expandedStatKey === rowKey;
                       const visibleEntries = isExpanded ? entries : entries.slice(0, 8);
 
                       return (
@@ -811,31 +1021,36 @@ export default function App() {
                             <div className="death-height-chips">
                               {visibleEntries.map((entry, idx) => {
                                 const tag = shortCauseTag(entry.cause);
+                                const chipId = `${entry.playedAt}-${idx}`;
+                                const isSelected =
+                                  selectedDeath?.rowKey === rowKey &&
+                                  selectedDeath.chipId === chipId;
                                 return (
-                                  <span
-                                    key={`${entry.playedAt}-${idx}`}
-                                    className="death-height-chip"
+                                  <button
+                                    key={chipId}
+                                    type="button"
+                                    className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
                                     style={{ borderColor: `${tag.color}66` }}
-                                    title={`${entry.depthMeters}m — ${tag.label}`}
+                                    title={`${entry.depthMeters}m — ${tag.label} (click for breakdown)`}
+                                    onClick={() => toggleDeathSelection(rowKey, entry, chipId)}
                                   >
                                     <strong>{entry.depthMeters}m</strong>{' '}
                                     <span style={{ color: tag.color }}>{tag.label}</span>
-                                  </span>
+                                  </button>
                                 );
                               })}
                               {entries.length > 8 && (
                                 <button
                                   type="button"
                                   className="death-height-more"
-                                  onClick={() =>
-                                    setExpandedStatKey(isExpanded ? null : `zone:${z.zone}`)
-                                  }
+                                  onClick={() => setExpandedStatKey(isExpanded ? null : rowKey)}
                                 >
                                   {isExpanded ? 'Less' : `+${entries.length - 8} more`}
                                 </button>
                               )}
                             </div>
                           )}
+                          {renderDeathDetail(rowKey)}
                         </div>
                       );
                     })}

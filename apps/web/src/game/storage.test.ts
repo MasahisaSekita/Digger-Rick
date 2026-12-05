@@ -6,6 +6,7 @@ import {
   loadGuestProfile,
   saveControlMode,
   saveGuestRun,
+  toLocalDateTag,
 } from './storage';
 import type { RunStats } from './types';
 
@@ -189,6 +190,68 @@ describe('Guest storage', () => {
     expect(migrated.deathsByZone.clay_mains).toBe(2);
     expect(migrated.deathLog).toHaveLength(2);
     expect(migrated.deathLog[0].depthMeters).toBe(120);
+  });
+
+  it('stores detailed breakdown tags on deathLog entries and filters summary by dateTag', () => {
+    const day1Date = '2026-12-01';
+    const day2Date = '2026-12-03';
+    saveGuestRun({
+      id: 'd1',
+      depthMeters: 350,
+      durationSeconds: 74.2,
+      obstaclesCleared: 110,
+      coffinsSmashed: 4,
+      score: 4800,
+      maxCombo: 5,
+      escaped: false,
+      checkpointsReached: 1,
+      longestGoldRushSeconds: 11.4,
+      longestEnlightenedSeconds: 15.2,
+      soberSeconds: 41.6,
+      endStratum: 'bedrock',
+      causeOfEnd: 'dynamite',
+      playedAt: '2026-12-01T14:20:00Z',
+      dateTag: day1Date,
+    });
+    saveGuestRun({
+      id: 'd2',
+      depthMeters: 620,
+      durationSeconds: 95.0,
+      obstaclesCleared: 200,
+      coffinsSmashed: 8,
+      score: 9600,
+      maxCombo: 6,
+      escaped: false,
+      checkpointsReached: 2,
+      longestGoldRushSeconds: 13.8,
+      longestEnlightenedSeconds: 22.1,
+      soberSeconds: 50.5,
+      endStratum: 'infernal_core',
+      causeOfEnd: 'falling_rubble',
+      playedAt: '2026-12-03T18:45:00Z',
+    });
+
+    const profile = loadGuestProfile();
+    expect(profile.deathLog).toHaveLength(2);
+    expect(profile.deathLog[0]).toMatchObject({
+      depthMeters: 620,
+      cause: 'falling_rubble',
+      stratum: 'infernal_core',
+      dateTag: toLocalDateTag('2026-12-03T18:45:00Z'),
+      durationSeconds: 95.0,
+      longestGoldRushSeconds: 13.8,
+      longestEnlightenedSeconds: 22.1,
+      soberSeconds: 50.5,
+    });
+    expect(profile.deathLog[1].dateTag).toBe(day1Date);
+
+    const day1Summary = formatPlaytestSummary(profile, day1Date);
+    expect(day1Summary).toContain(`Date: ${day1Date}`);
+    expect(day1Summary).toContain('Deaths by Cause (1):');
+    expect(day1Summary).toContain('TNT Blast: 1 (100%, avg 350m)');
+    expect(day1Summary).toContain('Falling Gravel: 0 (0%)');
+    expect(day1Summary).toContain('Deep Bedrock (300–459m): 1 (100%)');
+    expect(day1Summary).not.toContain(`Date: ${day2Date}`);
   });
 
   it('defaults control mode to keyboard and persists mouse_keyboard selection', () => {

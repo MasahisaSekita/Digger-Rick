@@ -69,7 +69,13 @@ import {
   revertGoldRushBonusTiles,
 } from './generator';
 import { renderGame } from './renderer';
-import { loadControlMode, loadGuestProfile, saveControlMode, saveGuestRun } from './storage';
+import {
+  loadControlMode,
+  loadGuestProfile,
+  saveControlMode,
+  saveGuestRun,
+  toLocalDateTag,
+} from './storage';
 import type {
   AimTarget,
   BoreBlastEffect,
@@ -192,6 +198,9 @@ export class DiggerGameEngine {
   private nauseaTimer = 0;
   private currentEnlightenedSeconds = 0;
   private longestEnlightenedSeconds = 0;
+  private currentGoldRushSeconds = 0;
+  private longestGoldRushSeconds = 0;
+  private soberSeconds = 0;
   private enlightenedActive = false;
   private enlightenedChain = 0;
   private hangoverTimer = 0;
@@ -546,6 +555,9 @@ export class DiggerGameEngine {
     this.nauseaTimer = 0;
     this.currentEnlightenedSeconds = 0;
     this.longestEnlightenedSeconds = 0;
+    this.currentGoldRushSeconds = 0;
+    this.longestGoldRushSeconds = 0;
+    this.soberSeconds = 0;
     this.enlightenedActive = false;
     this.enlightenedChain = 0;
     this.hangoverTimer = 0;
@@ -764,6 +776,24 @@ export class DiggerGameEngine {
     } else {
       this.currentEnlightenedSeconds = 0;
       this.enlightenedChain = 0;
+    }
+
+    if (this.goldRushTimer > 0) {
+      this.currentGoldRushSeconds += dt;
+      if (this.currentGoldRushSeconds > this.longestGoldRushSeconds) {
+        this.longestGoldRushSeconds = this.currentGoldRushSeconds;
+      }
+    } else {
+      this.currentGoldRushSeconds = 0;
+    }
+
+    if (
+      !stillEnlightened &&
+      this.moonshineTimer <= 0 &&
+      this.nauseaTimer <= 0 &&
+      this.hangoverTimer <= 0
+    ) {
+      this.soberSeconds += dt;
     }
 
     soundFx.updateMusic({
@@ -3451,6 +3481,7 @@ export class DiggerGameEngine {
     }
 
     const depthMeters = this.getDepthMeters();
+    const playedAt = new Date().toISOString();
     const run: RunStats = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       depthMeters,
@@ -3462,10 +3493,13 @@ export class DiggerGameEngine {
       escaped,
       checkpointsReached: this.checkpointsReached,
       longestEnlightenedSeconds: Number(this.longestEnlightenedSeconds.toFixed(1)),
+      longestGoldRushSeconds: Number(this.longestGoldRushSeconds.toFixed(1)),
+      soberSeconds: Number(this.soberSeconds.toFixed(1)),
       endStratum: this.generator.getStratumForDepth(depthMeters),
       causeOfEnd: cause,
       endQuip: pickCauseQuip(cause),
-      playedAt: new Date().toISOString(),
+      playedAt,
+      dateTag: toLocalDateTag(playedAt),
     };
 
     this.pendingRun = run;

@@ -4,7 +4,39 @@ import type { CauseOfEnd, ControlMode, DeathLogEntry, GuestProfile, RunStats, St
 const STORAGE_KEY = 'digger_rick_guest_v1';
 const CONTROL_MODE_KEY = 'digger_rick_control_mode_v1';
 const MAX_RECENT_RUNS = 8;
-const MAX_DEATH_LOG = 200;
+const MAX_DEATH_LOG = 500;
+
+export function toLocalDateTag(isoOrDate?: string | Date): string {
+  if (!isoOrDate) return '';
+  const d = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) {
+    return typeof isoOrDate === 'string' ? isoOrDate.slice(0, 10) : '';
+  }
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function finiteNonNeg(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function buildDeathLogEntry(run: RunStats, stratum: StratumId): DeathLogEntry {
+  const dateTag = run.dateTag || toLocalDateTag(run.playedAt);
+  return {
+    depthMeters: run.depthMeters,
+    cause: run.causeOfEnd as Exclude<CauseOfEnd, 'escaped'>,
+    stratum,
+    playedAt: run.playedAt,
+    ...(dateTag ? { dateTag } : {}),
+    durationSeconds: finiteNonNeg(run.durationSeconds),
+    longestGoldRushSeconds: finiteNonNeg(run.longestGoldRushSeconds),
+    longestEnlightenedSeconds: finiteNonNeg(run.longestEnlightenedSeconds),
+    soberSeconds: finiteNonNeg(run.soberSeconds),
+    score: finiteNonNeg(run.score),
+  };
+}
 
 const ALL_CAUSES: readonly CauseOfEnd[] = [
   'dynamite',
@@ -149,11 +181,22 @@ function normalizeDeathLog(raw: unknown): DeathLogEntry[] {
       e.stratum && ALL_ZONES.includes(e.stratum)
         ? e.stratum
         : getStratumForDepth(e.depthMeters);
+    const playedAt = typeof e.playedAt === 'string' ? e.playedAt : '';
+    const dateTag =
+      typeof e.dateTag === 'string' && e.dateTag.trim().length > 0
+        ? e.dateTag.trim()
+        : toLocalDateTag(playedAt);
     valid.push({
       depthMeters: e.depthMeters,
       cause: e.cause,
       stratum,
-      playedAt: typeof e.playedAt === 'string' ? e.playedAt : '',
+      playedAt,
+      ...(dateTag ? { dateTag } : {}),
+      durationSeconds: finiteNonNeg(e.durationSeconds),
+      longestGoldRushSeconds: finiteNonNeg(e.longestGoldRushSeconds),
+      longestEnlightenedSeconds: finiteNonNeg(e.longestEnlightenedSeconds),
+      soberSeconds: finiteNonNeg(e.soberSeconds),
+      score: finiteNonNeg(e.score),
     });
     if (valid.length >= MAX_DEATH_LOG) break;
   }
@@ -190,7 +233,25 @@ export function loadGuestProfile(): GuestProfile {
     let deathLog: DeathLogEntry[];
     if (parsed.deathsByZone || Array.isArray(parsed.deathLog)) {
       deathsByZone = normalizeZoneMap(parsed.deathsByZone);
-      deathLog = normalizeDeathLog(parsed.deathLog);
+      deathLog = normalizeDeathLog(parsed.deathLog).map((entry) => {
+        if (entry.durationSeconds !== undefined) return entry;
+        const match = recentRuns.find(
+          (r) =>
+            r &&
+            r.playedAt === entry.playedAt &&
+            r.depthMeters === entry.depthMeters &&
+            r.causeOfEnd === entry.cause
+        );
+        if (!match) return entry;
+        return {
+          ...entry,
+          durationSeconds: finiteNonNeg(match.durationSeconds),
+          longestGoldRushSeconds: finiteNonNeg(match.longestGoldRushSeconds),
+          longestEnlightenedSeconds: finiteNonNeg(match.longestEnlightenedSeconds),
+          soberSeconds: finiteNonNeg(match.soberSeconds),
+          score: finiteNonNeg(match.score),
+        };
+      });
     } else {
       // Backfill zone counts and exact death heights from recentRuns for older saves
       deathsByZone = createEmptyZoneMap();
@@ -202,12 +263,7 @@ export function loadGuestProfile(): GuestProfile {
               ? run.endStratum
               : getStratumForDepth(run.depthMeters);
           deathsByZone[stratum] += 1;
-          deathLog.push({
-            depthMeters: run.depthMeters,
-            cause: run.causeOfEnd,
-            stratum,
-            playedAt: typeof run.playedAt === 'string' ? run.playedAt : '',
-          });
+          deathLog.push(buildDeathLogEntry(run, stratum));
         }
       }
     }
@@ -259,15 +315,7 @@ export function saveGuestRun(run: RunStats): GuestProfile {
         ? run.endStratum
         : getStratumForDepth(run.depthMeters);
     deathsByZone[stratum] = (deathsByZone[stratum] ?? 0) + 1;
-    deathLog = [
-      {
-        depthMeters: run.depthMeters,
-        cause: run.causeOfEnd,
-        stratum,
-        playedAt: run.playedAt,
-      },
-      ...profile.deathLog,
-    ].slice(0, MAX_DEATH_LOG);
+    deathLog = [buildDeathLogEntry(run, stratum), ...profile.deathLog].slice(0, MAX_DEATH_LOG);
   }
 
   const updated: GuestProfile = {
@@ -304,28 +352,46 @@ export function clearGuestProfile(): GuestProfile {
   return createDefaultProfile();
 }
 
-export function formatPlaytestSummary(profile: GuestProfile): string {
+export function formatPlaytestSummary(profile: GuestProfile, dateFilter = 'all'): string {
+  const isFiltered = Boolean(dateFilter && dateFilter !== 'all');
+  const scopedEntries = isFiltered
+    ? profile.deathLog.filter((e) => (e.dateTag || toLocalDateTag(e.playedAt)) === dateFilter)
+    : profile.deathLog;
+
+  const causeCounts = isFiltered ? createEmptyCauseMap() : profile.causeCounts;
+  const depthByCause = isFiltered ? createEmptyCauseMap() : profile.depthByCause;
+  const deathsByZone = isFiltered ? createEmptyZoneMap() : profile.deathsByZone;
+
+  if (isFiltered) {
+    for (const entry of scopedEntries) {
+      causeCounts[entry.cause] += 1;
+      depthByCause[entry.cause] += entry.depthMeters;
+      deathsByZone[entry.stratum] += 1;
+    }
+  }
+
   const totalDeaths = DEATH_CAUSE_META.reduce(
-    (sum, item) => sum + (profile.causeCounts[item.cause] ?? 0),
+    (sum, item) => sum + (causeCounts[item.cause] ?? 0),
     0
   );
   const shortCause = (cause: Exclude<CauseOfEnd, 'escaped'>) =>
     DEATH_CAUSE_META.find((m) => m.cause === cause)?.shortLabel ?? cause;
 
+  const filterSuffix = isFiltered ? ` | Date: ${dateFilter}` : '';
   const lines = [
-    `Digger Rick Playtest Stats (${profile.totalRuns} runs | Best: ${profile.bestDepth}m, ${profile.bestScore.toLocaleString()} pts, Enlightened ${profile.bestEnlightenedSeconds.toFixed(1)}s | Escapes: ${profile.totalEscapes})`,
+    `Digger Rick Playtest Stats (${profile.totalRuns} runs | Best: ${profile.bestDepth}m, ${profile.bestScore.toLocaleString()} pts, Enlightened ${profile.bestEnlightenedSeconds.toFixed(1)}s | Escapes: ${profile.totalEscapes}${filterSuffix})`,
     `Deaths by Cause (${totalDeaths}):`,
   ];
 
   const sorted = [...DEATH_CAUSE_META].sort(
-    (a, b) => (profile.causeCounts[b.cause] ?? 0) - (profile.causeCounts[a.cause] ?? 0)
+    (a, b) => (causeCounts[b.cause] ?? 0) - (causeCounts[a.cause] ?? 0)
   );
 
   for (const item of sorted) {
-    const count = profile.causeCounts[item.cause] ?? 0;
+    const count = causeCounts[item.cause] ?? 0;
     const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
     const avgDepth =
-      count > 0 ? Math.round((profile.depthByCause[item.cause] ?? 0) / count) : null;
+      count > 0 ? Math.round((depthByCause[item.cause] ?? 0) / count) : null;
     lines.push(
       avgDepth !== null
         ? `- ${item.label}: ${count} (${pct}%, avg ${avgDepth}m)`
@@ -335,9 +401,9 @@ export function formatPlaytestSummary(profile: GuestProfile): string {
 
   lines.push(`Deaths by Zone (${totalDeaths}):`);
   for (const z of ZONE_META) {
-    const count = profile.deathsByZone[z.zone] ?? 0;
+    const count = deathsByZone[z.zone] ?? 0;
     const pct = totalDeaths > 0 ? Math.round((count / totalDeaths) * 100) : 0;
-    const zoneEntries = profile.deathLog.filter((e) => e.stratum === z.zone);
+    const zoneEntries = scopedEntries.filter((e) => e.stratum === z.zone);
     const heightsText =
       zoneEntries.length > 0
         ? ` — ${zoneEntries

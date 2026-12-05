@@ -110,10 +110,13 @@ export interface RunStats {
   escaped: boolean;
   checkpointsReached: number;
   longestEnlightenedSeconds?: number;
+  longestGoldRushSeconds?: number;
+  soberSeconds?: number;
   endStratum?: StratumId;
   causeOfEnd: CauseOfEnd;
   endQuip?: string;
   playedAt: string;
+  dateTag?: string;
 }
 
 export interface DeathLogEntry {
@@ -121,6 +124,12 @@ export interface DeathLogEntry {
   cause: Exclude<CauseOfEnd, 'escaped'>;
   stratum: StratumId;
   playedAt: string;
+  dateTag?: string;
+  durationSeconds?: number;
+  longestGoldRushSeconds?: number;
+  longestEnlightenedSeconds?: number;
+  soberSeconds?: number;
+  score?: number;
 }
 
 export interface GuestProfile {
