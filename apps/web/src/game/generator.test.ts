@@ -542,4 +542,106 @@ describe('WorldGenerator', () => {
     expect(reverted).toBe(1);
     expect(rows[targetRow][5].type).toBe(expectedTile);
   });
+
+  it('generates embedded ruins temples, giant fossils, and open Hollow Earth caverns with trees & giant mushrooms', () => {
+    const gen = new WorldGenerator(createSeededRng(2026));
+    const rows = gen.generateRows(0, 1800);
+
+    let ruinsColumns = 0;
+    let ruinsLintels = 0;
+    let fossilSkulls = 0;
+    let fossilRibs = 0;
+    let treeTrunks = 0;
+    let treeCanopies = 0;
+    let giantStems = 0;
+    let giantCaps = 0;
+    let hollowCavernShrooms = 0;
+
+    for (let r = SURFACE_GROUND_ROW; r < rows.length; r++) {
+      const row = rows[r];
+      for (let c = 0; c < GRID_COLS; c++) {
+        const d = row[c].decor;
+        if (d === 'ruins_column') ruinsColumns++;
+        if (d === 'ruins_lintel') ruinsLintels++;
+        if (d === 'fossil_skull') fossilSkulls++;
+        if (d === 'fossil_rib_top' || d === 'fossil_rib_bot') fossilRibs++;
+        if (d === 'cavern_tree_trunk') {
+          treeTrunks++;
+          if (row[Math.max(0, c - 1)]?.type === 'mushroom') hollowCavernShrooms++;
+          if (row[Math.min(GRID_COLS - 1, c + 1)]?.type === 'mushroom') hollowCavernShrooms++;
+        }
+        if (d === 'cavern_tree_canopy') treeCanopies++;
+        if (d === 'giant_shroom_stem') {
+          giantStems++;
+          if (row[Math.max(0, c - 1)]?.type === 'mushroom') hollowCavernShrooms++;
+          if (row[Math.min(GRID_COLS - 1, c + 1)]?.type === 'mushroom') hollowCavernShrooms++;
+        }
+        if (d === 'giant_shroom_cap') giantCaps++;
+      }
+    }
+
+    expect(ruinsColumns).toBeGreaterThan(0);
+    expect(ruinsLintels).toBeGreaterThan(0);
+    expect(fossilSkulls).toBeGreaterThan(0);
+    expect(fossilRibs).toBeGreaterThan(0);
+    expect(treeTrunks).toBeGreaterThan(0);
+    expect(treeCanopies).toBe(treeTrunks);
+    expect(giantStems).toBeGreaterThan(0);
+    expect(giantCaps).toBe(giantStems);
+    expect(hollowCavernShrooms).toBeGreaterThanOrEqual(4);
+  });
+
+  it('spawns hollow ribcage caverns and giant fossil skeletons facing left and right', () => {
+    const gen = new WorldGenerator(createSeededRng(2026));
+    const rows = gen.generateRows(0, 4200);
+
+    let ribSkullLeft = 0;
+    let ribSkullRight = 0;
+    let kaijuDorsals = 0;
+    let kaijuFeet = 0;
+    let fossilLeft = 0;
+    let fossilRight = 0;
+    let ribVaultTops = 0;
+    let ribVaultMids = 0;
+    let ribVaultBases = 0;
+
+    for (let r = SURFACE_GROUND_ROW; r < rows.length; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const t = rows[r][c];
+        const d = t.decor;
+        if (d === 'kaiju_skull_back') {
+          if (t.decorFlip) ribSkullLeft++;
+          else ribSkullRight++;
+        }
+        if (d === 'kaiju_dorsal') kaijuDorsals++;
+        if (d === 'kaiju_foot') kaijuFeet++;
+        if (d === 'fossil_skull') {
+          if (t.decorFlip) fossilLeft++;
+          else fossilRight++;
+        }
+        if (d === 'ribcage_vault_top') {
+          ribVaultTops++;
+          expect(t.type).toBe('empty');
+        }
+        if (d === 'ribcage_vault_mid') {
+          ribVaultMids++;
+          expect(t.type).toBe('empty');
+        }
+        if (d === 'ribcage_vault_base') {
+          ribVaultBases++;
+          expect(t.type).toBe('empty');
+        }
+      }
+    }
+
+    expect(kaijuFeet).toBe(0);
+    expect(ribSkullLeft).toBeGreaterThan(0);
+    expect(ribSkullRight).toBeGreaterThan(0);
+    expect(fossilLeft).toBeGreaterThan(0);
+    expect(fossilRight).toBeGreaterThan(0);
+    expect(kaijuDorsals).toBeGreaterThan(0);
+    expect(ribVaultTops).toBeGreaterThan(0);
+    expect(ribVaultMids).toBe(ribVaultTops * 2);
+    expect(ribVaultBases).toBe(ribVaultTops);
+  });
 });

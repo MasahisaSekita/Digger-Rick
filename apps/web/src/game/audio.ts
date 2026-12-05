@@ -604,6 +604,7 @@ class SoundFX {
   private lastLootAt = 0;
   private lastRicochetAt = 0;
   private lastFuseAt = 0;
+  private lastCritterAt = 0;
   private noiseCache = new Map<string, AudioBuffer>();
   private musicBus: GainNode | null = null;
   private musicActive = false;
@@ -1039,6 +1040,42 @@ class SoundFX {
     filter.connect(gain);
     gain.connect(ctx.destination);
     noise.start(now);
+  }
+
+  playCritterStomp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastCritterAt < 45) return;
+    this.lastCritterAt = nowMs;
+
+    const now = ctx.currentTime;
+    // Juicy cartoon squish pop + chitin/shell crunch
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.095);
+    oscGain.gain.setValueAtTime(0.11, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(oscGain);
+    oscGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+
+    const crunch = this.createNoiseSource(ctx, 0.08, 0.45);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(1.8, now);
+    filter.frequency.setValueAtTime(1750, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.08);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.13, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    crunch.connect(filter);
+    filter.connect(ng);
+    ng.connect(ctx.destination);
+    crunch.start(now);
   }
 
   playGoldRush(): void {

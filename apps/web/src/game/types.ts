@@ -55,7 +55,35 @@ export type TileDecorKind =
   | 'vesuvius_r'
   | 'ruins_mural_l'
   | 'ruins_mural_r'
-  | 'ruins_free_gold_hand';
+  | 'ruins_free_gold_hand'
+  | 'ruins_lintel'
+  | 'ruins_column'
+  | 'fossil_skull'
+  | 'fossil_spine'
+  | 'fossil_rib_top'
+  | 'fossil_rib_bot'
+  | 'fossil_tail'
+  | 'cavern_tree_trunk'
+  | 'cavern_tree_canopy'
+  | 'giant_shroom_stem'
+  | 'giant_shroom_cap'
+  | 'kaiju_skull_back'
+  | 'kaiju_skull_snout'
+  | 'kaiju_neck_jaw'
+  | 'kaiju_jaw_lower'
+  | 'kaiju_dorsal'
+  | 'kaiju_rib_l'
+  | 'kaiju_rib_r'
+  | 'kaiju_arm'
+  | 'kaiju_pelvis'
+  | 'kaiju_leg'
+  | 'kaiju_foot'
+  | 'kaiju_tail'
+  | 'kaiju_tail_bend'
+  | 'kaiju_tail_tip'
+  | 'ribcage_vault_top'
+  | 'ribcage_vault_mid'
+  | 'ribcage_vault_base';
 
 export interface Tile {
   type: TileType;
@@ -65,6 +93,8 @@ export interface Tile {
   variant: number;
   /** Optional generated structure / Easter egg visual attached to this physical tile */
   decor?: TileDecorKind;
+  /** Horizontally mirrors the tile decor (e.g. left- vs right-facing skeletons) */
+  decorFlip?: boolean;
   /** Countdown in seconds when triggered (e.g. dynamite fuse, gravel, or shock_relic wind-up) */
   fuseTimer?: number;
   /** Remaining seconds of burning surface fire ignited when TNT blasts tar_oil */
@@ -263,6 +293,28 @@ export interface TntBlastEffect {
   duration: number;
 }
 
+export type CritterKind =
+  | 'mole'
+  | 'sewer_rat'
+  | 'scarab'
+  | 'rock_crab'
+  | 'clockwork_bug'
+  | 'glow_grub'
+  | 'magma_imp';
+
+export interface Critter {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dir: -1 | 1;
+  kind: CritterKind;
+  speed: number;
+  phase: number;
+  squishColor: string;
+  squishedTimer?: number;
+}
+
 export interface PlayerState {
   x: number;
   y: number;
@@ -386,6 +438,7 @@ export interface RenderState {
   floatingTexts: FloatingText[];
   fallingRubble: FallingRubble[];
   fallingPickups: FallingPickup[];
+  critters: Critter[];
   nearEscapeHatch: boolean;
   depthMeters: number;
   bestDepthMeters: number;

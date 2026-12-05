@@ -564,6 +564,7 @@ export class WorldGenerator {
   private prevRow: Tile[] | null = null;
   private queuedRows: Tile[][] = [];
   private rowsSinceStructure = 6;
+  private rowsSinceCavern = 12;
   private lastStructureTag = '';
   private zoneSegments: ZoneSegment[] = [
     { minDepth: 0, maxDepth: 60, id: 'topsoil' },
@@ -647,19 +648,22 @@ export class WorldGenerator {
       r++;
     }
 
+    const emitBlock = (block: Tile[][]) => {
+      for (let i = 0; i < block.length; i++) {
+        if (r < endRow) {
+          rows.push(this.finalizeRow(block[i], r));
+          r++;
+        } else {
+          this.queuedRows.push(block[i]);
+        }
+      }
+    };
+
     while (r < endRow) {
       const depthRow = r - (SURFACE_GROUND_ROW - 1);
-      // Checkpoint chamber every CHECKPOINT_INTERVAL_ROWS (150m, 300m, ...)
+      // Checkpoint chamber every CHECKPOINT_INTERVAL_ROWS (200m, 400m, ...)
       if (depthRow >= CHECKPOINT_INTERVAL_ROWS && depthRow % CHECKPOINT_INTERVAL_ROWS === 0) {
-        const chamber = this.buildCheckpointChamber(depthRow);
-        for (let i = 0; i < chamber.length; i++) {
-          if (r < endRow) {
-            rows.push(this.finalizeRow(chamber[i], r));
-            r++;
-          } else {
-            this.queuedRows.push(chamber[i]);
-          }
-        }
+        emitBlock(this.buildCheckpointChamber(depthRow));
         continue;
       }
 
@@ -670,76 +674,91 @@ export class WorldGenerator {
         depthRow % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 6
       ) {
         const roomStratum = this.getStratumForDepth(depthRow);
-        const crypt = this.buildCryptRoom(roomStratum);
-        for (let i = 0; i < crypt.length; i++) {
-          if (r < endRow) {
-            rows.push(this.finalizeRow(crypt[i], r));
-            r++;
-          } else {
-            this.queuedRows.push(crypt[i]);
-          }
-        }
+        emitBlock(this.buildCryptRoom(roomStratum));
         continue;
       }
 
-      // Sealed Treasure Vault Chambers in Crypts & Ancient Ruins
-      const vaultStratum = this.getStratumForDepth(depthRow);
+      const activeStratum = this.getStratumForDepth(depthRow);
       const nearCheckpoint =
         depthRow % CHECKPOINT_INTERVAL_ROWS <= 8 ||
-        depthRow % CHECKPOINT_INTERVAL_ROWS >= CHECKPOINT_INTERVAL_ROWS - 8;
-      const nearCrypt =
-        depthRow % 29 === 0 || (depthRow + 1) % 29 === 0 || (depthRow + 2) % 29 === 0;
+        depthRow % CHECKPOINT_INTERVAL_ROWS >= CHECKPOINT_INTERVAL_ROWS - 9;
+      const nearCrypt = [0, 1, 2, 3, 4, 5, 6].some(
+        (off) => depthRow + off > 175 && (depthRow + off) % 29 === 0
+      );
+      const nearVault =
+        (activeStratum === 'crypts' || activeStratum === 'ancient_ruins') &&
+        [0, 1, 2, 3, 4, 5].some(
+          (off) => depthRow + off >= 185 && (depthRow + off) % 53 === 14
+        );
+
+      // Sealed Treasure Vault Chambers in Crypts & Ancient Ruins
       if (
         depthRow >= 185 &&
-        (vaultStratum === 'crypts' || vaultStratum === 'ancient_ruins') &&
+        (activeStratum === 'crypts' || activeStratum === 'ancient_ruins') &&
         depthRow % 53 === 14 &&
-        !nearCheckpoint &&
-        !nearCrypt
+        depthRow % CHECKPOINT_INTERVAL_ROWS > 8 &&
+        depthRow % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 8 &&
+        (depthRow + 1) % 29 !== 0 &&
+        (depthRow + 2) % 29 !== 0
       ) {
-        const vault = this.buildVaultChamber(vaultStratum, r);
-        for (let i = 0; i < vault.length; i++) {
-          if (r < endRow) {
-            rows.push(this.finalizeRow(vault[i], r));
-            r++;
-          } else {
-            this.queuedRows.push(vault[i]);
-          }
-        }
+        emitBlock(this.buildVaultChamber(activeStratum, r));
         continue;
       }
 
-      // Authentic rare buried structures (Saddam spider-hole, Nether Portal frame, sunken Ancient Ruins niches)
-      const nearVault =
-        depthRow >= 180 && (vaultStratum === 'crypts' || vaultStratum === 'ancient_ruins') &&
-        Math.abs((depthRow % 53) - 14) <= 4;
+      // Open subterranean caverns: tree/mushroom caverns in Hollow Earth, ribcage caverns,
+      // and open chambers in Crypts / Bedrock / Ancient Ruins / Infernal Core
+      const isHollowCavern = activeStratum === 'hollow_earth';
+      const supportsOpenCavern =
+        isHollowCavern ||
+        activeStratum === 'ancient_ruins' ||
+        activeStratum === 'bedrock' ||
+        activeStratum === 'crypts' ||
+        activeStratum === 'infernal_core';
+      const cavernMinGap = isHollowCavern ? 22 : 40;
+      const cavernMaxGap = isHollowCavern ? 32 : 60;
+      const cavernChance = isHollowCavern ? 0.24 : 0.16;
+      if (
+        supportsOpenCavern &&
+        depthRow >= 95 &&
+        !nearCheckpoint &&
+        !nearCrypt &&
+        !nearVault &&
+        this.rowsSinceCavern >= cavernMinGap &&
+        (this.rowsSinceCavern >= cavernMaxGap || this.rng() < cavernChance)
+      ) {
+        this.rowsSinceCavern = 0;
+        const cavernRows = this.buildOpenCavern(activeStratum, r, goldRushActive);
+        this.rowsSinceStructure += cavernRows.length;
+        emitBlock(cavernRows);
+        continue;
+      }
+
+      // Buried structures & embedded silhouettes (Ancient Ruins columns/temples, Giant Fossils, Saddam, Nether Portal)
       const supportsStructure =
-        vaultStratum === 'clay_mains' ||
-        vaultStratum === 'bedrock' ||
-        vaultStratum === 'ancient_ruins' ||
-        vaultStratum === 'infernal_core';
+        activeStratum === 'clay_mains' ||
+        activeStratum === 'crypts' ||
+        activeStratum === 'bedrock' ||
+        activeStratum === 'ancient_ruins' ||
+        activeStratum === 'hollow_earth' ||
+        activeStratum === 'infernal_core';
       if (
         supportsStructure &&
         depthRow >= 24 &&
         !nearCheckpoint &&
         !nearCrypt &&
         !nearVault &&
-        this.rowsSinceStructure >= 24 &&
-        (this.rowsSinceStructure >= 34 || this.rng() < 0.22)
+        this.rowsSinceStructure >= 22 &&
+        (this.rowsSinceStructure >= 32 || this.rng() < 0.24)
       ) {
         this.rowsSinceStructure = 0;
-        const structRows = this.buildGagStructure(vaultStratum, r, goldRushActive);
-        for (let i = 0; i < structRows.length; i++) {
-          if (r < endRow) {
-            rows.push(this.finalizeRow(structRows[i], r));
-            r++;
-          } else {
-            this.queuedRows.push(structRows[i]);
-          }
-        }
+        const structRows = this.buildGagStructure(activeStratum, r, goldRushActive);
+        this.rowsSinceCavern += structRows.length;
+        emitBlock(structRows);
         continue;
       }
 
       this.rowsSinceStructure++;
+      this.rowsSinceCavern++;
       rows.push(this.finalizeRow(this.generateSingleRow(r, goldRushActive), r));
       r++;
     }
@@ -1022,14 +1041,28 @@ export class WorldGenerator {
 
     const normalPickupCols: number[] = [];
 
+    const isProtectedFromPickupOverwrite = (t: TileType): boolean =>
+      t === 'pipe' ||
+      t === 'steam_pipe' ||
+      t === 'crypt_brick' ||
+      t === 'escape_hatch' ||
+      t === 'mushroom' ||
+      t === 'bounce_cap' ||
+      t === 'tar_oil' ||
+      t === 'shock_relic' ||
+      t === 'sharp_edge' ||
+      t === 'lantern_flare' ||
+      t === 'bore_bomb' ||
+      t === 'moonshine' ||
+      t === 'loot' ||
+      t === 'coffin';
+
     const pickLaneCol = (lane: PickupLane, avoidCols: number[]): number => {
       const candidates: number[] = [];
       for (let c = lane.minCol; c <= lane.maxCol; c++) {
         if (c >= protectedMinCol && c <= protectedMaxCol) continue;
         const t = row[c].type;
-        if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
-          continue;
-        }
+        if (isProtectedFromPickupOverwrite(t)) continue;
         if (avoidCols.some((ac) => Math.abs(ac - c) < 3)) continue;
         candidates.push(c);
       }
@@ -1037,9 +1070,7 @@ export class WorldGenerator {
         for (let c = lane.minCol; c <= lane.maxCol; c++) {
           if (c >= protectedMinCol && c <= protectedMaxCol) continue;
           const t = row[c].type;
-          if (t === 'pipe' || t === 'steam_pipe' || t === 'crypt_brick' || t === 'escape_hatch') {
-            continue;
-          }
+          if (isProtectedFromPickupOverwrite(t)) continue;
           if (!avoidCols.includes(c)) candidates.push(c);
         }
       }
@@ -1222,8 +1253,9 @@ export class WorldGenerator {
         }
       }
 
-      if (this.rowsSinceRushSharp >= 2) {
-        const chance = this.rowsSinceRushSharp >= 3 ? 1 : 0.55;
+      const rushSharpThreshold = PICKUP_LANES.length >= 2 ? 1 : 2;
+      if (this.rowsSinceRushSharp >= rushSharpThreshold) {
+        const chance = this.rowsSinceRushSharp >= rushSharpThreshold + 1 ? 1 : 0.58;
         if (this.rng() < chance) {
           const { col } = pickNextRushLaneCol();
           if (col !== -1) {
@@ -1238,8 +1270,9 @@ export class WorldGenerator {
         }
       }
 
-      if (this.rowsSinceRushFlare >= 2) {
-        const chance = this.rowsSinceRushFlare >= 3 ? 1 : 0.55;
+      const rushFlareThreshold = PICKUP_LANES.length >= 2 ? 1 : 2;
+      if (this.rowsSinceRushFlare >= rushFlareThreshold) {
+        const chance = this.rowsSinceRushFlare >= rushFlareThreshold + 1 ? 1 : 0.58;
         if (this.rng() < chance) {
           const { col } = pickNextRushLaneCol();
           if (col !== -1) {
@@ -1281,8 +1314,9 @@ export class WorldGenerator {
         }
       }
 
-      if (this.rowsSinceRushMoon >= 5) {
-        const chance = this.rowsSinceRushMoon >= 7 ? 1 : 0.45;
+      const rushMoonThreshold = PICKUP_LANES.length >= 2 ? 3 : 5;
+      if (this.rowsSinceRushMoon >= rushMoonThreshold) {
+        const chance = this.rowsSinceRushMoon >= rushMoonThreshold + 2 ? 1 : 0.48;
         if (this.rng() < chance) {
           const { col } = pickNextRushLaneCol();
           if (col !== -1) {
@@ -1555,16 +1589,6 @@ export class WorldGenerator {
     startRowIndex: number,
     goldRushActive = false
   ): Tile[][] {
-    const mid = Math.floor(GRID_COLS / 2);
-    const placeLeft = this.pathCol > mid;
-    // Choose a 4-col wide footprint [sc .. sc+3] comfortably clear of outer walls and the corridor
-    const minLeft = 2;
-    const maxRight = GRID_COLS - 6;
-    const rawSc = placeLeft
-      ? minLeft + Math.floor(this.rng() * 5)
-      : maxRight - Math.floor(this.rng() * 5);
-    const sc = Math.max(minLeft, Math.min(maxRight, rawSc));
-
     const wallEarth = this.baseFillForStratum(stratum);
     const makeFillRow = (rowIdx: number): Tile[] =>
       Array.from({ length: GRID_COLS }, (_, col) => {
@@ -1572,9 +1596,10 @@ export class WorldGenerator {
         return this.pickTileForStratum(stratum, rowIdx, col);
       });
 
-    const withDecor = (type: TileType, decor?: TileDecorKind): Tile => {
+    const withDecor = (type: TileType, decor?: TileDecorKind, decorFlip = false): Tile => {
       const t = createTile(type, this.rng);
       if (decor) t.decor = decor;
+      if (decorFlip) t.decorFlip = true;
       return t;
     };
 
@@ -1586,13 +1611,58 @@ export class WorldGenerator {
       return chosen;
     };
 
+    const tag = (() => {
+      switch (stratum) {
+        case 'clay_mains':
+          return 'saddam';
+        case 'crypts':
+        case 'hollow_earth':
+          return 'fossil_skeleton';
+        case 'bedrock':
+          return pickTag(['saddam', 'fossil_skeleton']);
+        case 'infernal_core':
+          return 'nether_portal';
+        case 'ancient_ruins':
+        default:
+          return pickTag([
+            'ruins_temple',
+            'ruins_temple',
+            'fossil_skeleton',
+            'vesuvius',
+            'ruins_mural',
+            'ruins_free_gold',
+          ]);
+      }
+    })();
+
+    const structWidth = tag === 'ruins_temple' ? 6 : tag === 'fossil_skeleton' ? 5 : 4;
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    const corridorMin = Math.min(this.pathCol, neighborCol);
+    const corridorMax = Math.max(this.pathCol, neighborCol);
+    const leftMax = corridorMin - structWidth;
+    const rightMin = corridorMax + 1;
+    const rightMax = GRID_COLS - 1 - structWidth;
+    const canLeft = leftMax >= 2;
+    const canRight = rightMin <= rightMax;
+    const preferLeft = this.pathCol > Math.floor(GRID_COLS / 2);
+    const useLeft = canLeft && (!canRight || (preferLeft ? this.rng() < 0.85 : this.rng() < 0.15));
+    const sc = useLeft
+      ? 2 + Math.floor(this.rng() * Math.max(1, leftMax - 1))
+      : Math.max(2, rightMin + Math.floor(this.rng() * Math.max(1, rightMax - rightMin + 1)));
+
     const finalizeStructureRows = (gridRows: Tile[][]): Tile[][] => {
-      const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
       for (let i = 0; i < gridRows.length; i++) {
         const row = gridRows[i];
         const rowIdx = startRowIndex + i;
         const depthMeters = Math.max(0, rowIdx - (SURFACE_GROUND_ROW - 1));
-        this.applyLanePickupsToRow(row, depthMeters, stratum, goldRushActive, sc, sc + 3);
+        this.applyLanePickupsToRow(
+          row,
+          depthMeters,
+          stratum,
+          goldRushActive,
+          sc,
+          sc + structWidth - 1
+        );
         if (!isSafeEscapeTile(row[this.pathCol].type)) {
           row[this.pathCol] = createTile(wallEarth, this.rng);
         }
@@ -1603,20 +1673,61 @@ export class WorldGenerator {
       return gridRows;
     };
 
-    const tag = (() => {
-      switch (stratum) {
-        case 'clay_mains':
-        case 'bedrock':
-          return 'saddam';
-        case 'infernal_core':
-          return 'nether_portal';
-        case 'ancient_ruins':
-        default:
-          return pickTag(['vesuvius', 'ruins_mural', 'ruins_free_gold']);
+    // 1. Buried Ancient Ruins Temple Silhouette (6x5): fluted ruin_stone pillars & lintels framed in softer clay
+    if (tag === 'ruins_temple') {
+      const grid = Array.from({ length: 5 }, (_, i) => makeFillRow(startRowIndex + i));
+      for (let dr = 0; dr < 5; dr++) {
+        for (let dc = 0; dc < 6; dc++) {
+          grid[dr][sc + dc] = createTile('clay', this.rng);
+        }
       }
-    })();
+      // Roof pediment (r0) and stepped plinth floor (r4)
+      for (let dc = 1; dc <= 4; dc++) {
+        grid[0][sc + dc] = withDecor('ruin_stone', 'ruins_lintel');
+        grid[4][sc + dc] = withDecor('ruin_stone', 'ruins_lintel');
+      }
+      // Twin fluted stone columns framing contrasting soft-clay sanctum interior
+      for (let dr = 1; dr <= 3; dr++) {
+        grid[dr][sc + 1] = withDecor('ruin_stone', 'ruins_column');
+        grid[dr][sc + 4] = withDecor('ruin_stone', 'ruins_column');
+      }
+      // Optional mural relief along upper interior beam + hidden treasure inside the soft clay core
+      grid[1][sc + 2] = withDecor('ruin_stone', 'ruins_mural_l');
+      grid[1][sc + 3] = withDecor('ruin_stone', 'ruins_mural_r');
+      grid[2][sc + 2] = createTile(this.rng() < 0.28 ? 'moonshine' : 'loot', this.rng);
+      grid[2][sc + 3] = createTile('dirt', this.rng);
+      return finalizeStructureRows(grid);
+    }
 
-    // 1. Saddam Hussein hiding-spot pocket: plain 2-block-deep shaft into a horizontal chamber
+    // 2. Giant Fossilized Skeleton (5x3): embedded skull, spine, ribs & tail silhouettes facing left or right
+    if (tag === 'fossil_skeleton') {
+      const grid = Array.from({ length: 3 }, (_, i) => makeFillRow(startRowIndex + i));
+      const softEarth: TileType =
+        stratum === 'hollow_earth'
+          ? 'dirt'
+          : stratum === 'ancient_ruins' || stratum === 'bedrock' || stratum === 'crypts'
+          ? 'clay'
+          : wallEarth;
+      for (let dr = 0; dr < 3; dr++) {
+        for (let dc = 0; dc < 5; dc++) {
+          grid[dr][sc + dc] = createTile(softEarth, this.rng);
+        }
+      }
+      const facingRight = this.rng() < 0.5;
+      const col = (dc: number) => sc + (facingRight ? 4 - dc : dc);
+      // Unflipped skull points right, while unflipped tail tapers right: flip skull when facing left and body when facing right
+      grid[0][col(0)] = withDecor(softEarth, 'fossil_skull', !facingRight);
+      grid[0][col(1)] = withDecor(softEarth, 'fossil_spine', facingRight);
+      grid[0][col(2)] = withDecor(softEarth, 'fossil_rib_top', facingRight);
+      grid[0][col(3)] = withDecor(softEarth, 'fossil_rib_top', facingRight);
+      grid[1][col(1)] = createTile(stratum === 'hollow_earth' ? 'mushroom' : 'loot', this.rng);
+      grid[1][col(2)] = withDecor(softEarth, 'fossil_rib_bot', facingRight);
+      grid[1][col(3)] = withDecor(softEarth, 'fossil_rib_bot', facingRight);
+      grid[1][col(4)] = withDecor(softEarth, 'fossil_tail', facingRight);
+      return finalizeStructureRows(grid);
+    }
+
+    // 3. Saddam Hussein hiding-spot pocket: plain 2-block-deep shaft into a horizontal chamber
     if (tag === 'saddam') {
       const r0 = makeFillRow(startRowIndex);
       const r1 = makeFillRow(startRowIndex + 1);
@@ -1640,7 +1751,7 @@ export class WorldGenerator {
       return finalizeStructureRows([r0, r1, r2, r3]);
     }
 
-    // 2. Obsidian Nether Portal Frame in Infernal Core (4x3 obsidian frame with unlit hollow middle)
+    // 4. Obsidian Nether Portal Frame in Infernal Core (4x3 obsidian frame with unlit hollow middle)
     if (tag === 'nether_portal') {
       const r0 = makeFillRow(startRowIndex);
       const r1 = makeFillRow(startRowIndex + 1);
@@ -1665,7 +1776,7 @@ export class WorldGenerator {
       return finalizeStructureRows(grid);
     }
 
-    // 3. Compact 3-row x 4-col embedded biome chambers / structures
+    // 5. Compact 3-row x 4-col embedded biome chambers / structures
     const r0 = makeFillRow(startRowIndex);
     const r1 = makeFillRow(startRowIndex + 1);
     const r2 = makeFillRow(startRowIndex + 2);
@@ -1693,5 +1804,323 @@ export class WorldGenerator {
     }
 
     return finalizeStructureRows([r0, r1, r2]);
+  }
+
+  private buildOpenCavern(
+    stratum: StratumId,
+    startRowIndex: number,
+    goldRushActive = false
+  ): Tile[][] {
+    const floorEarth = this.baseFillForStratum(stratum);
+    const makeFillRow = (rowIdx: number): Tile[] =>
+      Array.from({ length: GRID_COLS }, (_, col) => {
+        if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+        return this.pickTileForStratum(stratum, rowIdx, col);
+      });
+
+    const withDecor = (type: TileType, decor: TileDecorKind): Tile => {
+      const t = createTile(type, this.rng);
+      t.decor = decor;
+      return t;
+    };
+
+    const ribcageChance =
+      stratum === 'infernal_core' ? 1 : stratum === 'hollow_earth' ? 0.28 : 0.5;
+    if (this.rng() < ribcageChance) {
+      return this.buildRibcageCavern(stratum, startRowIndex, goldRushActive);
+    }
+
+    if (stratum === 'hollow_earth') {
+      // Grand 6-row x 13..15-col Hollow Earth cavern with subterranean trees, giant mushrooms, & shroom clusters
+      const width = 13 + Math.floor(this.rng() * 3); // 13..15 cols
+      const maxStart = GRID_COLS - 1 - width;
+      const desiredStart = Math.max(1, Math.min(maxStart, this.pathCol - Math.floor(width / 2)));
+      const leftCol = Math.max(1, Math.min(maxStart, desiredStart + Math.floor(this.rng() * 3) - 1));
+      const rightCol = leftCol + width - 1;
+
+      const grid = Array.from({ length: 6 }, (_, i) => makeFillRow(startRowIndex + i));
+
+      // Row 0: Arched subterranean roof (edges moss/root, wide central dome opening)
+      for (let c = leftCol; c <= rightCol; c++) {
+        if (c <= leftCol + 1 || c >= rightCol - 1) {
+          grid[0][c] = createTile(this.rng() < 0.45 ? 'root' : 'moss_earth', this.rng);
+        } else {
+          grid[0][c] = createTile('empty', this.rng);
+        }
+      }
+
+      // Rows 1..4: Wide open cavern interior
+      for (let r = 1; r <= 4; r++) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          grid[r][c] = createTile('empty', this.rng);
+        }
+      }
+
+      // Optional hanging root stalactites at upper corners
+      if (this.rng() < 0.7) grid[1][leftCol] = createTile('root', this.rng);
+      if (this.rng() < 0.7) grid[1][rightCol] = createTile('root', this.rng);
+
+      // Row 5: Solid mossy floor across cavern (safe diggable tiles only so canopies/pickups never drop unexpectedly)
+      for (let c = leftCol; c <= rightCol; c++) {
+        grid[5][c] = createTile(this.rng() < 0.3 ? 'dirt' : 'moss_earth', this.rng);
+      }
+
+      // Place subterranean trees & giant mushrooms spaced cleanly across [leftCol+1 .. rightCol-1]
+      const floraSlots: number[] = [];
+      for (let c = leftCol + 1; c <= rightCol - 1; c += 3) {
+        const jitter = c + 1 <= rightCol - 1 && this.rng() < 0.45 ? 1 : 0;
+        floraSlots.push(c + jitter);
+      }
+      // Guarantee at least 1 tree and 1 giant mushroom per Hollow Earth cavern
+      const treeCols = new Set<number>();
+      const giantShroomCols = new Set<number>();
+      floraSlots.forEach((fc, idx) => {
+        if (idx % 2 === 0) {
+          treeCols.add(fc);
+          grid[4][fc] = withDecor('empty', 'cavern_tree_trunk');
+          grid[3][fc] = withDecor('empty', 'cavern_tree_canopy');
+        } else {
+          giantShroomCols.add(fc);
+          grid[4][fc] = withDecor('empty', 'giant_shroom_stem');
+          grid[3][fc] = withDecor('empty', 'giant_shroom_cap');
+        }
+      });
+
+      // Raised mossy shelf + springy bounce_cap on one side of the cavern
+      const shelfCol = this.rng() < 0.5 ? leftCol : rightCol - 1;
+      if (
+        !treeCols.has(shelfCol) &&
+        !giantShroomCols.has(shelfCol) &&
+        !treeCols.has(shelfCol + 1) &&
+        !giantShroomCols.has(shelfCol + 1)
+      ) {
+        grid[3][shelfCol] = createTile('moss_earth', this.rng);
+        grid[3][shelfCol + 1] = createTile('moss_earth', this.rng);
+        grid[2][shelfCol] = createTile('bounce_cap', this.rng);
+        grid[2][shelfCol + 1] = createTile(this.rng() < 0.5 ? 'loot' : 'mushroom', this.rng);
+      }
+
+      // Generous clusters of collectible mushrooms nestled around tree roots & giant mushroom stems
+      let placedMushrooms = 0;
+      const targetMushrooms = 4 + Math.floor(this.rng() * 4); // 4..7 collectible mushrooms!
+      const clusterCols: number[] = [];
+      for (const fc of [...giantShroomCols, ...treeCols]) {
+        if (fc - 1 >= leftCol) clusterCols.push(fc - 1);
+        if (fc + 1 <= rightCol) clusterCols.push(fc + 1);
+      }
+      for (const mc of clusterCols) {
+        if (placedMushrooms >= targetMushrooms) break;
+        if (grid[4][mc].type === 'empty' && !grid[4][mc].decor) {
+          grid[4][mc] = createTile('mushroom', this.rng);
+          placedMushrooms++;
+        }
+      }
+
+      // Extra floor bounce cap + gold loot if room remains
+      for (let c = leftCol; c <= rightCol; c++) {
+        if (grid[4][c].type === 'empty' && !grid[4][c].decor && this.rng() < 0.16) {
+          grid[4][c] = createTile('bounce_cap', this.rng);
+          break;
+        }
+      }
+
+      // Ensure guaranteed corridor continuity & run Gold Rush / lane pickups only on outer floor/ceiling
+      const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+      const floorDepthMeters = Math.max(0, startRowIndex + 5 - (SURFACE_GROUND_ROW - 1));
+      this.applyLanePickupsToRow(
+        grid[5],
+        floorDepthMeters,
+        stratum,
+        goldRushActive,
+        leftCol,
+        rightCol
+      );
+      if (!isSafeEscapeTile(grid[0][this.pathCol].type)) {
+        grid[0][this.pathCol] = createTile(floorEarth, this.rng);
+      }
+      if (!isSafeEscapeTile(grid[0][neighborCol].type)) {
+        grid[0][neighborCol] = createTile(floorEarth, this.rng);
+      }
+      if (!isSafeEscapeTile(grid[5][this.pathCol].type)) {
+        grid[5][this.pathCol] = createTile(floorEarth, this.rng);
+      }
+      if (!isSafeEscapeTile(grid[5][neighborCol].type)) {
+        grid[5][neighborCol] = createTile(floorEarth, this.rng);
+      }
+
+      return grid;
+    }
+
+    // Mid-depth open cavern chamber (4 rows tall x 9..11 cols wide) for Ancient Ruins / Bedrock / Crypts
+    const width = 9 + Math.floor(this.rng() * 3);
+    const maxStart = GRID_COLS - 1 - width;
+    const leftCol = Math.max(
+      1,
+      Math.min(maxStart, this.pathCol - Math.floor(width / 2) + Math.floor(this.rng() * 3) - 1)
+    );
+    const rightCol = leftCol + width - 1;
+    const grid = Array.from({ length: 4 }, (_, i) => makeFillRow(startRowIndex + i));
+
+    for (let c = leftCol; c <= rightCol; c++) {
+      grid[0][c] =
+        c === leftCol || c === rightCol
+          ? createTile(floorEarth, this.rng)
+          : createTile('empty', this.rng);
+      grid[1][c] = createTile('empty', this.rng);
+      grid[2][c] = createTile('empty', this.rng);
+      grid[3][c] = createTile(floorEarth, this.rng);
+    }
+
+    // Subtle cavern props / loot inside open chamber
+    const midC = Math.floor((leftCol + rightCol) / 2);
+    grid[2][leftCol + 1] = createTile('coffin', this.rng);
+    grid[2][midC] = createTile('loot', this.rng);
+    if (stratum === 'ancient_ruins') {
+      grid[2][rightCol - 1] = createTile(this.rng() < 0.45 ? 'mushroom' : 'loot', this.rng);
+      grid[0][leftCol] = withDecor('ruin_stone', 'ruins_column');
+      grid[0][rightCol] = withDecor('ruin_stone', 'ruins_column');
+    } else if (this.rng() < 0.5) {
+      grid[2][rightCol - 1] = createTile('mushroom', this.rng);
+    }
+
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    const floorDepthMeters = Math.max(0, startRowIndex + 3 - (SURFACE_GROUND_ROW - 1));
+    this.applyLanePickupsToRow(
+      grid[3],
+      floorDepthMeters,
+      stratum,
+      goldRushActive,
+      leftCol,
+      rightCol
+    );
+    for (const row of grid) {
+      if (!isSafeEscapeTile(row[this.pathCol].type)) {
+        row[this.pathCol] = createTile(floorEarth, this.rng);
+      }
+      if (!isSafeEscapeTile(row[neighborCol].type)) {
+        row[neighborCol] = createTile(floorEarth, this.rng);
+      }
+    }
+    return grid;
+  }
+
+  /**
+   * Builds a 6-row colossal hollow ribcage cavern — the open chamber itself IS the inside
+   * of an ancient kaiju/dinosaur's vaulted ribcage, complete with skull entrance, arched
+   * spine ceiling, towering curved rib struts, curled tail wall, and nested chest loot.
+   */
+  private buildRibcageCavern(
+    stratum: StratumId,
+    startRowIndex: number,
+    goldRushActive = false
+  ): Tile[][] {
+    const floorEarth = this.baseFillForStratum(stratum);
+    const contrastEarth: TileType =
+      stratum === 'hollow_earth' || stratum === 'clay_mains' ? 'dirt' : 'clay';
+    const makeFillRow = (rowIdx: number): Tile[] =>
+      Array.from({ length: GRID_COLS }, (_, col) => {
+        if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+        return this.pickTileForStratum(stratum, rowIdx, col);
+      });
+
+    const facingLeft = this.rng() < 0.5;
+    const width = 11 + Math.floor(this.rng() * 3); // 11..13 cols
+    const maxStart = GRID_COLS - 1 - width;
+    const desiredStart = Math.max(1, Math.min(maxStart, this.pathCol - Math.floor(width / 2)));
+    const leftCol = Math.max(1, Math.min(maxStart, desiredStart + Math.floor(this.rng() * 3) - 1));
+    const rightCol = leftCol + width - 1;
+    const colAt = (dc: number) => (facingLeft ? rightCol - dc : leftCol + dc);
+    const withBone = (type: TileType, decor: TileDecorKind): Tile => {
+      const t = createTile(type, this.rng);
+      t.decor = decor;
+      if (facingLeft) t.decorFlip = true;
+      return t;
+    };
+
+    const grid = Array.from({ length: 6 }, (_, i) => makeFillRow(startRowIndex + i));
+
+    // Row 0: Arched kaiju dorsal spine ceiling + skull overhanging front corner + pelvis/tail bend at rear
+    grid[0][colAt(0)] = withBone(contrastEarth, 'kaiju_skull_snout');
+    grid[0][colAt(1)] = withBone(contrastEarth, 'kaiju_skull_back');
+    for (let dc = 2; dc <= width - 3; dc++) {
+      grid[0][colAt(dc)] = withBone(contrastEarth, 'kaiju_dorsal');
+    }
+    grid[0][colAt(width - 2)] = withBone(contrastEarth, 'kaiju_pelvis');
+    grid[0][colAt(width - 1)] = withBone(contrastEarth, 'kaiju_tail_bend');
+
+    // Rows 1..4: Hollow cavern carved open inside the giant ribcage, framed by arching vault ribs
+    for (let r = 1; r <= 4; r++) {
+      for (let c = leftCol; c <= rightCol; c++) {
+        grid[r][c] = createTile('empty', this.rng);
+      }
+    }
+
+    // Connected 2x2 skull jaw overhang on entrance wall + continuous tapering tail on opposite wall
+    grid[1][colAt(0)] = withBone(contrastEarth, 'kaiju_jaw_lower');
+    grid[1][colAt(1)] = withBone(contrastEarth, 'kaiju_neck_jaw');
+    grid[1][colAt(width - 1)] = withBone(contrastEarth, 'kaiju_tail');
+    grid[2][colAt(width - 1)] = withBone(contrastEarth, 'kaiju_tail_tip');
+
+    for (let dc = 2; dc <= width - 3; dc += 2) {
+      const c = colAt(dc);
+      grid[1][c] = withBone('empty', 'ribcage_vault_top');
+      grid[2][c] = withBone('empty', 'ribcage_vault_mid');
+      grid[3][c] = withBone('empty', 'ribcage_vault_mid');
+      grid[4][c] = withBone('empty', 'ribcage_vault_base');
+    }
+
+    // Row 5: Solid sternum/bedrock cavern floor
+    for (let c = leftCol; c <= rightCol; c++) {
+      grid[5][c] = createTile(contrastEarth, this.rng);
+    }
+
+    // Scatter nested loot / moonshine / mushrooms inside the ribcage cavity gaps
+    let placedRewards = 0;
+    for (let dc = 2; dc <= width - 3; dc += 2) {
+      const floorSlot = colAt(dc + 1);
+      if (floorSlot > leftCol && floorSlot < rightCol && grid[4][floorSlot].type === 'empty') {
+        if (placedRewards === 0) {
+          grid[4][floorSlot] = createTile(this.rng() < 0.4 ? 'moonshine' : 'loot', this.rng);
+          placedRewards++;
+        } else if (placedRewards === 1) {
+          grid[4][floorSlot] = createTile(
+            stratum === 'hollow_earth' ? 'mushroom' : 'loot',
+            this.rng
+          );
+          placedRewards++;
+        } else if (this.rng() < 0.45) {
+          grid[4][floorSlot] = createTile(
+            stratum === 'hollow_earth' ? 'mushroom' : this.rng() < 0.3 ? 'bounce_cap' : 'loot',
+            this.rng
+          );
+          placedRewards++;
+        }
+      }
+    }
+
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    const floorDepthMeters = Math.max(0, startRowIndex + 5 - (SURFACE_GROUND_ROW - 1));
+    this.applyLanePickupsToRow(
+      grid[5],
+      floorDepthMeters,
+      stratum,
+      goldRushActive,
+      leftCol,
+      rightCol
+    );
+    if (!isSafeEscapeTile(grid[0][this.pathCol].type)) {
+      grid[0][this.pathCol] = createTile(floorEarth, this.rng);
+    }
+    if (!isSafeEscapeTile(grid[0][neighborCol].type)) {
+      grid[0][neighborCol] = createTile(floorEarth, this.rng);
+    }
+    if (!isSafeEscapeTile(grid[5][this.pathCol].type)) {
+      grid[5][this.pathCol] = createTile(floorEarth, this.rng);
+    }
+    if (!isSafeEscapeTile(grid[5][neighborCol].type)) {
+      grid[5][neighborCol] = createTile(floorEarth, this.rng);
+    }
+
+    return grid;
   }
 }

@@ -82,6 +82,8 @@ import type {
   BoreBlastEffect,
   CauseOfEnd,
   ControlMode,
+  Critter,
+  CritterKind,
   DeathSequence,
   DiscardedTool,
   EarthTileType,
@@ -100,6 +102,7 @@ import type {
   RicochetBullet,
   RunStats,
   ShockArcEffect,
+  StratumId,
   Tile,
   TntBlastEffect,
 } from './types';
@@ -236,6 +239,7 @@ export class DiggerGameEngine {
   private floatingTexts: FloatingText[] = [];
   private fallingRubble: FallingRubble[] = [];
   private fallingPickups: FallingPickup[] = [];
+  private critters: Critter[] = [];
   private activeFlares: FlareProjectile[] = [];
   private flareBursts: FlareBurst[] = [];
   private discardedTools: DiscardedTool[] = [];
@@ -589,6 +593,8 @@ export class DiggerGameEngine {
     this.floatingTexts = [];
     this.fallingRubble = [];
     this.fallingPickups = [];
+    this.critters = [];
+    this.populateCrittersForRows(SURFACE_GROUND_ROW + 2, this.rows.length - 1);
     this.activeFlares = [];
     this.flareBursts = [];
     this.discardedTools = [];
@@ -824,8 +830,12 @@ export class DiggerGameEngine {
     this.ensureRowsAhead();
     // Dig first so carved openings are immediately walkable on the same frame
     this.handleDigging(dt);
+    const wasGroundedBeforeMove = this.player.grounded;
+    const preMoveVy = this.player.vy;
     this.updatePlayerMovement(dt);
+    const landedHardOrDropped = !wasGroundedBeforeMove && this.player.grounded && preMoveVy > 40;
     this.updateWorldHazards(dt);
+    this.updateCritters(dt, landedHardOrDropped);
     this.updatePressure(dt);
     this.updateEffects(dt);
 
@@ -863,12 +873,14 @@ export class DiggerGameEngine {
     const horizonY = Math.max(this.cameraY + CANVAS_HEIGHT, this.player.y + CANVAS_HEIGHT);
     const neededRows = Math.ceil(horizonY / TILE_SIZE) + 28;
     if (this.rows.length < neededRows) {
+      const startRow = this.rows.length;
       const nextChunk = this.generator.generateRows(
-        this.rows.length,
+        startRow,
         neededRows + 18,
         this.goldRushTimer > 0
       );
       this.rows.push(...nextChunk);
+      this.populateCrittersForRows(startRow, this.rows.length - 1);
     }
   }
 
@@ -1473,9 +1485,13 @@ export class DiggerGameEngine {
             if (tile.subMask === 0) {
               this.breakTile(r, c, tile);
             } else if (carved > 0) {
+              const firstCarve = !tile.playerDug;
               tile.playerDug = true;
               this.score += carved * 2;
               this.comboTimer = 1.65;
+              if (firstCarve && isEarthTileType(tile.type)) {
+                this.maybeUnearthCritter(r, c);
+              }
             }
           }
         } else if (this.canDigTile(tile.type)) {
@@ -1733,6 +1749,11 @@ export class DiggerGameEngine {
     } else if (above && isPickupTileType(above.type)) {
       this.releaseUnsupportedPickupsInRegion(row - 1, row - 1, col, col, false);
     }
+
+    // Occasionally unearth a startled burrowing critter from freshly dug earth!
+    if (!tile.playerDug && isEarthTileType(tile.type)) {
+      this.maybeUnearthCritter(row, col);
+    }
   }
 
   private collectPickup(
@@ -1928,6 +1949,24 @@ export class DiggerGameEngine {
     }
   }
 
+  private isBoxOverlappingSubCells(
+    left: number,
+    top: number,
+    right: number,
+    bottom: number
+  ): boolean {
+    const srFrom = Math.max(0, Math.floor(top / SUB_SIZE));
+    const srTo = Math.min(this.rows.length * SUB_RES - 1, Math.floor(bottom / SUB_SIZE));
+    const scFrom = Math.max(0, Math.floor(left / SUB_SIZE));
+    const scTo = Math.min(GRID_COLS * SUB_RES - 1, Math.floor(right / SUB_SIZE));
+    for (let sr = srFrom; sr <= srTo; sr++) {
+      for (let sc = scFrom; sc <= scTo; sc++) {
+        if (isSubCellSolid(this.rows, sr, sc)) return true;
+      }
+    }
+    return false;
+  }
+
   private releaseUnsupportedPickupsInRegion(
     minRow: number,
     maxRow: number,
@@ -1949,7 +1988,13 @@ export class DiggerGameEngine {
       for (let c = cStart; c <= cEnd; c++) {
         const tile = row[c];
         if (!tile || !isPickupTileType(tile.type)) continue;
-        if (isSolidTile(belowRow[c].type)) continue;
+        const hasFloorSupport = this.isBoxOverlappingSubCells(
+          c * TILE_SIZE + 14,
+          (r + 1) * TILE_SIZE,
+          c * TILE_SIZE + TILE_SIZE - 14,
+          (r + 1) * TILE_SIZE + 2
+        );
+        if (hasFloorSupport) continue;
 
         row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
         this.fallingPickups.push({
@@ -2473,6 +2518,17 @@ export class DiggerGameEngine {
         }
       }
 
+      for (const cr of this.critters) {
+        if (
+          cr.squishedTimer === undefined &&
+          Math.abs(rubble.x - cr.x) < 18 &&
+          rubble.y >= cr.y - 20 &&
+          rubble.y <= cr.y + 6
+        ) {
+          this.crushCritter(cr, 'CRUSHED!', 40);
+        }
+      }
+
       const rSubRow = Math.floor(rubble.y / SUB_SIZE);
       const rSubCol = Math.floor(rubble.x / SUB_SIZE);
       if (
@@ -2500,13 +2556,21 @@ export class DiggerGameEngine {
         continue;
       }
 
-      // Hot-streak gold magnet: pull freed coins straight toward Rick during Gold Rush or Enlightened
+      // Hot-streak gold magnet: pull freed coins toward Rick without phasing through solid walls
       if (isHotStreak && p.type === 'loot') {
         const dx = pxCenter - p.x;
         const dy = pyCenter - p.y;
         const dist = Math.hypot(dx, dy);
         if (dist <= 115) {
-          if (dist < 28) {
+          if (
+            dist < 28 &&
+            !this.isBoxOverlappingSubCells(
+              Math.min(p.x, pxCenter),
+              Math.min(p.y, pyCenter),
+              Math.max(p.x, pxCenter),
+              Math.max(p.y, pyCenter)
+            )
+          ) {
             this.fallingPickups.splice(i, 1);
             const gridRow = Math.max(0, Math.min(this.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
             const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
@@ -2515,51 +2579,101 @@ export class DiggerGameEngine {
             continue;
           }
           const pullSpeed = 540;
-          p.settled = false;
-          p.vx = 0;
-          p.vy = 0;
-          p.x += (dx / dist) * pullSpeed * dt;
-          p.y += (dy / dist) * pullSpeed * dt;
-          p.rot += p.vrot * dt;
-          continue;
+          const stepDist = pullSpeed * dt;
+          const subSteps = Math.max(1, Math.ceil(stepDist / 6));
+          const stepDx = ((dx / dist) * stepDist) / subSteps;
+          const stepDy = ((dy / dist) * stepDist) / subSteps;
+          let moved = false;
+          for (let st = 0; st < subSteps; st++) {
+            const tryX = Math.max(TILE_SIZE + 8, Math.min(PLAYFIELD_WIDTH - TILE_SIZE - 8, p.x + stepDx));
+            if (!this.isBoxOverlappingSubCells(tryX - 5, p.y - 5, tryX + 5, p.y + 5)) {
+              p.x = tryX;
+              moved = true;
+            }
+            const tryY = Math.min(maxWorldY, p.y + stepDy);
+            if (!this.isBoxOverlappingSubCells(p.x - 5, tryY - 5, p.x + 5, tryY + 5)) {
+              p.y = tryY;
+              moved = true;
+            }
+          }
+          if (moved) {
+            p.settled = false;
+            p.vx = 0;
+            p.vy = 0;
+            p.rot += p.vrot * dt;
+            continue;
+          }
         }
       }
 
       // Check if floor underneath a settled pickup was blasted/dug out
-      const belowSubRow = Math.floor((p.y + 16) / SUB_SIZE);
-      const centerSubCol = Math.max(
-        0,
-        Math.min(GRID_COLS * SUB_RES - 1, Math.floor(p.x / SUB_SIZE))
+      const supported = this.isBoxOverlappingSubCells(
+        p.x - 7,
+        p.y + 15,
+        p.x + 7,
+        p.y + 16
       );
-      const supported = isSubCellSolid(this.rows, belowSubRow, centerSubCol);
 
-      if (!supported) {
+      if (!supported || p.vy < 0) {
         p.settled = false;
         p.vy = Math.min(580, p.vy + 980 * dt);
 
-        // Horizontal drift with solid-wall bounce
+        // Sub-stepped horizontal drift with full-box wall bounce (blocks tunneling through 13px sub-walls)
         if (Math.abs(p.vx) > 0.5) {
-          const nextX = Math.max(12, Math.min(PLAYFIELD_WIDTH - 12, p.x + p.vx * dt));
-          const midSubRow = Math.floor(p.y / SUB_SIZE);
-          const sideSubCol = Math.floor((nextX + Math.sign(p.vx) * 10) / SUB_SIZE);
-          if (isSubCellSolid(this.rows, midSubRow, sideSubCol)) {
-            p.vx = -p.vx * 0.35;
-          } else {
+          const totalDx = p.vx * dt;
+          const hSteps = Math.max(1, Math.ceil(Math.abs(totalDx) / 6));
+          const stepDx = totalDx / hSteps;
+          for (let st = 0; st < hSteps; st++) {
+            const nextX = Math.max(
+              TILE_SIZE + 10,
+              Math.min(PLAYFIELD_WIDTH - TILE_SIZE - 10, p.x + stepDx)
+            );
+            const hitBorder =
+              nextX <= TILE_SIZE + 10.5 || nextX >= PLAYFIELD_WIDTH - TILE_SIZE - 10.5;
+            if (
+              hitBorder ||
+              this.isBoxOverlappingSubCells(nextX - 8, p.y - 11, nextX + 8, p.y + 13)
+            ) {
+              p.vx = -p.vx * 0.35;
+              break;
+            }
             p.x = nextX;
           }
           p.vx *= Math.max(0, 1 - dt * 1.8);
         }
 
-        const nextY = Math.min(maxWorldY, p.y + p.vy * dt);
-        const landSubRow = Math.floor((nextY + 15) / SUB_SIZE);
-        if (isSubCellSolid(this.rows, landSubRow, centerSubCol)) {
-          p.y = landSubRow * SUB_SIZE - 15;
-          p.vy = 0;
-          p.vx = 0;
-          p.rot = 0;
-          p.settled = true;
+        // Sub-stepped vertical motion checking both upward ceilings & downward partial floors
+        const totalDy = p.vy * dt;
+        const vSteps = Math.max(1, Math.ceil(Math.abs(totalDy) / 6));
+        const stepDy = totalDy / vSteps;
+        let landed = false;
+        for (let st = 0; st < vSteps; st++) {
+          const nextY = Math.min(maxWorldY, p.y + stepDy);
+          if (stepDy < 0) {
+            if (this.isBoxOverlappingSubCells(p.x - 7, nextY - 12, p.x + 7, nextY + 11)) {
+              const ceilSr = Math.floor((nextY - 12) / SUB_SIZE);
+              p.y = (ceilSr + 1) * SUB_SIZE + 12.1;
+              p.vy = 0;
+              break;
+            }
+            p.y = nextY;
+          } else {
+            if (this.isBoxOverlappingSubCells(p.x - 7, nextY + 13, p.x + 7, nextY + 15)) {
+              const landSr = Math.floor((nextY + 15) / SUB_SIZE);
+              p.y = landSr * SUB_SIZE - 15;
+              p.vy = 0;
+              p.vx = 0;
+              p.rot = 0;
+              p.settled = true;
+              landed = true;
+              break;
+            }
+            p.y = nextY;
+          }
+        }
 
-          // Snap back into the tile grid if that landing cell is empty; otherwise stay resting on floor
+        if (landed) {
+          // Snap back into the tile grid only if that cell is truly empty & unobstructed
           const landRow = Math.max(0, Math.min(this.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
           const landCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
           const targetTile = this.rows[landRow]?.[landCol];
@@ -2578,7 +2692,6 @@ export class DiggerGameEngine {
             continue;
           }
         } else {
-          p.y = nextY;
           p.rot += p.vrot * dt;
         }
       } else {
@@ -3013,6 +3126,15 @@ export class DiggerGameEngine {
       );
     }
 
+    for (const cr of this.critters) {
+      if (
+        cr.squishedTimer === undefined &&
+        Math.hypot(cr.x - ex, cr.y - 6 - ey) <= TILE_SIZE * blastRadiusTiles
+      ) {
+        this.crushCritter(cr, 'BLASTED!', 40);
+      }
+    }
+
     // Drop any pickups & loose gravel blown unsupported inside or right above the TNT blast crater
     this.releaseUnsupportedPickupsInRegion(
       centerRow - 3,
@@ -3279,6 +3401,270 @@ export class DiggerGameEngine {
     const text = pool[Math.floor(Math.random() * pool.length)];
     this.mobBark = { text, timer: duration, maxTimer: duration, tone };
     this.mobBarkCooldown = 5.5;
+  }
+
+  private critterSpecForStratum(stratum: StratumId): {
+    kind: CritterKind;
+    speed: number;
+    squishColor: string;
+  } {
+    switch (stratum) {
+      case 'topsoil':
+        return { kind: 'mole', speed: 34, squishColor: '#78350f' };
+      case 'clay_mains':
+        return { kind: 'sewer_rat', speed: 56, squishColor: '#64748b' };
+      case 'crypts':
+        return { kind: 'scarab', speed: 48, squishColor: '#0f766e' };
+      case 'bedrock':
+        return { kind: 'rock_crab', speed: 42, squishColor: '#9333ea' };
+      case 'ancient_ruins':
+        return { kind: 'clockwork_bug', speed: 52, squishColor: '#d97706' };
+      case 'hollow_earth':
+        return { kind: 'glow_grub', speed: 30, squishColor: '#14b8a6' };
+      case 'infernal_core':
+        return { kind: 'magma_imp', speed: 62, squishColor: '#dc2626' };
+    }
+  }
+
+  private populateCrittersForRows(startRow: number, endRow: number): void {
+    const MAX_CRITTERS = 85;
+    const minRow = Math.max(SURFACE_GROUND_ROW + 2, startRow);
+    const maxRow = Math.min(this.rows.length - 2, endRow);
+
+    for (let r = minRow; r <= maxRow; r++) {
+      if (this.critters.length >= MAX_CRITTERS) return;
+      const row = this.rows[r];
+      const belowRow = this.rows[r + 1];
+      if (!row || !belowRow) continue;
+
+      const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
+      // Keep checkpoint escape hatches quiet
+      if (
+        depthMeters >= CHECKPOINT_INTERVAL_ROWS &&
+        depthMeters % CHECKPOINT_INTERVAL_ROWS <= 2
+      ) {
+        continue;
+      }
+
+      const stratum = this.generator.getStratumForDepth(depthMeters);
+      const spec = this.critterSpecForStratum(stratum);
+
+      // Detect wide open cavern floor runs vs smaller pockets for natural pacing
+      let c = 1;
+      while (c < GRID_COLS - 1) {
+        if (this.critters.length >= MAX_CRITTERS) return;
+        const canOccupyFloor = (cell: Tile): boolean =>
+          cell.type === 'empty' && (!cell.decor || cell.decor === 'ribcage_vault_base');
+        const isFloorSpot =
+          canOccupyFloor(row[c]) &&
+          isSolidTile(belowRow[c].type) &&
+          belowRow[c].type !== 'dynamite';
+        if (!isFloorSpot) {
+          c++;
+          continue;
+        }
+        const spanStart = c;
+        while (
+          c < GRID_COLS - 1 &&
+          canOccupyFloor(row[c]) &&
+          isSolidTile(belowRow[c].type) &&
+          belowRow[c].type !== 'dynamite'
+        ) {
+          c++;
+        }
+        const spanLen = c - spanStart;
+        const spawnChance =
+          stratum === 'hollow_earth' && spanLen >= 4 ? 0.36 : spanLen >= 4 ? 0.3 : 0.24;
+
+        for (let sc = spanStart; sc < c; sc++) {
+          if (this.critters.length >= MAX_CRITTERS) return;
+          if (Math.random() < spawnChance) {
+            this.critters.push({
+              x: sc * TILE_SIZE + TILE_SIZE * (0.3 + Math.random() * 0.4),
+              y: (r + 1) * TILE_SIZE,
+              vx: 0,
+              vy: 0,
+              dir: Math.random() < 0.5 ? -1 : 1,
+              kind: spec.kind,
+              speed: spec.speed * (0.85 + Math.random() * 0.3),
+              phase: Math.random() * Math.PI * 2,
+              squishColor: spec.squishColor,
+            });
+            sc += 2; // Space out wildlife across wide caverns cleanly
+          }
+        }
+      }
+    }
+  }
+
+  private maybeUnearthCritter(row: number, col: number): void {
+    if (this.critters.length >= 85) return;
+    if (row < SURFACE_GROUND_ROW + 2) return;
+    if (Math.random() >= 0.095) return;
+
+    const spawnX = col * TILE_SIZE + TILE_SIZE / 2;
+    let spawnY = (row + 1) * TILE_SIZE - 4;
+    if (this.isBoxOverlappingSubCells(spawnX - 7, spawnY - 13, spawnX + 7, spawnY - 2)) {
+      const midY = row * TILE_SIZE + TILE_SIZE * 0.65;
+      if (this.isBoxOverlappingSubCells(spawnX - 7, midY - 13, spawnX + 7, midY - 2)) {
+        return;
+      }
+      spawnY = midY;
+    }
+
+    const depthMeters = Math.max(0, row - (SURFACE_GROUND_ROW - 1));
+    const stratum = this.generator.getStratumForDepth(depthMeters);
+    const spec = this.critterSpecForStratum(stratum);
+    this.critters.push({
+      x: spawnX,
+      y: spawnY,
+      vx: 0,
+      vy: -135,
+      dir: Math.random() < 0.5 ? -1 : 1,
+      kind: spec.kind,
+      speed: spec.speed * (0.9 + Math.random() * 0.25),
+      phase: Math.random() * Math.PI * 2,
+      squishColor: spec.squishColor,
+    });
+  }
+
+  private crushCritter(cr: Critter, verb: string, basePoints = 40): void {
+    if (cr.squishedTimer !== undefined) return;
+    cr.squishedTimer = 0.65;
+    cr.vy = 0;
+
+    soundFx.playCritterStomp();
+    this.shakeAmount = Math.max(this.shakeAmount, 2.4);
+
+    const rushMult = this.goldRushTimer > 0 ? 2 : 1;
+    const gain = basePoints * this.combo * rushMult;
+    this.score += gain;
+    this.combo = Math.min(8, this.combo + 1);
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboTimer = 1.65;
+    this.addGoldRushCharge(1.5);
+
+    this.spawnParticles(cr.x, cr.y - 6, cr.squishColor, 11);
+    this.spawnParticles(cr.x, cr.y - 6, '#e2e8f0', 4);
+    this.addFloatingText(cr.x, cr.y - 20, `${verb} +${gain}`, cr.squishColor);
+  }
+
+  private updateCritters(dt: number, playerDropStomping = false): void {
+    const pLeft = this.player.x;
+    const pRight = this.player.x + PLAYER_WIDTH;
+    const pTop = this.player.y;
+    const pBottom = this.player.y + PLAYER_HEIGHT;
+    const canStomp =
+      playerDropStomping ||
+      this.player.vy > 20 ||
+      !this.player.grounded ||
+      this.goldRushTimer > 0 ||
+      this.isEnlightenedActive();
+
+    for (let i = this.critters.length - 1; i >= 0; i--) {
+      const cr = this.critters[i];
+
+      if (
+        cr.y < this.cameraY - 260 ||
+        (this.mobAlerted && cr.y < this.collapseY - 120)
+      ) {
+        this.critters.splice(i, 1);
+        continue;
+      }
+
+      if (cr.squishedTimer !== undefined) {
+        cr.squishedTimer -= dt;
+        if (cr.squishedTimer <= 0) {
+          this.critters.splice(i, 1);
+        }
+        continue;
+      }
+
+      if (cr.y > this.cameraY + CANVAS_HEIGHT + 280) {
+        continue;
+      }
+
+      // Sub-stepped gravity with ceiling & partial-floor snapping
+      cr.vy = Math.min(460, cr.vy + GRAVITY * 0.72 * dt);
+      const totalDy = cr.vy * dt;
+      const vSteps = Math.max(1, Math.ceil(Math.abs(totalDy) / 6));
+      const stepDy = totalDy / vSteps;
+      let supported = false;
+      for (let st = 0; st < vSteps; st++) {
+        const nextY = cr.y + stepDy;
+        if (stepDy < 0) {
+          if (this.isBoxOverlappingSubCells(cr.x - 8, nextY - 14, cr.x + 8, nextY - 2)) {
+            const ceilSr = Math.floor((nextY - 14) / SUB_SIZE);
+            cr.y = (ceilSr + 1) * SUB_SIZE + 14.1;
+            cr.vy = 0;
+            break;
+          }
+          cr.y = nextY;
+        } else {
+          if (this.isBoxOverlappingSubCells(cr.x - 8, nextY - 1, cr.x + 8, nextY + 1)) {
+            const footSr = Math.floor((nextY + 1) / SUB_SIZE);
+            cr.y = footSr * SUB_SIZE;
+            cr.vy = 0;
+            supported = true;
+            break;
+          }
+          cr.y = nextY;
+        }
+      }
+      if (!supported && cr.vy >= 0) {
+        supported = this.isBoxOverlappingSubCells(cr.x - 8, cr.y, cr.x + 8, cr.y + 1.5);
+      }
+
+      // Sub-stepped horizontal scuttling checking full body box against 13px partial walls & ledges
+      const totalDx = cr.dir * cr.speed * dt;
+      const hSteps = Math.max(1, Math.ceil(Math.abs(totalDx) / 5));
+      const stepDx = totalDx / hSteps;
+      for (let st = 0; st < hSteps; st++) {
+        const nextX = Math.max(
+          TILE_SIZE + 10,
+          Math.min(PLAYFIELD_WIDTH - TILE_SIZE - 10, cr.x + stepDx)
+        );
+        const hitBound =
+          nextX <= TILE_SIZE + 10.5 || nextX >= PLAYFIELD_WIDTH - TILE_SIZE - 10.5;
+        const wallAhead = this.isBoxOverlappingSubCells(
+          nextX - 9,
+          cr.y - 14,
+          nextX + 9,
+          cr.y - 2
+        );
+        const ledgeAhead =
+          !supported ||
+          this.isBoxOverlappingSubCells(
+            nextX + cr.dir * 8 - 2,
+            cr.y + 0.5,
+            nextX + cr.dir * 8 + 2,
+            cr.y + 4
+          );
+
+        if (hitBound || wallAhead || !ledgeAhead) {
+          cr.dir = cr.dir === 1 ? -1 : 1;
+          break;
+        }
+        cr.x = nextX;
+      }
+      cr.phase += dt * (cr.speed * 0.16);
+
+      // Rick drop-stomping onto a critter crushes/crumps it to bits!
+      if (
+        canStomp &&
+        cr.vy >= -25 &&
+        pRight > cr.x - 13 &&
+        pLeft < cr.x + 13 &&
+        pBottom >= cr.y - 18 &&
+        pTop <= cr.y + 4
+      ) {
+        this.crushCritter(cr, cr.kind === 'glow_grub' ? 'SQUISH!' : 'CRUMPED!', 40);
+        if (this.controls.up && this.player.vy > 0) {
+          this.player.vy = -310;
+          this.player.grounded = false;
+        }
+      }
+    }
   }
 
   private updateEffects(dt: number): void {
@@ -3968,6 +4354,7 @@ export class DiggerGameEngine {
       floatingTexts: this.floatingTexts,
       fallingRubble: this.fallingRubble,
       fallingPickups: this.fallingPickups,
+      critters: this.critters,
       nearEscapeHatch: this.nearEscapeHatch,
       depthMeters,
       bestDepthMeters: this.initialBestDepth >= 20 ? this.initialBestDepth : 0,

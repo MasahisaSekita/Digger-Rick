@@ -1,9 +1,9 @@
 import {
+  canRenderEmptyDecor,
   drawObsidianTile,
-  drawSolidRuinDecor,
+  drawSolidEarthDecor,
   drawTileDecor,
   hashTileDecor,
-  requiresFloorForEmptyDecor,
 } from './tileDecor';
 import {
   CANVAS_HEIGHT,
@@ -82,11 +82,18 @@ function isOpenCavernTile(type: Tile['type'] | undefined): boolean {
 function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
   if (rows[r]?.[c]?.playerDug) return false;
   let openNeighbors = 0;
-  if (isOpenCavernTile(rows[r - 1]?.[c]?.type)) openNeighbors++;
-  if (isOpenCavernTile(rows[r + 1]?.[c]?.type)) openNeighbors++;
-  if (c > 0 && isOpenCavernTile(rows[r]?.[c - 1]?.type)) openNeighbors++;
-  if (c < GRID_COLS - 1 && isOpenCavernTile(rows[r]?.[c + 1]?.type)) openNeighbors++;
-  return openNeighbors < 3;
+  let solidNeighbors = 0;
+  const neighbors = [
+    rows[r - 1]?.[c]?.type,
+    rows[r + 1]?.[c]?.type,
+    c > 0 ? rows[r]?.[c - 1]?.type : undefined,
+    c < GRID_COLS - 1 ? rows[r]?.[c + 1]?.type : undefined,
+  ];
+  for (const nbType of neighbors) {
+    if (isOpenCavernTile(nbType)) openNeighbors++;
+    if (nbType && isMergeableEarth(nbType)) solidNeighbors++;
+  }
+  return solidNeighbors >= 2 && openNeighbors < 3;
 }
 
 function isBuriedCollectible(rows: Tile[][], r: number, c: number, tile: Tile | undefined): boolean {
@@ -254,7 +261,7 @@ function hashTerrainRegion(
         (t.playerDug ? 1 : 0) |
         (t.fuseTimer !== undefined ? 2 : 0) |
         (t.hp < t.maxHp ? 4 : 0);
-      const decorCode = hashTileDecor(t.decor);
+      const decorCode = hashTileDecor(t.decor, t.decorFlip);
       const val1 = (code << 20) | ((t.variant & 0xf) << 16) | (mask & 0xffff);
       const val2 =
         (decorCode << 22) | (flags << 18) | (code << 10) | (mask ^ ((t.variant & 0xff) * 131));
@@ -805,6 +812,9 @@ function renderWorldScene(
 
   // 5b. Freed pickups tumbling/falling to the bottom of blast craters
   drawFallingPickups(ctx, state, goldRushIntensity);
+
+  // 5b2. Scuttling & squished biome wildlife critters
+  drawCritters(ctx, state);
 
   // 5c. In-world Personal Best Depth banner line
   drawBestDepthBanner(ctx, state);
@@ -2473,7 +2483,8 @@ function drawTunnelCornerFillets(
     n.left &&
     effectiveEarthKind(rows, r - 1, c) !== null &&
     isVisualSubSolid(rows, baseSr - 1, baseSc) &&
-    isVisualSubSolid(rows, baseSr, baseSc - 1)
+    isVisualSubSolid(rows, baseSr, baseSc - 1) &&
+    isVisualSubSolid(rows, baseSr - 1, baseSc - 1)
   ) {
     drawWedge(
       x,
@@ -2491,7 +2502,8 @@ function drawTunnelCornerFillets(
     n.right &&
     effectiveEarthKind(rows, r - 1, c) !== null &&
     isVisualSubSolid(rows, baseSr - 1, baseSc + SUB_RES - 1) &&
-    isVisualSubSolid(rows, baseSr, baseSc + SUB_RES)
+    isVisualSubSolid(rows, baseSr, baseSc + SUB_RES) &&
+    isVisualSubSolid(rows, baseSr - 1, baseSc + SUB_RES)
   ) {
     drawWedge(
       x + s,
@@ -2509,7 +2521,8 @@ function drawTunnelCornerFillets(
     n.left &&
     effectiveEarthKind(rows, r + 1, c) !== null &&
     isVisualSubSolid(rows, baseSr + SUB_RES, baseSc) &&
-    isVisualSubSolid(rows, baseSr + SUB_RES - 1, baseSc - 1)
+    isVisualSubSolid(rows, baseSr + SUB_RES - 1, baseSc - 1) &&
+    isVisualSubSolid(rows, baseSr + SUB_RES, baseSc - 1)
   ) {
     drawWedge(
       x,
@@ -2527,7 +2540,8 @@ function drawTunnelCornerFillets(
     n.right &&
     effectiveEarthKind(rows, r + 1, c) !== null &&
     isVisualSubSolid(rows, baseSr + SUB_RES, baseSc + SUB_RES - 1) &&
-    isVisualSubSolid(rows, baseSr + SUB_RES - 1, baseSc + SUB_RES)
+    isVisualSubSolid(rows, baseSr + SUB_RES - 1, baseSc + SUB_RES) &&
+    isVisualSubSolid(rows, baseSr + SUB_RES, baseSc + SUB_RES)
   ) {
     drawWedge(
       x + s,
@@ -3543,14 +3557,16 @@ function drawSubCellEarth(
       if (((mask >> (sr * SUB_RES + sc)) & 1) === 0) {
         allSolidAndFlush = false;
         const f = 5.5;
-        if (topS && leftS) pushFillet(sx, sy, sx + f, sy, sx, sy + f);
-        if (topS && rightS) {
+        if (topS && leftS && isVisualSubSolid(rows, globalSr - 1, globalSc - 1)) {
+          pushFillet(sx, sy, sx + f, sy, sx, sy + f);
+        }
+        if (topS && rightS && isVisualSubSolid(rows, globalSr - 1, globalSc + 1)) {
           pushFillet(sx + SUB_SIZE, sy, sx + SUB_SIZE - f, sy, sx + SUB_SIZE, sy + f);
         }
-        if (botS && leftS) {
+        if (botS && leftS && isVisualSubSolid(rows, globalSr + 1, globalSc - 1)) {
           pushFillet(sx, sy + SUB_SIZE, sx + f, sy + SUB_SIZE, sx, sy + SUB_SIZE - f);
         }
-        if (botS && rightS) {
+        if (botS && rightS && isVisualSubSolid(rows, globalSr + 1, globalSc + 1)) {
           pushFillet(
             sx + SUB_SIZE,
             sy + SUB_SIZE,
@@ -3616,7 +3632,14 @@ function drawSubCellEarth(
       // Fast path when all 16 sub-cells are solid and touching solid neighbors
       ctx.fillStyle = baseColor;
       ctx.fillRect(x - 0.4, y - 0.4, TILE_SIZE + 0.8, TILE_SIZE + 0.8);
-      drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
+      if (tile.decor === 'obsidian') {
+        drawObsidianTile(ctx, x, y, TILE_SIZE, subHash);
+      } else {
+        drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
+        if (tile.decor) {
+          drawSolidEarthDecor(ctx, tile.decor, x, y, TILE_SIZE, tile.decorFlip);
+        }
+      }
       drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, TILE_SIZE);
       return;
     }
@@ -3686,7 +3709,14 @@ function drawSubCellEarth(
       ctx.fill();
     }
 
-    drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
+    if (tile.decor === 'obsidian') {
+      drawObsidianTile(ctx, x, y, TILE_SIZE, subHash);
+    } else {
+      drawEarthSurfacePattern(ctx, earthType, tile.variant, r, c, x, y, TILE_SIZE);
+      if (tile.decor) {
+        drawSolidEarthDecor(ctx, tile.decor, x, y, TILE_SIZE, tile.decorFlip);
+      }
+    }
     ctx.restore();
 
     ctx.strokeStyle = rimColor;
@@ -4358,11 +4388,23 @@ function drawTile(
       // Concave organic earth fillets at tunnel corners
       drawTunnelCornerFillets(ctx, rows, r, c, x, y, s, n);
       if (tile.decor) {
-        const floorReady =
-          !requiresFloorForEmptyDecor(tile.decor) ||
-          isSolidTile(rows[r + 1]?.[c]?.type ?? 'empty');
+        const below = rows[r + 1]?.[c];
+        const floorReady = canRenderEmptyDecor(
+          tile.decor,
+          below,
+          isSolidTile(below?.type ?? 'empty')
+        );
         if (floorReady) {
-          drawTileDecor(ctx, tile.decor, x, y, s, time, tile.hp < tile.maxHp);
+          drawTileDecor(
+            ctx,
+            tile.decor,
+            x,
+            y,
+            s,
+            time,
+            tile.hp < tile.maxHp,
+            tile.decorFlip
+          );
         }
       }
       return;
@@ -4386,8 +4428,8 @@ function drawTile(
           drawObsidianTile(ctx, x, y, s, hash);
         } else {
           drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
-          if (tile.decor === 'ruins_mural_l' || tile.decor === 'ruins_mural_r') {
-            drawSolidRuinDecor(ctx, tile.decor, x, y, s);
+          if (tile.decor) {
+            drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip);
           }
         }
         drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
@@ -4410,8 +4452,8 @@ function drawTile(
           drawDirtTopCrust(ctx, rows, r, c, x, y, s, tl, tr);
         }
         drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
-        if (tile.decor === 'ruins_mural_l' || tile.decor === 'ruins_mural_r') {
-          drawSolidRuinDecor(ctx, tile.decor, x, y, s);
+        if (tile.decor) {
+          drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip);
         }
       }
       ctx.restore();
@@ -7366,6 +7408,298 @@ function drawFallingPickups(
       drawMoonshineSprite(ctx, 0, 0, isGolden, time, p.y);
     } else if (p.type === 'mushroom') {
       drawMushroomSprite(ctx, 0, 0, 0, time, p.y);
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.critters.length === 0) return;
+  const minY = state.cameraY - 90;
+  const maxY = state.cameraY + CANVAS_HEIGHT + 90;
+  const minX = state.cameraX - 90;
+  const maxX = state.cameraX + CANVAS_WIDTH + 90;
+  const t = state.time;
+
+  for (const cr of state.critters) {
+    if (cr.y < minY || cr.y > maxY || cr.x < minX || cr.x > maxX) continue;
+    const sx = cr.x - state.cameraX;
+    const sy = cr.y - state.cameraY;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+
+    if (cr.squishedTimer !== undefined) {
+      // Comic flattened bug splat on the tunnel floor
+      const fade = Math.min(1, cr.squishedTimer / 0.22);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = cr.squishColor;
+      ctx.beginPath();
+      ctx.ellipse(0, -2.2, 13.5, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-6, -2.5, 2.2, 1.1, 0, 0, Math.PI * 2);
+      ctx.ellipse(7, -1.8, 2.6, 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
+    const hop = Math.abs(Math.sin(cr.phase * 2.2)) * 1.9;
+    ctx.translate(0, -hop);
+    ctx.scale(cr.dir, 1);
+
+    switch (cr.kind) {
+      case 'mole': {
+        // Furry brown burrowing mole with pink star-snout & digging claws
+        ctx.fillStyle = '#5c4033';
+        ctx.strokeStyle = '#291a11';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -6.5, 10.5, 7, 0, Math.PI, Math.PI * 2);
+        ctx.lineTo(10.5, -1);
+        ctx.lineTo(-10.5, -1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Pink digging nose & front shovel claws
+        ctx.fillStyle = '#f9a8d4';
+        ctx.beginPath();
+        ctx.arc(10.5, -4.5, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(4, -2.2, 4.5, 2.2);
+        ctx.fillRect(-5, -2.2, 3.5, 2.2);
+
+        // Squinting mole eye & whisker twitch
+        ctx.strokeStyle = '#1c1917';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(4.5, -7.2);
+        ctx.lineTo(7.2, -6.6);
+        ctx.stroke();
+        break;
+      }
+
+      case 'sewer_rat': {
+        // Scurrying clay-mains rat with whipping pink tail & ear
+        const tailWag = Math.sin(cr.phase * 3.5) * 2.5;
+        ctx.strokeStyle = '#fda4af';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-8, -4.5);
+        ctx.quadraticCurveTo(-14, -7 + tailWag, -18, -3 - tailWag * 0.5);
+        ctx.stroke();
+
+        ctx.fillStyle = '#64748b';
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.ellipse(0, -5, 9.5, 5.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Pink ear, dark eye & pointed pink nose
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.arc(3.5, -9.2, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.arc(9.8, -4.6, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(6, -6.2, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'scarab': {
+        // Iridescent teal-emerald Crypt Scarab Beetle with scurrying legs
+        const legShift = Math.sin(cr.phase * 4.5) * 1.4;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.4;
+        for (const lx of [-5, 0, 5]) {
+          ctx.beginPath();
+          ctx.moveTo(lx, -3);
+          ctx.lineTo(lx + legShift, 0);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#0f766e';
+        ctx.strokeStyle = '#042f2e';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -6, 10, 5.6, 0, Math.PI, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Metallic jade shell glint + glowing amber beetle eye
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.ellipse(-1.5, -8.8, 5, 1.5, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(7.5, -5.2, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'rock_crab': {
+        // Bedrock Crag Crab with purple crystal flecks & snapping front pincer
+        const pinch = Math.abs(Math.sin(cr.phase * 3.2)) * 0.45;
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.5;
+        for (const lx of [-7, -3, 2, 6]) {
+          ctx.beginPath();
+          ctx.moveTo(lx, -3);
+          ctx.lineTo(lx + (lx < 0 ? -1.5 : 1.5), 0);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#475569';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-10, -3);
+        ctx.lineTo(-7, -10);
+        ctx.lineTo(1, -12);
+        ctx.lineTo(9, -8);
+        ctx.lineTo(10, -3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Crystal shard glint + raised snapping claw
+        ctx.fillStyle = '#c084fc';
+        ctx.beginPath();
+        ctx.moveTo(-2, -10.5);
+        ctx.lineTo(1, -14.5);
+        ctx.lineTo(3.5, -9.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(10.5, -7.5, 3, -0.3 - pinch, Math.PI * 1.4 + pinch);
+        ctx.lineTo(10.5, -7.5);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+
+      case 'clockwork_bug': {
+        // Ancient Ruins golden brass automaton scarab with spinning wind-up key
+        ctx.fillStyle = '#b45309';
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -6, 10, 5.8, 0, Math.PI, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-6, -8.5, 9, 2.4);
+        // Rotating wind-up key on top
+        const keyW = Math.max(1.2, Math.abs(Math.cos(t * 6 + cr.x * 0.05)) * 4.5);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-2, -11.5);
+        ctx.lineTo(-2, -16);
+        ctx.stroke();
+        ctx.strokeRect(-2 - keyW, -19, keyW * 2, 3.2);
+
+        // Glowing turquoise optic lens
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.arc(7.5, -5.5, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'glow_grub': {
+        // Bioluminescent Hollow Earth grub / spore slug with glowing spots
+        const halo = ctx.createRadialGradient(0, -6, 2, 0, -6, 16);
+        halo.addColorStop(0, 'rgba(45, 212, 191, 0.35)');
+        halo.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, -6, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        const wiggle = Math.sin(cr.phase * 3) * 1.4;
+        const segments = [
+          { ox: -7, oy: -4 + wiggle * 0.5, rad: 3.8, col: '#0f766e' },
+          { ox: -1.5, oy: -5.4 - wiggle * 0.4, rad: 4.5, col: '#14b8a6' },
+          { ox: 4.5, oy: -4.8 + wiggle * 0.3, rad: 4.8, col: '#2dd4bf' },
+        ];
+        for (const seg of segments) {
+          ctx.fillStyle = seg.col;
+          ctx.strokeStyle = '#042f2e';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(seg.ox, seg.oy, seg.rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        // Glowing violet spots & antennae
+        ctx.fillStyle = '#e879f9';
+        ctx.beginPath();
+        ctx.arc(-1.5, -7.2 - wiggle * 0.4, 1.3, 0, Math.PI * 2);
+        ctx.arc(-6.8, -5.5 + wiggle * 0.5, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#99f6e4';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(6.5, -8.5);
+        ctx.lineTo(9.5, -12.5);
+        ctx.stroke();
+        break;
+      }
+
+      case 'magma_imp': {
+        // Infernal Core brimstone ember-mite with twin horns & fiery eyes
+        ctx.fillStyle = '#450a0a';
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -6, 9.5, 6.2, 0, Math.PI, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing crimson/amber horns
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(1, -11.5);
+        ctx.lineTo(-1.5, -16.5);
+        ctx.lineTo(4, -12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(5.5, -11);
+        ctx.lineTo(8.5, -15.5);
+        ctx.lineTo(8, -9.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Blazing yellow eye + ember legs
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(6, -6, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(-5, -2, 2.5, 2.2);
+        ctx.fillRect(3, -2, 2.5, 2.2);
+        break;
+      }
     }
 
     ctx.restore();

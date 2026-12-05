@@ -788,8 +788,9 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
   const mood = resolveMood(props);
   const theme = MOOD_THEME[mood];
   const isGold = props.goldRushTimer > 0 && mood !== 'dead';
-  const needsAnimation =
-    (mood !== 'normal' && mood !== 'dead') || isGold;
+  const hasTarFade = props.tarBlindTimer > 0 && mood !== 'dead';
+  const needsContinuousAnim =
+    (mood !== 'normal' && mood !== 'dead') || isGold || hasTarFade;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -797,31 +798,55 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
     if (ctx) {
       drawPortraitFrame(ctx, propsRef.current, performance.now() * 0.001);
     }
-    if (!needsAnimation) return;
 
-    let rafId = 0;
-    let lastDraw = performance.now();
-    const tick = (now: number) => {
-      if (now - lastDraw >= 42) {
-        lastDraw = now;
-        const c = canvasRef.current;
-        const cctx = c?.getContext('2d');
-        if (cctx) {
-          drawPortraitFrame(cctx, propsRef.current, now * 0.001);
+    if (needsContinuousAnim) {
+      let rafId = 0;
+      let lastDraw = performance.now();
+      const tick = (now: number) => {
+        if (now - lastDraw >= 42) {
+          lastDraw = now;
+          const c = canvasRef.current;
+          const cctx = c?.getContext('2d');
+          if (cctx) {
+            drawPortraitFrame(cctx, propsRef.current, now * 0.001);
+          }
         }
-      }
+        rafId = requestAnimationFrame(tick);
+      };
       rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+      return () => cancelAnimationFrame(rafId);
+    }
+
+    // Normal state: schedule redraws right on the 3.9s blink edges instead of staying frozen
+    if (mood === 'normal') {
+      let timerId = 0;
+      const scheduleNextBlinkStep = () => {
+        const nowSec = performance.now() * 0.001;
+        const cyclePos = nowSec % 3.9;
+        const waitMs =
+          cyclePos <= 3.74
+            ? Math.max(16, Math.ceil((3.76 - cyclePos) * 1000))
+            : Math.max(16, Math.ceil((3.92 - cyclePos) * 1000));
+        timerId = window.setTimeout(() => {
+          const c = canvasRef.current;
+          const cctx = c?.getContext('2d');
+          if (cctx) {
+            drawPortraitFrame(cctx, propsRef.current, performance.now() * 0.001);
+          }
+          scheduleNextBlinkStep();
+        }, waitMs);
+      };
+      scheduleNextBlinkStep();
+      return () => window.clearTimeout(timerId);
+    }
   }, [
-    needsAnimation,
+    needsContinuousAnim,
     mood,
     isGold,
+    hasTarFade,
     props.enlightenedChain,
     props.moonshineGrace,
     props.flinchTimer > 0,
-    props.tarBlindTimer > 0,
     props.sharpEdgeTimer > 0,
   ]);
 
