@@ -841,6 +841,15 @@ export class WorldGenerator {
         if (row[col].type === 'boulder' && !isPassableOrBreakable(this.prevRow[col].type)) {
           row[col] = createTile(this.baseFillForStratum(stratum), this.rng);
         }
+        // Never leave an ungrounded coffin in prevRow hanging above open air
+        if (
+          col > 0 &&
+          col < GRID_COLS - 1 &&
+          this.prevRow[col].type === 'coffin' &&
+          !isSolidTile(row[col].type)
+        ) {
+          this.prevRow[col] = createTile('empty', this.rng);
+        }
       }
       this.enforceNoPocketTraps(this.prevRow, row, stratum);
     }

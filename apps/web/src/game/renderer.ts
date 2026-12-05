@@ -4669,11 +4669,11 @@ function drawTile(
         r >= 150 ? [0, 2, 3, 3, 4, 4] : r >= 60 ? [0, 1, 2, 3, 4] : [0, 0, 1, 1, 2, 3];
       const coffinStyle = pool[cHash % pool.length];
 
-      // Burial orientation: upright, slight tilts, horizontal, or steep diagonal
+      // Burial orientation: tilted/angled when encased inside dirt walls, flat/grounded when resting in open air
       const orientIdx = (cHash >>> 4) % 6;
       const diagSign = ((cHash >>> 7) & 1) === 1 ? 1 : -1;
-      const angle =
-        orientIdx <= 1
+      const angle = buried
+        ? orientIdx <= 1
           ? 0
           : orientIdx === 2
           ? -0.34
@@ -4681,8 +4681,16 @@ function drawTile(
           ? 0.34
           : orientIdx === 4
           ? (Math.PI / 2) * diagSign
-          : 0.78 * diagSign;
-      const fitScale = orientIdx <= 1 ? 1 : orientIdx === 4 ? 0.91 : 0.94;
+          : 0.78 * diagSign
+        : (Math.PI / 2) * diagSign;
+      const fitScale = buried
+        ? orientIdx <= 1
+          ? 1
+          : orientIdx === 4
+          ? 0.91
+          : 0.94
+        : 0.92;
+      const groundShiftY = buried ? 0 : 9;
 
       const traceCoffinBody = (pad = 0) => {
         ctx.beginPath();
@@ -4695,8 +4703,16 @@ function drawTile(
         ctx.closePath();
       };
 
+      if (!buried) {
+        // Grounded floor shadow directly beneath exposed coffins resting on tunnel/cavern floors
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+        ctx.beginPath();
+        ctx.ellipse(cx, y + s - 2.5, 20, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.save();
-      ctx.translate(cx, midY);
+      ctx.translate(cx, midY + groundShiftY);
       ctx.rotate(angle);
       ctx.scale(fitScale, fitScale);
       ctx.translate(-cx, -midY);

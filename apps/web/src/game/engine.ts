@@ -62,6 +62,7 @@ import {
   getSteamJetReachPx,
   getSteamPipeActiveDirections,
   isBrushCarvableTile,
+  isBuriedInStratum,
   isDestructibleTile,
   isEarthTileType,
   isPointInShovelSweep,
@@ -1506,6 +1507,7 @@ export class DiggerGameEngine {
               if (firstCarve && isEarthTileType(tile.type)) {
                 this.maybeUnearthCritter(r, c);
               }
+              this.collapseFloatingCoffinsInRegion(r - 1, r, c - 1, c + 1);
             }
           }
         } else if (this.canDigTile(tile.type)) {
@@ -1768,6 +1770,8 @@ export class DiggerGameEngine {
     if (!tile.playerDug && isEarthTileType(tile.type)) {
       this.maybeUnearthCritter(row, col);
     }
+
+    this.collapseFloatingCoffinsInRegion(row - 1, row + 1, col - 1, col + 1);
   }
 
   private collectPickup(
@@ -2024,6 +2028,70 @@ export class DiggerGameEngine {
           goldRushBonus: tile.goldRushBonus,
           goldRushOriginalType: tile.goldRushOriginalType,
         });
+      }
+    }
+  }
+
+  private collapseFloatingCoffinsInRegion(
+    minRow: number,
+    maxRow: number,
+    minCol: number,
+    maxCol: number
+  ): void {
+    const rStart = Math.max(SURFACE_GROUND_ROW, minRow);
+    const rEnd = Math.min(this.rows.length - 2, maxRow);
+    const cStart = Math.max(1, minCol);
+    const cEnd = Math.min(GRID_COLS - 2, maxCol);
+
+    // Scan bottom-up so stacked or newly unbacked coffins settle/collapse in order
+    for (let r = rEnd; r >= rStart; r--) {
+      const row = this.rows[r];
+      const belowRow = this.rows[r + 1];
+      if (!row || !belowRow) continue;
+
+      for (let c = cStart; c <= cEnd; c++) {
+        const tile = row[c];
+        if (!tile || tile.type !== 'coffin') continue;
+        if (isBuriedInStratum(this.rows, r, c)) continue;
+
+        const hasFloorSupport = this.isBoxOverlappingSubCells(
+          c * TILE_SIZE + 10,
+          (r + 1) * TILE_SIZE,
+          c * TILE_SIZE + TILE_SIZE - 10,
+          (r + 1) * TILE_SIZE + 2,
+          true
+        );
+        if (hasFloorSupport) continue;
+
+        const cx = c * TILE_SIZE + TILE_SIZE / 2;
+        const cy = r * TILE_SIZE + TILE_SIZE / 2;
+        row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+
+        const belowTile = belowRow[c];
+        const floorBelow = this.rows[r + 2]?.[c];
+        const canDropOneRow =
+          belowTile?.type === 'empty' &&
+          floorBelow &&
+          isSolidTile(floorBelow.type) &&
+          this.isBoxOverlappingSubCells(
+            c * TILE_SIZE + 10,
+            (r + 2) * TILE_SIZE,
+            c * TILE_SIZE + TILE_SIZE - 10,
+            (r + 2) * TILE_SIZE + 2,
+            true
+          );
+
+        if (canDropOneRow) {
+          belowRow[c] = { ...tile };
+          this.spawnParticles(cx, cy + TILE_SIZE * 0.5, '#73411f', 6);
+          soundFx.playDig('wood');
+        } else {
+          this.coffinsSmashed++;
+          this.score += 50;
+          this.spawnParticles(cx, cy, '#73411f', 10);
+          soundFx.playDig('wood');
+          this.addFloatingText(cx, cy, 'COFFIN COLLAPSED! +50', '#ca8a04');
+        }
       }
     }
   }
@@ -2435,6 +2503,7 @@ export class DiggerGameEngine {
             } else if (above && isPickupTileType(above.type)) {
               this.releaseUnsupportedPickupsInRegion(r - 1, r - 1, c, c, false);
             }
+            this.collapseFloatingCoffinsInRegion(r - 1, r, c - 1, c + 1);
           }
         }
 
@@ -3163,6 +3232,12 @@ export class DiggerGameEngine {
       true
     );
     this.triggerUnsupportedGravelInRegion(
+      centerRow - 4,
+      centerRow + 3,
+      centerCol - 3,
+      centerCol + 3
+    );
+    this.collapseFloatingCoffinsInRegion(
       centerRow - 4,
       centerRow + 3,
       centerCol - 3,
