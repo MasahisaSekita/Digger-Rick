@@ -30,7 +30,10 @@ import {
   findTopDugOpeningSpan,
   getSteamJetReachPx,
   getSteamPipeActiveDirections,
+  isBuriedCollectible,
+  isBuriedInStratum,
   isEarthTileType,
+  isMergeableEarth,
   isSolidTile,
   isSubCellSolid,
 } from './generator';
@@ -57,60 +60,6 @@ interface NeighborMask {
   bottomType?: Tile['type'];
 }
 
-function isMergeableEarth(type: Tile['type']): boolean {
-  return (
-    isEarthTileType(type) ||
-    type === 'boulder' ||
-    type === 'root' ||
-    type === 'coffin' ||
-    type === 'gravel' ||
-    type === 'dynamite' ||
-    type === 'pipe' ||
-    type === 'steam_pipe'
-  );
-}
-
-function isOpenCavernTile(type: Tile['type'] | undefined): boolean {
-  return (
-    type === 'empty' ||
-    type === 'escape_hatch' ||
-    type === 'crypt_brick' ||
-    type === 'bounce_cap'
-  );
-}
-
-function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
-  if (rows[r]?.[c]?.playerDug) return false;
-  let openNeighbors = 0;
-  let solidNeighbors = 0;
-  const neighbors = [
-    rows[r - 1]?.[c]?.type,
-    rows[r + 1]?.[c]?.type,
-    c > 0 ? rows[r]?.[c - 1]?.type : undefined,
-    c < GRID_COLS - 1 ? rows[r]?.[c + 1]?.type : undefined,
-  ];
-  for (const nbType of neighbors) {
-    if (isOpenCavernTile(nbType)) openNeighbors++;
-    if (nbType && isMergeableEarth(nbType)) solidNeighbors++;
-  }
-  return solidNeighbors >= 2 && openNeighbors < 3;
-}
-
-function isBuriedCollectible(rows: Tile[][], r: number, c: number, tile: Tile | undefined): boolean {
-  if (!tile) return false;
-  if (
-    tile.type !== 'loot' &&
-    tile.type !== 'sharp_edge' &&
-    tile.type !== 'lantern_flare' &&
-    tile.type !== 'bore_bomb' &&
-    tile.type !== 'moonshine' &&
-    tile.type !== 'mushroom'
-  ) {
-    return false;
-  }
-  return isBuriedInStratum(rows, r, c);
-}
-
 function hasEdgeFillForCell(
   rows: Tile[][],
   r: number,
@@ -126,11 +75,7 @@ function hasEdgeFillForCell(
 }
 
 function isVisualSubSolid(rows: Tile[][], subRow: number, subCol: number): boolean {
-  if (isSubCellSolid(rows, subRow, subCol)) return true;
-  if (subRow < 0 || subCol < 0 || subCol >= GRID_COLS * SUB_RES) return false;
-  const macroRow = Math.floor(subRow / SUB_RES);
-  const macroCol = Math.floor(subCol / SUB_RES);
-  return isBuriedCollectible(rows, macroRow, macroCol, rows[macroRow]?.[macroCol]);
+  return isSubCellSolid(rows, subRow, subCol, true);
 }
 
 function isPartiallyCarvedTile(tile: Tile | undefined): boolean {

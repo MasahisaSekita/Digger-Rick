@@ -1967,7 +1967,8 @@ export class DiggerGameEngine {
     left: number,
     top: number,
     right: number,
-    bottom: number
+    bottom: number,
+    includeBuriedCollectibles = false
   ): boolean {
     const srFrom = Math.max(0, Math.floor(top / SUB_SIZE));
     const srTo = Math.min(this.rows.length * SUB_RES - 1, Math.floor(bottom / SUB_SIZE));
@@ -1975,7 +1976,7 @@ export class DiggerGameEngine {
     const scTo = Math.min(GRID_COLS * SUB_RES - 1, Math.floor(right / SUB_SIZE));
     for (let sr = srFrom; sr <= srTo; sr++) {
       for (let sc = scFrom; sc <= scTo; sc++) {
-        if (isSubCellSolid(this.rows, sr, sc)) return true;
+        if (isSubCellSolid(this.rows, sr, sc, includeBuriedCollectibles)) return true;
       }
     }
     return false;
@@ -2582,7 +2583,8 @@ export class DiggerGameEngine {
               Math.min(p.x, pxCenter),
               Math.min(p.y, pyCenter),
               Math.max(p.x, pxCenter),
-              Math.max(p.y, pyCenter)
+              Math.max(p.y, pyCenter),
+              true
             )
           ) {
             this.fallingPickups.splice(i, 1);
@@ -2600,12 +2602,12 @@ export class DiggerGameEngine {
           let moved = false;
           for (let st = 0; st < subSteps; st++) {
             const tryX = Math.max(TILE_SIZE + 8, Math.min(PLAYFIELD_WIDTH - TILE_SIZE - 8, p.x + stepDx));
-            if (!this.isBoxOverlappingSubCells(tryX - 5, p.y - 5, tryX + 5, p.y + 5)) {
+            if (!this.isBoxOverlappingSubCells(tryX - 5, p.y - 5, tryX + 5, p.y + 5, true)) {
               p.x = tryX;
               moved = true;
             }
             const tryY = Math.min(maxWorldY, p.y + stepDy);
-            if (!this.isBoxOverlappingSubCells(p.x - 5, tryY - 5, p.x + 5, tryY + 5)) {
+            if (!this.isBoxOverlappingSubCells(p.x - 5, tryY - 5, p.x + 5, tryY + 5, true)) {
               p.y = tryY;
               moved = true;
             }
@@ -2625,14 +2627,15 @@ export class DiggerGameEngine {
         p.x - 7,
         p.y + 15,
         p.x + 7,
-        p.y + 16
+        p.y + 16,
+        true
       );
 
       if (!supported || p.vy < 0) {
         p.settled = false;
         p.vy = Math.min(580, p.vy + 980 * dt);
 
-        // Sub-stepped horizontal drift with full-box wall bounce (blocks tunneling through 13px sub-walls)
+        // Sub-stepped horizontal drift with leading-edge wall bounce
         if (Math.abs(p.vx) > 0.5) {
           const totalDx = p.vx * dt;
           const hSteps = Math.max(1, Math.ceil(Math.abs(totalDx) / 6));
@@ -2644,9 +2647,11 @@ export class DiggerGameEngine {
             );
             const hitBorder =
               nextX <= TILE_SIZE + 10.5 || nextX >= PLAYFIELD_WIDTH - TILE_SIZE - 10.5;
+            const leadLeft = stepDx > 0 ? p.x : nextX - 8;
+            const leadRight = stepDx > 0 ? nextX + 8 : p.x;
             if (
               hitBorder ||
-              this.isBoxOverlappingSubCells(nextX - 8, p.y - 11, nextX + 8, p.y + 13)
+              this.isBoxOverlappingSubCells(leadLeft, p.y - 11, leadRight, p.y + 13, true)
             ) {
               p.vx = -p.vx * 0.35;
               break;
@@ -2664,7 +2669,7 @@ export class DiggerGameEngine {
         for (let st = 0; st < vSteps; st++) {
           const nextY = Math.min(maxWorldY, p.y + stepDy);
           if (stepDy < 0) {
-            if (this.isBoxOverlappingSubCells(p.x - 7, nextY - 12, p.x + 7, nextY + 11)) {
+            if (this.isBoxOverlappingSubCells(p.x - 7, nextY - 12, p.x + 7, nextY - 2, true)) {
               const ceilSr = Math.floor((nextY - 12) / SUB_SIZE);
               p.y = (ceilSr + 1) * SUB_SIZE + 12.1;
               p.vy = 0;
@@ -2672,7 +2677,7 @@ export class DiggerGameEngine {
             }
             p.y = nextY;
           } else {
-            if (this.isBoxOverlappingSubCells(p.x - 7, nextY + 13, p.x + 7, nextY + 15)) {
+            if (this.isBoxOverlappingSubCells(p.x - 7, nextY + 13, p.x + 7, nextY + 15, true)) {
               const landSr = Math.floor((nextY + 15) / SUB_SIZE);
               p.y = landSr * SUB_SIZE - 15;
               p.vy = 0;
@@ -3493,9 +3498,33 @@ export class DiggerGameEngine {
         for (let sc = spanStart; sc < c; sc++) {
           if (this.critters.length >= MAX_CRITTERS) return;
           if (Math.random() < spawnChance) {
+            const rawX = sc * TILE_SIZE + TILE_SIZE * (0.3 + Math.random() * 0.4);
+            const spawnX = Math.max(
+              spanStart * TILE_SIZE + 13,
+              Math.min(c * TILE_SIZE - 13, rawX)
+            );
+            const spawnY = (r + 1) * TILE_SIZE;
+            if (
+              this.isBoxOverlappingSubCells(
+                spawnX - 11,
+                spawnY - 14,
+                spawnX + 11,
+                spawnY - 2,
+                true
+              ) ||
+              !this.isBoxOverlappingSubCells(
+                spawnX - 6,
+                spawnY + 0.2,
+                spawnX + 6,
+                spawnY + 2,
+                true
+              )
+            ) {
+              continue;
+            }
             this.critters.push({
-              x: sc * TILE_SIZE + TILE_SIZE * (0.3 + Math.random() * 0.4),
-              y: (r + 1) * TILE_SIZE,
+              x: spawnX,
+              y: spawnY,
               vx: 0,
               vy: 0,
               dir: Math.random() < 0.5 ? -1 : 1,
@@ -3518,9 +3547,9 @@ export class DiggerGameEngine {
 
     const spawnX = col * TILE_SIZE + TILE_SIZE / 2;
     let spawnY = (row + 1) * TILE_SIZE - 4;
-    if (this.isBoxOverlappingSubCells(spawnX - 7, spawnY - 13, spawnX + 7, spawnY - 2)) {
+    if (this.isBoxOverlappingSubCells(spawnX - 11, spawnY - 14, spawnX + 11, spawnY - 2, true)) {
       const midY = row * TILE_SIZE + TILE_SIZE * 0.65;
-      if (this.isBoxOverlappingSubCells(spawnX - 7, midY - 13, spawnX + 7, midY - 2)) {
+      if (this.isBoxOverlappingSubCells(spawnX - 11, midY - 14, spawnX + 11, midY - 2, true)) {
         return;
       }
       spawnY = midY;
@@ -3564,6 +3593,7 @@ export class DiggerGameEngine {
   }
 
   private updateCritters(dt: number, playerDropStomping = false): void {
+    const CRITTER_HALF_W = 11;
     const pLeft = this.player.x;
     const pRight = this.player.x + PLAYER_WIDTH;
     const pTop = this.player.y;
@@ -3598,7 +3628,7 @@ export class DiggerGameEngine {
         continue;
       }
 
-      // Sub-stepped gravity with ceiling & partial-floor snapping
+      // Sub-stepped gravity checking strictly ceiling above & floor below feet (never adjacent side walls)
       cr.vy = Math.min(460, cr.vy + GRAVITY * 0.72 * dt);
       const totalDy = cr.vy * dt;
       const vSteps = Math.max(1, Math.ceil(Math.abs(totalDy) / 6));
@@ -3607,7 +3637,7 @@ export class DiggerGameEngine {
       for (let st = 0; st < vSteps; st++) {
         const nextY = cr.y + stepDy;
         if (stepDy < 0) {
-          if (this.isBoxOverlappingSubCells(cr.x - 8, nextY - 14, cr.x + 8, nextY - 2)) {
+          if (this.isBoxOverlappingSubCells(cr.x - 8, nextY - 14, cr.x + 8, nextY - 2, true)) {
             const ceilSr = Math.floor((nextY - 14) / SUB_SIZE);
             cr.y = (ceilSr + 1) * SUB_SIZE + 14.1;
             cr.vy = 0;
@@ -3615,8 +3645,8 @@ export class DiggerGameEngine {
           }
           cr.y = nextY;
         } else {
-          if (this.isBoxOverlappingSubCells(cr.x - 8, nextY - 1, cr.x + 8, nextY + 1)) {
-            const footSr = Math.floor((nextY + 1) / SUB_SIZE);
+          if (this.isBoxOverlappingSubCells(cr.x - 7, nextY + 0.1, cr.x + 7, nextY + 1.5, true)) {
+            const footSr = Math.floor((nextY + 1.5) / SUB_SIZE);
             cr.y = footSr * SUB_SIZE;
             cr.vy = 0;
             supported = true;
@@ -3626,33 +3656,59 @@ export class DiggerGameEngine {
         }
       }
       if (!supported && cr.vy >= 0) {
-        supported = this.isBoxOverlappingSubCells(cr.x - 8, cr.y, cr.x + 8, cr.y + 1.5);
+        supported = this.isBoxOverlappingSubCells(cr.x - 7, cr.y + 0.1, cr.x + 7, cr.y + 1.6, true);
       }
 
-      // Sub-stepped horizontal scuttling checking full body box against 13px partial walls & ledges
+      // Gently depenetrate if a side wall/edge was brushing one shoulder before moving
+      const leftPinch = this.isBoxOverlappingSubCells(
+        cr.x - CRITTER_HALF_W,
+        cr.y - 14,
+        cr.x - 2,
+        cr.y - 2,
+        true
+      );
+      const rightPinch = this.isBoxOverlappingSubCells(
+        cr.x + 2,
+        cr.y - 14,
+        cr.x + CRITTER_HALF_W,
+        cr.y - 2,
+        true
+      );
+      if (leftPinch && !rightPinch) {
+        cr.x = Math.min(PLAYFIELD_WIDTH - TILE_SIZE - CRITTER_HALF_W, cr.x + 2);
+      } else if (rightPinch && !leftPinch) {
+        cr.x = Math.max(TILE_SIZE + CRITTER_HALF_W, cr.x - 2);
+      }
+
+      // Sub-stepped horizontal scuttling using leading-edge box against solid & buried blocks
       const totalDx = cr.dir * cr.speed * dt;
       const hSteps = Math.max(1, Math.ceil(Math.abs(totalDx) / 5));
       const stepDx = totalDx / hSteps;
       for (let st = 0; st < hSteps; st++) {
         const nextX = Math.max(
-          TILE_SIZE + 10,
-          Math.min(PLAYFIELD_WIDTH - TILE_SIZE - 10, cr.x + stepDx)
+          TILE_SIZE + CRITTER_HALF_W,
+          Math.min(PLAYFIELD_WIDTH - TILE_SIZE - CRITTER_HALF_W, cr.x + stepDx)
         );
         const hitBound =
-          nextX <= TILE_SIZE + 10.5 || nextX >= PLAYFIELD_WIDTH - TILE_SIZE - 10.5;
+          nextX <= TILE_SIZE + CRITTER_HALF_W + 0.5 ||
+          nextX >= PLAYFIELD_WIDTH - TILE_SIZE - CRITTER_HALF_W - 0.5;
+        const leadLeft = cr.dir > 0 ? cr.x : nextX - CRITTER_HALF_W;
+        const leadRight = cr.dir > 0 ? nextX + CRITTER_HALF_W : cr.x;
         const wallAhead = this.isBoxOverlappingSubCells(
-          nextX - 9,
+          leadLeft,
           cr.y - 14,
-          nextX + 9,
-          cr.y - 2
+          leadRight,
+          cr.y - 2,
+          true
         );
         const ledgeAhead =
           !supported ||
           this.isBoxOverlappingSubCells(
-            nextX + cr.dir * 8 - 2,
+            nextX + cr.dir * 9 - 2,
             cr.y + 0.5,
-            nextX + cr.dir * 8 + 2,
-            cr.y + 4
+            nextX + cr.dir * 9 + 2,
+            cr.y + 4,
+            true
           );
 
         if (hitBound || wallAhead || !ledgeAhead) {

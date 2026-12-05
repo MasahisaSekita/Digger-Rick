@@ -68,14 +68,81 @@ export function isBrushCarvableTile(type: TileType): boolean {
   return isEarthTileType(type);
 }
 
-export function isSubCellSolid(rows: Tile[][], subRow: number, subCol: number): boolean {
+export function isMergeableEarth(type: TileType): boolean {
+  return (
+    isEarthTileType(type) ||
+    type === 'boulder' ||
+    type === 'root' ||
+    type === 'coffin' ||
+    type === 'gravel' ||
+    type === 'dynamite' ||
+    type === 'pipe' ||
+    type === 'steam_pipe'
+  );
+}
+
+export function isOpenCavernTile(type: TileType | undefined): boolean {
+  return (
+    type === 'empty' ||
+    type === 'escape_hatch' ||
+    type === 'crypt_brick' ||
+    type === 'bounce_cap'
+  );
+}
+
+export function isBuriedInStratum(rows: Tile[][], r: number, c: number): boolean {
+  if (rows[r]?.[c]?.playerDug) return false;
+  let openNeighbors = 0;
+  let solidNeighbors = 0;
+  const neighbors = [
+    rows[r - 1]?.[c]?.type,
+    rows[r + 1]?.[c]?.type,
+    c > 0 ? rows[r]?.[c - 1]?.type : undefined,
+    c < GRID_COLS - 1 ? rows[r]?.[c + 1]?.type : undefined,
+  ];
+  for (const nbType of neighbors) {
+    if (isOpenCavernTile(nbType)) openNeighbors++;
+    if (nbType && isMergeableEarth(nbType)) solidNeighbors++;
+  }
+  return solidNeighbors >= 2 && openNeighbors < 3;
+}
+
+export function isBuriedCollectible(
+  rows: Tile[][],
+  r: number,
+  c: number,
+  tile: Tile | undefined
+): boolean {
+  if (!tile) return false;
+  if (
+    tile.type !== 'loot' &&
+    tile.type !== 'sharp_edge' &&
+    tile.type !== 'lantern_flare' &&
+    tile.type !== 'bore_bomb' &&
+    tile.type !== 'moonshine' &&
+    tile.type !== 'mushroom'
+  ) {
+    return false;
+  }
+  return isBuriedInStratum(rows, r, c);
+}
+
+export function isSubCellSolid(
+  rows: Tile[][],
+  subRow: number,
+  subCol: number,
+  includeBuriedCollectibles = false
+): boolean {
   if (subRow < 0) return false;
   if (subCol < 0 || subCol >= GRID_COLS * SUB_RES) return true;
 
   const macroRow = Math.floor(subRow / SUB_RES);
   const macroCol = Math.floor(subCol / SUB_RES);
   const tile = rows[macroRow]?.[macroCol];
-  if (!tile || !isSolidTile(tile.type)) return false;
+  if (!tile) return false;
+  if (!isSolidTile(tile.type)) {
+    return includeBuriedCollectibles && isBuriedCollectible(rows, macroRow, macroCol, tile);
+  }
   if (tile.subMask === undefined) return true;
 
   const sr = subRow - macroRow * SUB_RES;
