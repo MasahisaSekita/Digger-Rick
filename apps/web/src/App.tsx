@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DeathIllustration } from './components/DeathIllustration';
+import { IntroSlideshow } from './components/IntroSlideshow';
 import { FloatingHudBar, LiveRunPanel } from './components/LiveHud';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
@@ -356,6 +357,22 @@ export default function App() {
         e.preventDefault();
       }
 
+      if (hud.phase === 'intro') {
+        if (key === 'escape') {
+          if (!e.repeat) engine.skipIntroToPlay();
+          return;
+        }
+        if (key === 'arrowleft') {
+          if (!e.repeat) engine.prevIntroBeat();
+          return;
+        }
+        if (key === 'enter' || key === ' ' || key === 'arrowright') {
+          if (key === 'enter') e.preventDefault();
+          if (!e.repeat) engine.advanceIntroOrStart();
+          return;
+        }
+      }
+
       if (key === 'p' || key === 'escape') {
         if (!e.repeat) engine.togglePause();
         return;
@@ -369,12 +386,6 @@ export default function App() {
       if (hud.phase === 'title' && (key === 'enter' || key === ' ')) {
         if (key === 'enter') e.preventDefault();
         if (!e.repeat) engine.startIntro();
-        return;
-      }
-
-      if (hud.phase === 'intro' && (key === 'enter' || key === ' ')) {
-        if (key === 'enter') e.preventDefault();
-        if (!e.repeat) engine.advanceIntroOrStart();
         return;
       }
 
@@ -577,41 +588,15 @@ export default function App() {
             </div>
           )}
 
-          {/* Quick Noir Intro Overlay */}
+          {/* Noir Intro Cinematic Slideshow */}
           {hud.phase === 'intro' && (
-            <div className="overlay-backdrop">
-              <div className="noir-card">
-                <span className="title-badge">11:48 PM • St. Jude&apos;s Cemetery</span>
-                {hud.introBeat === 0 ? (
-                  <div className="speech-box">
-                    <span className="speech-speaker">Mob Enforcer (Flashlight)</span>
-                    &ldquo;Saw too much, gramps. Keep diggin&apos;—six feet oughta cover it. Try
-                    anything funny and you&apos;re Swiss cheese.&rdquo;
-                  </div>
-                ) : (
-                  <div className="speech-box">
-                    <span className="speech-speaker">Digger Rick</span>
-                    &ldquo;Six feet? Amateur hour. Thirty years on this dirt, I know every root,
-                    coffin, and forgotten drain tunnel underneath.&rdquo;
-                  </div>
-                )}
-
-                <div className="btn-row">
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => engineRef.current?.advanceIntroOrStart()}
-                  >
-                    {hud.introBeat === 0 ? 'Next [Space]' : 'Drop In! [Space]'}
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    onClick={() => engineRef.current?.skipIntroToPlay()}
-                  >
-                    Skip
-                  </button>
-                </div>
-              </div>
-            </div>
+            <IntroSlideshow
+              beat={hud.introBeat}
+              onPrev={() => engineRef.current?.prevIntroBeat()}
+              onNext={() => engineRef.current?.advanceIntroOrStart()}
+              onSelect={(idx) => engineRef.current?.setIntroBeat(idx)}
+              onSkip={() => engineRef.current?.skipIntroToPlay()}
+            />
           )}
 
           {/* Pause Overlay */}

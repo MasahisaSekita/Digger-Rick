@@ -362,12 +362,26 @@ export class DiggerGameEngine {
       return;
     }
     if (this.phase === 'intro') {
-      if (this.introBeat < 1) {
-        this.introBeat = 1;
+      if (this.introBeat < 3) {
+        this.introBeat += 1;
         this.emitHud();
       } else {
         this.beginPlay();
       }
+    }
+  }
+
+  prevIntroBeat(): void {
+    if (this.phase === 'intro' && this.introBeat > 0) {
+      this.introBeat -= 1;
+      this.emitHud();
+    }
+  }
+
+  setIntroBeat(index: number): void {
+    if (this.phase === 'intro') {
+      this.introBeat = Math.max(0, Math.min(3, Math.floor(index)));
+      this.emitHud();
     }
   }
 
