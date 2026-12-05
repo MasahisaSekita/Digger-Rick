@@ -1,6 +1,8 @@
 # Digger Rick API (Phase 2)
 
-Planned ASP.NET Core (.NET) REST API hosted serverlessly on AWS Lambda + API Gateway (HTTP API).
+Planned **Spring Boot (Java)** REST API hosted on AWS (Lambda + API Gateway HTTP API, or similar lightweight serverless setup).
+
+> **Stack Note:** Previously scoped for ASP.NET Core (`.NET`), likely switching to Spring Boot for the backend since a future **Godot-powered (.NET)** game is planned later.
 
 ## Planned Endpoints
 - `GET /health` — Health & version check

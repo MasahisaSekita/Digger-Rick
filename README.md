@@ -8,14 +8,14 @@ A 2D noir / dark-comedy endless digger web game backed by a serverless AWS archi
 Digger-Rick/
 ├── apps/
 │   ├── web/          # Phase 1: React + TypeScript + HTML5 Canvas game (S3 + CloudFront)
-│   └── api/          # Phase 2: ASP.NET Core (.NET) REST API on AWS Lambda + HTTP API
-└── infra/            # Phase 3: Modular Terraform (Budgets, S3/CloudFront, Lambda/API GW, DynamoDB/Cognito)
+│   └── api/          # Phase 2: Spring Boot (Java) REST API (tentatively replacing .NET) on AWS Lambda / HTTP API
+└── infra/            # Phase 3: Modular Terraform (Budgets, S3/CloudFront, API GW/Backend, DynamoDB/Cognito)
 ```
 
 ## Build Phases
 
 1. **Phase 1 — Playable Prototype (`apps/web`)**: Core Canvas digging/runner loop, procedural underground strata, gangster spotlight/cave-in pressure, escape checkpoints into endless mode, and `localStorage` guest stats.
-2. **Phase 2 — Backend & Data (`apps/api`)**: ASP.NET Core REST API with DynamoDB + Cognito (or Supabase) integration, plausibility-checked run submissions, and guest-to-account claiming.
+2. **Phase 2 — Backend & Data (`apps/api`)**: Likely switching from ASP.NET Core (.NET) to a **Spring Boot (Java)** REST API with DynamoDB + Cognito (or Supabase) integration, plausibility-checked run submissions, and guest-to-account claiming (reserving `.NET` for a future Godot-powered game project).
 3. **Phase 3 — Terraform & AWS Deploy (`infra/`)**: `$1` AWS Budget alert guardrail, static hosting, serverless Lambda + API Gateway, DynamoDB + Cognito.
 
 ## Running Phase 1 Locally
