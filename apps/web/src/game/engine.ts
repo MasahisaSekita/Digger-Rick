@@ -20,6 +20,7 @@ import {
   JUMP_VELOCITY,
   MAX_ENLIGHTENED_CHAIN,
   MAX_FALL_SPEED,
+  MAX_MOBILE_CANVAS_HEIGHT,
   MAX_STORED_FLARES,
   METERS_PER_ROW,
   MOB_ALERT_DEPTH_METERS,
@@ -288,6 +289,7 @@ export class DiggerGameEngine {
 
   private needsPausedRender = true;
   private hudSyncAccumulator = 0;
+  private viewHeight = CANVAS_HEIGHT;
 
   constructor(
     onHudUpdate: (hud: HudSnapshot) => void,
@@ -334,10 +336,28 @@ export class DiggerGameEngine {
 
   attachCanvas(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
+    if (canvas.height !== this.viewHeight) {
+      canvas.height = this.viewHeight;
+    }
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.needsPausedRender = true;
     this.startLoop();
     this.emitHud();
+  }
+
+  setViewportHeight(height: number): void {
+    const clamped = Math.round(
+      Math.max(CANVAS_HEIGHT, Math.min(MAX_MOBILE_CANVAS_HEIGHT, height || CANVAS_HEIGHT))
+    );
+    if (clamped === this.viewHeight) return;
+    this.viewHeight = clamped;
+    if (this.canvas && this.canvas.height !== clamped) {
+      this.canvas.height = clamped;
+    }
+    this.needsPausedRender = true;
+    if (this.ctx) {
+      this.render();
+    }
   }
 
   detach(): void {
@@ -857,13 +877,13 @@ export class DiggerGameEngine {
     // Camera follows Rick smoothly both horizontally and downward (plus stall-creep push!)
     const targetCamX = this.computeTargetCameraX();
     this.cameraX += (targetCamX - this.cameraX) * Math.min(1, dt * 8.5);
-    const baseTargetCamY = Math.max(0, this.player.y - CANVAS_HEIGHT * 0.42);
+    const baseTargetCamY = Math.max(0, this.player.y - this.viewHeight * 0.42);
     const targetCamY = baseTargetCamY + this.cameraCreepOffset;
     const camFollowY = this.player.vy > MAX_FALL_SPEED ? 16 : 8.5;
     this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * camFollowY);
     // Keep Rick visible with look-ahead room during high-speed uncapped Gold Rush plummets
     if (this.player.vy > MAX_FALL_SPEED) {
-      const minFastFallCamY = Math.max(0, this.player.y - CANVAS_HEIGHT * 0.56);
+      const minFastFallCamY = Math.max(0, this.player.y - this.viewHeight * 0.56);
       if (this.cameraY < minFastFallCamY) {
         this.cameraY = minFastFallCamY;
       }
@@ -885,7 +905,7 @@ export class DiggerGameEngine {
   }
 
   private ensureRowsAhead(): void {
-    const horizonY = Math.max(this.cameraY + CANVAS_HEIGHT, this.player.y + CANVAS_HEIGHT);
+    const horizonY = Math.max(this.cameraY + this.viewHeight, this.player.y + this.viewHeight);
     const neededRows = Math.ceil(horizonY / TILE_SIZE) + 28;
     if (this.rows.length < neededRows) {
       const startRow = this.rows.length;
@@ -2383,7 +2403,7 @@ export class DiggerGameEngine {
     const firstRow = Math.max(0, Math.floor(this.cameraY / TILE_SIZE) - 4);
     const lastRow = Math.min(
       this.rows.length - 1,
-      Math.ceil((this.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 4
+      Math.ceil((this.cameraY + this.viewHeight) / TILE_SIZE) + 4
     );
 
     const pxCenter = this.player.x + PLAYER_WIDTH / 2;
@@ -2617,7 +2637,7 @@ export class DiggerGameEngine {
       const rSubCol = Math.floor(rubble.x / SUB_SIZE);
       if (
         isSubCellSolid(this.rows, rSubRow, rSubCol) ||
-        rubble.y > this.cameraY + CANVAS_HEIGHT + 120 ||
+        rubble.y > this.cameraY + this.viewHeight + 120 ||
         rubble.x < -20 ||
         rubble.x > PLAYFIELD_WIDTH + 20
       ) {
@@ -2808,7 +2828,7 @@ export class DiggerGameEngine {
       worldX >= this.cameraX + DEPTH_BAR_WIDTH - margin &&
       worldX <= this.cameraX + CANVAS_WIDTH + margin &&
       worldY >= this.cameraY - margin &&
-      worldY <= this.cameraY + CANVAS_HEIGHT + margin
+      worldY <= this.cameraY + this.viewHeight + margin
     );
   }
 
@@ -3699,7 +3719,7 @@ export class DiggerGameEngine {
         continue;
       }
 
-      if (cr.y > this.cameraY + CANVAS_HEIGHT + 280) {
+      if (cr.y > this.cameraY + this.viewHeight + 280) {
         continue;
       }
 
@@ -4390,7 +4410,7 @@ export class DiggerGameEngine {
       },
       onTileReverted: (r, c) => {
         const cy = r * TILE_SIZE + TILE_SIZE / 2;
-        if (cy >= this.cameraY - TILE_SIZE && cy <= this.cameraY + CANVAS_HEIGHT + TILE_SIZE) {
+        if (cy >= this.cameraY - TILE_SIZE && cy <= this.cameraY + this.viewHeight + TILE_SIZE) {
           this.spawnParticles(c * TILE_SIZE + TILE_SIZE / 2, cy, '#facc15', 4);
         }
       },
@@ -4400,7 +4420,7 @@ export class DiggerGameEngine {
     for (let i = this.fallingPickups.length - 1; i >= 0; i--) {
       const p = this.fallingPickups[i];
       if (!p.goldRushBonus) continue;
-      if (p.y >= this.cameraY - TILE_SIZE && p.y <= this.cameraY + CANVAS_HEIGHT + TILE_SIZE) {
+      if (p.y >= this.cameraY - TILE_SIZE && p.y <= this.cameraY + this.viewHeight + TILE_SIZE) {
         this.spawnParticles(p.x, p.y, '#facc15', 4);
       }
       this.fallingPickups.splice(i, 1);
@@ -4517,6 +4537,7 @@ export class DiggerGameEngine {
       tntBlasts: this.tntBlasts,
       shockArcs: this.shockArcs,
       touchStick: this.touchStick,
+      viewHeight: this.viewHeight,
     });
   }
 

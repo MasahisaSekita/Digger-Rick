@@ -15,6 +15,7 @@ export const MAX_POINTER_RANGE = 112;
 export const DEPTH_BAR_WIDTH = 42;
 export const CANVAS_WIDTH = 560;
 export const CANVAS_HEIGHT = 720;
+export const MAX_MOBILE_CANVAS_HEIGHT = 1040;
 
 export const METERS_PER_ROW = 1;
 export const SURFACE_GROUND_ROW = 3;

@@ -456,4 +456,5 @@ export interface RenderState {
   tntBlasts: TntBlastEffect[];
   shockArcs: ShockArcEffect[];
   touchStick: TouchStickState;
+  viewHeight: number;
 }

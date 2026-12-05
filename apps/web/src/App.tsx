@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DeathIllustration } from './components/DeathIllustration';
 import { IntroSlideshow } from './components/IntroSlideshow';
 import { FloatingHudBar, LiveRunPanel } from './components/LiveHud';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, CAUSE_LABELS } from './game/constants';
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  CAUSE_LABELS,
+  MAX_MOBILE_CANVAS_HEIGHT,
+} from './game/constants';
 import { DiggerGameEngine } from './game/engine';
 import {
   DEATH_CAUSE_META,
@@ -81,6 +86,17 @@ function useIsMobileTouch(): boolean {
   return isMobile;
 }
 
+function computeStageCanvasHeight(isMobile: boolean): number {
+  if (!isMobile || typeof window === 'undefined') return CANVAS_HEIGHT;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h <= w) return CANVAS_HEIGHT;
+  const stageW = Math.min(CANVAS_WIDTH, Math.max(240, w - 8));
+  const availH = Math.max(320, h - 76);
+  const target = Math.round((CANVAS_WIDTH * availH) / stageW);
+  return Math.max(CANVAS_HEIGHT, Math.min(MAX_MOBILE_CANVAS_HEIGHT, target));
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<DiggerGameEngine | null>(null);
@@ -111,6 +127,41 @@ export default function App() {
     chipId: string;
   } | null>(null);
   const isMobileTouch = useIsMobileTouch();
+  const [stageCanvasHeight, setStageCanvasHeight] = useState<number>(() =>
+    computeStageCanvasHeight(
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: none) and (pointer: coarse)').matches
+        : false
+    )
+  );
+  const mobilePlayLocked =
+    isMobileTouch &&
+    (hud.phase === 'playing' || hud.phase === 'dying' || hud.phase === 'intro');
+
+  useEffect(() => {
+    const syncViewport = () => {
+      const nextH = computeStageCanvasHeight(isMobileTouch);
+      setStageCanvasHeight(nextH);
+      engineRef.current?.setViewportHeight(nextH);
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+    };
+  }, [isMobileTouch]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.body.classList.toggle('mobile-play-locked', mobilePlayLocked);
+    document.documentElement.classList.toggle('mobile-play-locked', mobilePlayLocked);
+    return () => {
+      document.body.classList.remove('mobile-play-locked');
+      document.documentElement.classList.remove('mobile-play-locked');
+    };
+  }, [mobilePlayLocked]);
 
   useEffect(() => {
     if (!confirmReset) return;
@@ -338,6 +389,7 @@ export default function App() {
     engineRef.current = engine;
 
     if (canvasRef.current) {
+      engine.setViewportHeight(computeStageCanvasHeight(isMobileTouch));
       engine.attachCanvas(canvasRef.current);
     }
 
@@ -448,8 +500,8 @@ export default function App() {
   const toCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
-      x: ((e.clientX - rect.left) / rect.width) * CANVAS_WIDTH,
-      y: ((e.clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+      x: ((e.clientX - rect.left) / rect.width) * (e.currentTarget.width || CANVAS_WIDTH),
+      y: ((e.clientY - rect.top) / rect.height) * (e.currentTarget.height || stageCanvasHeight),
     };
   };
 
@@ -488,13 +540,24 @@ export default function App() {
   const endMeta = hud.lastRun ? CAUSE_LABELS[hud.lastRun.causeOfEnd] : null;
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${isMobileTouch ? 'is-mobile-touch' : ''} ${mobilePlayLocked ? 'mobile-play-locked' : ''}`}>
       <div className="game-layout">
-        <div className="stage-wrap">
-          <canvas
-            ref={canvasRef}
-            width={CANVAS_WIDTH}
-            height={CANVAS_HEIGHT}
+        <div className="stage-column">
+          <div
+            className="stage-wrap"
+            style={
+              isMobileTouch && stageCanvasHeight > CANVAS_HEIGHT
+                ? {
+                    aspectRatio: `${CANVAS_WIDTH} / ${stageCanvasHeight}`,
+                    maxWidth: `min(560px, calc((100dvh - 76px) * ${CANVAS_WIDTH} / ${stageCanvasHeight}))`,
+                  }
+                : undefined
+            }
+          >
+            <canvas
+              ref={canvasRef}
+              width={CANVAS_WIDTH}
+              height={stageCanvasHeight}
             className={`game-canvas ${
               hud.controlMode === 'keyboard' || isMobileTouch ? 'keyboard-only' : ''
             }`}
@@ -632,8 +695,8 @@ export default function App() {
 
           {/* Game Over / Escape Summary Overlay */}
           {hud.phase === 'gameover' && hud.lastRun && endMeta && (
-            <div className="overlay-backdrop">
-              <div className="noir-card">
+            <div className="overlay-backdrop overlay-gameover">
+              <div className="noir-card noir-gameover-card">
                 <span
                   className="title-badge"
                   style={
@@ -653,34 +716,32 @@ export default function App() {
                   {hud.lastRun.escaped ? 'Escaped Alive' : 'Run Ended'}
                 </span>
                 <DeathIllustration cause={hud.lastRun.causeOfEnd} />
-                <h2 className="noir-title" style={{ fontSize: 24 }}>
-                  {endMeta.title}
-                </h2>
-                <p className="noir-subtitle" style={{ fontStyle: 'italic' }}>
+                <h2 className="noir-title noir-gameover-title">{endMeta.title}</h2>
+                <p className="noir-subtitle noir-gameover-quip">
                   {hud.lastRun.endQuip ?? endMeta.quips[0]}
                 </p>
 
-                <div className="stat-grid" style={{ marginBottom: 16 }}>
-                  <div className="stat-box">
+                <div className="stat-grid noir-gameover-stats">
+                  <div className="stat-box noir-gameover-stat-3">
                     <div className="stat-label">Depth</div>
                     <div className="stat-value">{hud.lastRun.depthMeters}m</div>
                   </div>
-                  <div className="stat-box">
+                  <div className="stat-box noir-gameover-stat-3">
                     <div className="stat-label">Score</div>
                     <div className="stat-value">{hud.lastRun.score.toLocaleString()}</div>
                   </div>
-                  <div className="stat-box">
+                  <div className="stat-box noir-gameover-stat-3">
                     <div className="stat-label">Time</div>
                     <div className="stat-value">{hud.lastRun.durationSeconds}s</div>
                   </div>
-                  <div className="stat-box">
+                  <div className="stat-box noir-gameover-stat-2">
                     <div className="stat-label">Cleared / Coffins</div>
                     <div className="stat-value">
                       {hud.lastRun.obstaclesCleared} / {hud.lastRun.coffinsSmashed}
                     </div>
                   </div>
-                  <div className="stat-box" style={{ gridColumn: '1 / -1' }}>
-                    <div className="stat-label">Longest Enlightened Streak</div>
+                  <div className="stat-box noir-gameover-stat-2">
+                    <div className="stat-label">Enlightened Streak</div>
                     <div className="stat-value" style={{ color: '#f472b6' }}>
                       {(hud.lastRun.longestEnlightenedSeconds ?? 0).toFixed(1)}s
                     </div>
@@ -696,13 +757,48 @@ export default function App() {
                   </button>
                 </div>
 
-                <p className="guest-note">
-                  Saved to local guest record. Account login &amp; global leaderboards arrive in
-                  Phase 2.
+                <p className="guest-note noir-gameover-note">
+                  Saved locally as guest. Account login &amp; leaderboards arrive in Phase 2.
                 </p>
               </div>
             </div>
           )}
+          </div>
+
+          {/* Mobile Touch Action Bar pinned directly under the canvas so thumbs never hit the sidebar */}
+          <div className={`touch-controls ${isMobileTouch ? 'mobile-visible' : ''}`}>
+            <span className="touch-hint">Drag to dig • Drag up to hop</span>
+            <div className="touch-group">
+              {hud.nearEscapeHatch && hud.phase === 'playing' && (
+                <button
+                  className="touch-btn"
+                  style={{ background: '#059669', borderColor: '#34d399', color: '#ecfdf5' }}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    engineRef.current?.triggerEscape();
+                  }}
+                >
+                  Escape
+                </button>
+              )}
+              <button className="touch-btn" {...bindTouch('up')}>
+                Hop
+              </button>
+              <button
+                className="touch-btn"
+                style={{
+                  background: hud.storedFlares > 0 ? '#9a3412' : '#161d2b',
+                  borderColor: hud.storedFlares > 0 ? '#fb923c' : '#334155',
+                }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  engineRef.current?.triggerFlare();
+                }}
+              >
+                Flare ({hud.storedFlares})
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Right Sidebar: Live Telemetry, Controls & Guest Stats */}
@@ -1066,41 +1162,6 @@ export default function App() {
             )}
           </div>
         </aside>
-      </div>
-
-      {/* Mobile Touch Action Bar (paired with tap-and-drag on the canvas) */}
-      <div className={`touch-controls ${isMobileTouch ? 'mobile-visible' : ''}`}>
-        <span className="touch-hint">Drag anywhere to move &amp; dig • Drag up to hop</span>
-        <div className="touch-group">
-          {hud.nearEscapeHatch && hud.phase === 'playing' && (
-            <button
-              className="touch-btn"
-              style={{ background: '#059669', borderColor: '#34d399', color: '#ecfdf5' }}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                engineRef.current?.triggerEscape();
-              }}
-            >
-              Escape
-            </button>
-          )}
-          <button className="touch-btn" {...bindTouch('up')}>
-            Hop
-          </button>
-          <button
-            className="touch-btn"
-            style={{
-              background: hud.storedFlares > 0 ? '#9a3412' : '#161d2b',
-              borderColor: hud.storedFlares > 0 ? '#fb923c' : '#334155',
-            }}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              engineRef.current?.triggerFlare();
-            }}
-          >
-            Flare ({hud.storedFlares})
-          </button>
-        </div>
       </div>
     </div>
   );

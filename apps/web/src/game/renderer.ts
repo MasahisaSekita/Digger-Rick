@@ -332,7 +332,11 @@ function getOrBakeTerrainChunk(
 
 let cachedNauseaBuffer: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
 
-function getNauseaWorldBuffer(): {
+function getViewHeight(ctx: CanvasRenderingContext2D): number {
+  return ctx.canvas?.height || CANVAS_HEIGHT;
+}
+
+function getNauseaWorldBuffer(viewHeight: number): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
 } | null {
@@ -340,10 +344,12 @@ function getNauseaWorldBuffer(): {
   if (!cachedNauseaBuffer) {
     const canvas = document.createElement('canvas');
     canvas.width = CANVAS_WIDTH;
-    canvas.height = CANVAS_HEIGHT;
+    canvas.height = viewHeight;
     const bufferCtx = canvas.getContext('2d', { alpha: false });
     if (!bufferCtx) return null;
     cachedNauseaBuffer = { canvas, ctx: bufferCtx };
+  } else if (cachedNauseaBuffer.canvas.height !== viewHeight) {
+    cachedNauseaBuffer.canvas.height = viewHeight;
   }
   return cachedNauseaBuffer;
 }
@@ -353,17 +359,18 @@ const BG_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasGr
 function getCachedBgGradient(
   ctx: CanvasRenderingContext2D,
   topColor: string,
-  bottomColor: string
+  bottomColor: string,
+  viewHeight: number
 ): CanvasGradient {
   let map = BG_GRAD_CACHE.get(ctx);
   if (!map) {
     map = new Map();
     BG_GRAD_CACHE.set(ctx, map);
   }
-  const key = `${topColor}|${bottomColor}`;
+  const key = `${topColor}|${bottomColor}|${viewHeight}`;
   let grad = map.get(key);
   if (!grad) {
-    grad = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+    grad = ctx.createLinearGradient(0, 0, 0, viewHeight);
     grad.addColorStop(0, topColor);
     grad.addColorStop(1, bottomColor);
     map.set(key, grad);
@@ -426,12 +433,13 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.translate(sx, sy);
   }
 
-  const nauseaBuffer = warpActive ? getNauseaWorldBuffer() : null;
+  const viewHeight = state.viewHeight || getViewHeight(ctx);
+  const nauseaBuffer = warpActive ? getNauseaWorldBuffer(viewHeight) : null;
   if (warpActive && nauseaBuffer) {
     // Render the entire tile world untransformed into an offscreen buffer so all fillRects
     // and clips stay on the fast axis-aligned path, then warp it in a single GPU drawImage call.
-    ctx.fillStyle = getCachedBgGradient(ctx, stratum.bgTop, stratum.bgBottom);
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillStyle = getCachedBgGradient(ctx, stratum.bgTop, stratum.bgBottom, viewHeight);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
 
     nauseaBuffer.ctx.setTransform(1, 0, 0, 1, 0, 0);
     nauseaBuffer.ctx.globalAlpha = 1;
@@ -447,7 +455,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 
     ctx.save();
     const cx = CANVAS_WIDTH / 2;
-    const cy = CANVAS_HEIGHT / 2;
+    const cy = viewHeight / 2;
     const t = state.time;
 
     let zoom = 1;
@@ -547,15 +555,15 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   if (state.pukeTimer > 0 && state.phase === 'playing') {
     const pukeIntensity = Math.min(1, state.pukeTimer / 0.55);
     const cx = CANVAS_WIDTH / 2;
-    const cy = CANVAS_HEIGHT / 2;
+    const cy = viewHeight / 2;
     ctx.save();
     ctx.fillStyle = `rgba(132, 204, 22, ${(0.14 * pukeIntensity).toFixed(3)})`;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-    const vig = ctx.createRadialGradient(cx, cy, CANVAS_WIDTH * 0.22, cx, cy, CANVAS_HEIGHT * 0.68);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
+    const vig = ctx.createRadialGradient(cx, cy, CANVAS_WIDTH * 0.22, cx, cy, viewHeight * 0.68);
     vig.addColorStop(0, 'rgba(101, 163, 13, 0)');
     vig.addColorStop(1, `rgba(101, 163, 13, ${(0.26 * pukeIntensity).toFixed(3)})`);
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
     ctx.restore();
   }
 
@@ -563,7 +571,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     const shimmer = 0.6 + 0.3 * Math.sin(state.time * 10);
     ctx.strokeStyle = `rgba(250, 204, 21, ${(0.42 * shimmer * goldRushIntensity).toFixed(3)})`;
     ctx.lineWidth = 6 + 4 * goldRushIntensity;
-    ctx.strokeRect(5, 5, CANVAS_WIDTH - 10, CANVAS_HEIGHT - 10);
+    ctx.strokeRect(5, 5, CANVAS_WIDTH - 10, viewHeight - 10);
   }
 
   if (state.suspicion > 35 && state.phase === 'playing') {
@@ -571,7 +579,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     const pulse = 0.7 + 0.3 * Math.sin(state.time * 12);
     ctx.strokeStyle = `rgba(239, 68, 68, ${intensity * pulse})`;
     ctx.lineWidth = 18;
-    ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.strokeRect(0, 0, CANVAS_WIDTH, viewHeight);
   }
 
   if (state.touchStick.active && state.phase === 'playing') {
@@ -644,9 +652,10 @@ function renderWorldScene(
   moonshineIntensity: number,
   nauseaIntensity: number
 ): void {
+  const viewHeight = state.viewHeight || getViewHeight(ctx);
   // 1. Background gradient
-  ctx.fillStyle = getCachedBgGradient(ctx, stratum.bgTop, stratum.bgBottom);
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillStyle = getCachedBgGradient(ctx, stratum.bgTop, stratum.bgBottom, viewHeight);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
 
   // 1b. Non-interactive scenic parallax vista per underground layer
   drawLayerVista(ctx, state, stratumId);
@@ -663,7 +672,7 @@ function renderWorldScene(
   const firstRow = Math.max(0, Math.floor(state.cameraY / TILE_SIZE) - 1);
   const lastRow = Math.min(
     state.rows.length - 1,
-    Math.ceil((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE) + 1
+    Math.ceil((state.cameraY + viewHeight) / TILE_SIZE) + 1
   );
   const firstCol = Math.max(0, Math.floor(state.cameraX / TILE_SIZE) - 1);
   const lastCol = Math.min(
@@ -865,7 +874,7 @@ function renderWorldScene(
   for (const ft of state.floatingTexts) {
     const fx = ft.x - state.cameraX;
     const fy = ft.y - state.cameraY;
-    if (fx < -120 || fx > CANVAS_WIDTH + 120 || fy < -40 || fy > CANVAS_HEIGHT + 40) continue;
+    if (fx < -120 || fx > CANVAS_WIDTH + 120 || fy < -40 || fy > viewHeight + 40) continue;
     const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = '#000000';
@@ -1063,29 +1072,31 @@ function drawWorldBoundaryWalls(
   state: RenderState,
   wallColor: string
 ): void {
+  const vh = state.viewHeight || getViewHeight(ctx);
   const wallTopY = Math.max(0, SURFACE_GROUND_ROW * TILE_SIZE - state.cameraY);
-  if (wallTopY >= CANVAS_HEIGHT) return;
+  if (wallTopY >= vh) return;
 
   const leftEdgeScreenX = -state.cameraX;
   if (leftEdgeScreenX > 0) {
     ctx.fillStyle = wallColor;
-    ctx.fillRect(0, wallTopY, leftEdgeScreenX, CANVAS_HEIGHT - wallTopY);
+    ctx.fillRect(0, wallTopY, leftEdgeScreenX, vh - wallTopY);
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(leftEdgeScreenX - 3, wallTopY, 3, CANVAS_HEIGHT - wallTopY);
+    ctx.fillRect(leftEdgeScreenX - 3, wallTopY, 3, vh - wallTopY);
   }
 
   const rightEdgeScreenX = PLAYFIELD_WIDTH - state.cameraX;
   if (rightEdgeScreenX < CANVAS_WIDTH) {
     ctx.fillStyle = wallColor;
-    ctx.fillRect(rightEdgeScreenX, wallTopY, CANVAS_WIDTH - rightEdgeScreenX, CANVAS_HEIGHT - wallTopY);
+    ctx.fillRect(rightEdgeScreenX, wallTopY, CANVAS_WIDTH - rightEdgeScreenX, vh - wallTopY);
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(rightEdgeScreenX, wallTopY, 3, CANVAS_HEIGHT - wallTopY);
+    ctx.fillRect(rightEdgeScreenX, wallTopY, 3, vh - wallTopY);
   }
 }
 
 let activeVistaStratum: StratumId | null = null;
 let prevVistaStratum: StratumId | null = null;
 let vistaTransitionStart = -1;
+let activeVistaViewHeight = CANVAS_HEIGHT;
 const VISTA_CROSSFADE_SEC = 0.75;
 
 function drawLayerVista(
@@ -1093,8 +1104,10 @@ function drawLayerVista(
   state: RenderState,
   stratumId: StratumId
 ): void {
+  const vh = state.viewHeight || getViewHeight(ctx);
+  activeVistaViewHeight = vh;
   const vistaTopY = Math.max(0, SURFACE_GROUND_ROW * TILE_SIZE - state.cameraY);
-  if (vistaTopY >= CANVAS_HEIGHT) return;
+  if (vistaTopY >= vh) return;
 
   if (state.time < 0.25 || activeVistaStratum === null) {
     activeVistaStratum = stratumId;
@@ -1117,7 +1130,7 @@ function drawLayerVista(
 
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, vistaTopY, CANVAS_WIDTH, CANVAS_HEIGHT - vistaTopY);
+  ctx.rect(0, vistaTopY, CANVAS_WIDTH, vh - vistaTopY);
   ctx.clip();
 
   if (prevVistaStratum !== null && blend < 1) {
@@ -1126,7 +1139,7 @@ function drawLayerVista(
   drawSingleLayerVista(ctx, activeVistaStratum, state.cameraX, state.cameraY, state.time, blend);
 
   // Soft transition shadow right beneath surface grass so dirt vista emerges naturally
-  if (vistaTopY > 0 && vistaTopY < CANVAS_HEIGHT) {
+  if (vistaTopY > 0 && vistaTopY < vh) {
     const fadeGrad = ctx.createLinearGradient(0, vistaTopY, 0, vistaTopY + 30);
     fadeGrad.addColorStop(0, 'rgba(8, 6, 6, 0.78)');
     fadeGrad.addColorStop(1, 'rgba(8, 6, 6, 0)');
@@ -1149,7 +1162,7 @@ function iterateParallaxBands(
 ): void {
   const scrollY = cameraY * parallaxY;
   const firstBand = Math.floor(scrollY / periodY) - 1;
-  const lastBand = Math.floor((scrollY + CANVAS_HEIGHT) / periodY) + 1;
+  const lastBand = Math.floor((scrollY + activeVistaViewHeight) / periodY) + 1;
 
   for (let band = firstBand; band <= lastBand; band++) {
     const y = band * periodY - scrollY;
@@ -1752,6 +1765,7 @@ function getDepthGaugeGradient(
 }
 
 function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const vh = state.viewHeight || getViewHeight(ctx);
   const w = DEPTH_BAR_WIDTH;
   const zeroOffset = SURFACE_GROUND_ROW - 1;
   const currentStratum = getStratumForDepth(state.depthMeters, state.zoneSegments);
@@ -1761,12 +1775,12 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
 
   // Base fallback rail fill
   ctx.fillStyle = activeTheme.bgLeft;
-  ctx.fillRect(0, 0, w, CANVAS_HEIGHT);
+  ctx.fillRect(0, 0, w, vh);
 
   // Clip scrolling geological stratum bands & ticks strictly below the header
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 25, w, CANVAS_HEIGHT - 25);
+  ctx.rect(0, 25, w, vh - 25);
   ctx.clip();
 
   // Draw themed stratum bands aligned to dynamic seeded zoneSegments (including deep cycles)
@@ -1791,7 +1805,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     const rawTop = depthToY(band.minM);
     const rawBot = depthToY(band.maxM);
     const topY = Math.max(25, rawTop);
-    const botY = Math.min(CANVAS_HEIGHT, rawBot);
+    const botY = Math.min(vh, rawBot);
     if (botY <= topY) continue;
 
     const theme = DEPTH_GAUGE_THEMES[band.id];
@@ -1804,7 +1818,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
 
     // Subtle thematic texture detail along the left accent strip
     const patternStartM = Math.max(band.minM, Math.floor((state.cameraY / TILE_SIZE - zeroOffset) / 2) * 2);
-    const patternEndM = Math.min(band.maxM, Math.ceil(((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 2) * 2);
+    const patternEndM = Math.min(band.maxM, Math.ceil(((state.cameraY + vh) / TILE_SIZE - zeroOffset) / 2) * 2);
     if (band.id === 'topsoil') {
       ctx.fillStyle = 'rgba(20, 11, 6, 0.45)';
       for (let m = patternStartM; m <= patternEndM; m += 2) {
@@ -1862,7 +1876,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
     }
 
     // Crisp stratum transition divider line
-    if (band.minM >= 0 && rawTop >= 25 && rawTop <= CANVAS_HEIGHT) {
+    if (band.minM >= 0 && rawTop >= 25 && rawTop <= vh) {
       ctx.fillStyle = theme.seamColor;
       ctx.fillRect(0, rawTop - 1, w - 1, 2);
     }
@@ -1870,17 +1884,17 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
 
   // Subtle right hairline border + inner ruler spine tinted to active stratum
   ctx.fillStyle = activeTheme.accentSoft;
-  ctx.fillRect(w - 6, 25, 1, CANVAS_HEIGHT - 25);
+  ctx.fillRect(w - 6, 25, 1, vh - 25);
 
   const firstTick = Math.max(0, Math.floor((state.cameraY / TILE_SIZE - zeroOffset) / 5) * 5);
-  const lastTick = Math.ceil(((state.cameraY + CANVAS_HEIGHT) / TILE_SIZE - zeroOffset) / 5) * 5;
+  const lastTick = Math.ceil(((state.cameraY + vh) / TILE_SIZE - zeroOffset) / 5) * 5;
 
   ctx.font = 'bold 9.5px ui-monospace, SFMono-Regular, monospace';
   ctx.textAlign = 'right';
 
   for (let m = firstTick; m <= lastTick; m += 5) {
     const y = depthToY(m);
-    if (y < 24 || y > CANVAS_HEIGHT + 10) continue;
+    if (y < 24 || y > vh + 10) continue;
 
     const tickTheme = DEPTH_GAUGE_THEMES[getStratumForDepth(m, state.zoneSegments)];
     const isCheckpoint = m > 0 && m % CHECKPOINT_INTERVAL_ROWS === 0;
@@ -1905,7 +1919,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   // Personal Best record tick on the left depth rail
   if (state.bestDepthMeters >= 20) {
     const pbY = depthToY(state.bestDepthMeters);
-    if (pbY >= 24 && pbY <= CANVAS_HEIGHT + 10) {
+    if (pbY >= 24 && pbY <= vh + 10) {
       ctx.fillStyle = state.passedBestDepth ? '#34d399' : '#facc15';
       ctx.fillRect(2, pbY - 1, w - 3, 2);
       ctx.font = 'bold 8px ui-monospace, SFMono-Regular, monospace';
@@ -1915,7 +1929,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
 
   // Mob hit-squad pursuit line marker on the depth gauge once alerted
   if (state.mobAlerted) {
-    const cy = Math.max(29, Math.min(CANVAS_HEIGHT - 8, state.collapseY - state.cameraY));
+    const cy = Math.max(29, Math.min(vh - 8, state.collapseY - state.cameraY));
     ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
     ctx.fillRect(0, 25, w - 1, Math.max(0, cy - 25));
     ctx.fillStyle = '#ef4444';
@@ -1925,7 +1939,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
   // Live amber/gold pointer needle tracking Rick's exact depth on screen
   const playerScreenY = Math.max(
     30,
-    Math.min(CANVAS_HEIGHT - 12, state.player.y + PLAYER_HEIGHT / 2 - state.cameraY)
+    Math.min(vh - 12, state.player.y + PLAYER_HEIGHT / 2 - state.cameraY)
   );
   ctx.fillStyle = state.goldRushTimer > 0 ? '#fde047' : '#f59e0b';
   ctx.beginPath();
@@ -1939,7 +1953,7 @@ function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: RenderState
 
   // Right outer rail edge border
   ctx.fillStyle = activeTheme.accentSoft;
-  ctx.fillRect(w - 1, 0, 1, CANVAS_HEIGHT);
+  ctx.fillRect(w - 1, 0, 1, vh);
 
   // Top gauge header cap ("DEPTH") tinted to Rick's current stratum
   ctx.fillStyle = activeTheme.headerBg;
@@ -7028,14 +7042,15 @@ function drawTarBlindOverlay(
   time: number,
   intensity: number
 ): void {
+  const vh = getViewHeight(ctx);
   const mask = getTarSplatterMask();
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, intensity)) * 0.82;
   if (mask) {
-    ctx.drawImage(mask, 0, 0);
+    ctx.drawImage(mask, 0, 0, CANVAS_WIDTH, vh);
   } else {
     ctx.fillStyle = 'rgba(7, 6, 5, 0.55)';
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
   }
 
   // Slow animated viscous oil drips sliding down from the top
@@ -7170,17 +7185,18 @@ function drawLanternAndDarkness(
     const x1 = x0 + size;
     const y1 = y0 + size;
 
+    const vh = getViewHeight(ctx);
     ctx.drawImage(spriteEntry.canvas, x0, y0);
     ctx.fillStyle = spriteEntry.outerColor;
     if (y0 > 0) {
-      ctx.fillRect(0, 0, CANVAS_WIDTH, Math.min(CANVAS_HEIGHT, y0));
+      ctx.fillRect(0, 0, CANVAS_WIDTH, Math.min(vh, y0));
     }
-    if (y1 < CANVAS_HEIGHT) {
+    if (y1 < vh) {
       const botTop = Math.max(0, y1);
-      ctx.fillRect(0, botTop, CANVAS_WIDTH, CANVAS_HEIGHT - botTop);
+      ctx.fillRect(0, botTop, CANVAS_WIDTH, vh - botTop);
     }
     const midTop = Math.max(0, y0);
-    const midBot = Math.min(CANVAS_HEIGHT, y1);
+    const midBot = Math.min(vh, y1);
     const midH = midBot - midTop;
     if (midH > 0) {
       if (x0 > 0) {
@@ -7206,7 +7222,7 @@ function drawLanternAndDarkness(
   grad.addColorStop(0.62, `rgba(${midR}, ${midG}, ${midB}, ${midAlpha.toFixed(3)})`);
   grad.addColorStop(1, `rgba(${outR}, ${outG}, ${outB}, ${outerAlpha.toFixed(3)})`);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, getViewHeight(ctx));
 }
 
 function drawGoldVisionBeacons(
@@ -7265,11 +7281,12 @@ function drawGoldVisionBeacons(
     }
   }
 
+  const vh = getViewHeight(ctx);
   for (const p of fallingPickups) {
     if (p.type === 'mushroom') continue;
     const cx = p.x - cameraX;
     const cy = p.y - cameraY;
-    if (cx < -30 || cx > CANVAS_WIDTH + 30 || cy < -30 || cy > CANVAS_HEIGHT + 30) continue;
+    if (cx < -30 || cx > CANVAS_WIDTH + 30 || cy < -30 || cy > vh + 30) continue;
     const pulse = (0.5 + 0.5 * Math.sin(time * 9 + p.x * 0.1)) * goldRushIntensity;
     drawBeacon(cx, cy, p.type === 'loot' ? 14 : 18, pulse);
   }
@@ -7281,12 +7298,13 @@ function drawFallingPickups(
   state: RenderState,
   goldRushIntensity: number
 ): void {
+  const vh = state.viewHeight || getViewHeight(ctx);
   const time = state.time;
 
   for (const p of state.fallingPickups) {
     const sx = p.x - state.cameraX;
     const sy = p.y - state.cameraY;
-    if (sx < -40 || sx > CANVAS_WIDTH + 40 || sy < -40 || sy > CANVAS_HEIGHT + 40) continue;
+    if (sx < -40 || sx > CANVAS_WIDTH + 40 || sy < -40 || sy > vh + 40) continue;
 
     const isGolden = goldRushIntensity > 0 || Boolean(p.goldRushBonus);
     const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
@@ -7377,8 +7395,9 @@ function drawFallingPickups(
 
 function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState): void {
   if (state.critters.length === 0) return;
+  const vh = state.viewHeight || getViewHeight(ctx);
   const minY = state.cameraY - 90;
-  const maxY = state.cameraY + CANVAS_HEIGHT + 90;
+  const maxY = state.cameraY + vh + 90;
   const minX = state.cameraX - 90;
   const maxX = state.cameraX + CANVAS_WIDTH + 90;
   const t = state.time;
@@ -7844,9 +7863,10 @@ function drawNauseaOverlay(
   time: number,
   intensity: number
 ): void {
+  const vh = getViewHeight(ctx);
   ctx.save();
   const cx = CANVAS_WIDTH / 2;
-  const cy = CANVAS_HEIGHT / 2;
+  const cy = vh / 2;
   const pulse = 0.74 + 0.26 * Math.sin(time * 3.8);
 
   // Swirling green-violet nausea vignette (gentler for solo Nausea II; Nausea III stays intense)
@@ -7856,14 +7876,14 @@ function drawNauseaOverlay(
     CANVAS_WIDTH * 0.28,
     cx,
     cy,
-    CANVAS_HEIGHT * 0.68
+    vh * 0.68
   );
   grad.addColorStop(0, 'rgba(132, 204, 22, 0)');
   grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.125 * pulse * intensity).toFixed(3)})`);
   grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.2 * pulse * intensity).toFixed(3)})`);
   grad.addColorStop(1, `rgba(59, 7, 100, ${(0.3 * intensity).toFixed(3)})`);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
 
   // Drifting hallucinatory spore motes around viewport
   for (let i = 0; i < 9; i++) {
@@ -7883,7 +7903,7 @@ function drawNauseaOverlay(
   // Soft lime-purple screen edge ring
   ctx.strokeStyle = `rgba(163, 230, 53, ${(0.24 * pulse * intensity).toFixed(3)})`;
   ctx.lineWidth = 8;
-  ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.strokeRect(0, 0, CANVAS_WIDTH, vh);
   ctx.restore();
 }
 
@@ -7892,9 +7912,10 @@ function drawHangoverOverlay(
   time: number,
   intensity: number
 ): void {
+  const vh = getViewHeight(ctx);
   ctx.save();
   const cx = CANVAS_WIDTH / 2;
-  const cy = CANVAS_HEIGHT / 2;
+  const cy = vh / 2;
   const throb = 0.65 + 0.35 * Math.sin(time * 2.1);
 
   // Heavy morning-after slate-ash vignette with slow headache throb (softer than Nausea II)
@@ -7904,19 +7925,19 @@ function drawHangoverOverlay(
     CANVAS_WIDTH * 0.24,
     cx,
     cy,
-    CANVAS_HEIGHT * 0.68
+    vh * 0.68
   );
   grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
   grad.addColorStop(0.58, `rgba(51, 65, 85, ${(0.11 * throb * intensity).toFixed(3)})`);
   grad.addColorStop(0.86, `rgba(100, 116, 139, ${(0.16 * throb * intensity).toFixed(3)})`);
   grad.addColorStop(1, `rgba(15, 23, 42, ${(0.34 * intensity).toFixed(3)})`);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
 
   // Subtle dull grey-amber edge throb ring
   ctx.strokeStyle = `rgba(148, 163, 184, ${(0.18 * throb * intensity).toFixed(3)})`;
   ctx.lineWidth = 7;
-  ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.strokeRect(0, 0, CANVAS_WIDTH, vh);
   ctx.restore();
 }
 
@@ -7925,27 +7946,28 @@ function drawTipsyLightingOverlay(
   time: number,
   intensity: number
 ): void {
+  const vh = getViewHeight(ctx);
   ctx.save();
   // Smooth dark-to-light breathing pulse with minimal color shift
   const wave = Math.sin(time * 2.2);
   if (wave >= 0) {
     const lightAlpha = (0.14 * wave * intensity).toFixed(3);
     ctx.fillStyle = `rgba(255, 248, 225, ${lightAlpha})`;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
   } else {
     const darkAmt = -wave * intensity;
     const grad = ctx.createRadialGradient(
       CANVAS_WIDTH / 2,
-      CANVAS_HEIGHT / 2,
+      vh / 2,
       CANVAS_WIDTH * 0.18,
       CANVAS_WIDTH / 2,
-      CANVAS_HEIGHT / 2,
-      CANVAS_HEIGHT * 0.68
+      vh / 2,
+      vh * 0.68
     );
     grad.addColorStop(0, `rgba(6, 10, 14, ${(0.12 * darkAmt).toFixed(3)})`);
     grad.addColorStop(1, `rgba(4, 7, 12, ${(0.42 * darkAmt).toFixed(3)})`);
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
   }
   ctx.restore();
 }
@@ -7955,9 +7977,10 @@ function drawSuperTripOverlay(
   time: number,
   intensity: number
 ): void {
+  const vh = getViewHeight(ctx);
   ctx.save();
   const cx = CANVAS_WIDTH / 2;
-  const cy = CANVAS_HEIGHT / 2;
+  const cy = vh / 2;
   const hueA = Math.round((time * 110) % 360);
   const hueB = Math.round((hueA + 135) % 360);
   const hueC = Math.round((hueA + 250) % 360);
@@ -7967,13 +7990,13 @@ function drawSuperTripOverlay(
     0,
     Math.sin(time * 1.9) * 140,
     CANVAS_WIDTH,
-    CANVAS_HEIGHT + Math.cos(time * 1.7) * 140
+    vh + Math.cos(time * 1.7) * 140
   );
   washGrad.addColorStop(0, `hsla(${hueA}, 92%, 58%, ${(0.16 * intensity).toFixed(3)})`);
   washGrad.addColorStop(0.5, `hsla(${hueB}, 90%, 54%, ${(0.12 * intensity).toFixed(3)})`);
   washGrad.addColorStop(1, `hsla(${hueC}, 92%, 56%, ${(0.18 * intensity).toFixed(3)})`);
   ctx.fillStyle = washGrad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
 
   const vig = ctx.createRadialGradient(
     cx + Math.sin(time * 2.8) * 26,
@@ -7981,13 +8004,13 @@ function drawSuperTripOverlay(
     CANVAS_WIDTH * 0.2,
     cx,
     cy,
-    CANVAS_HEIGHT * 0.66
+    vh * 0.66
   );
   vig.addColorStop(0, `hsla(${hueA}, 95%, 60%, 0)`);
   vig.addColorStop(0.55, `hsla(${hueB}, 90%, 52%, ${(0.2 * intensity).toFixed(3)})`);
   vig.addColorStop(1, `hsla(${hueC}, 85%, 28%, ${(0.44 * intensity).toFixed(3)})`);
   ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
 
   // Swirling rainbow trip motes
   for (let i = 0; i < 12; i++) {
@@ -8004,7 +8027,7 @@ function drawSuperTripOverlay(
 
   ctx.strokeStyle = `hsla(${hueA}, 95%, 62%, ${(0.44 * intensity).toFixed(3)})`;
   ctx.lineWidth = 10;
-  ctx.strokeRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.strokeRect(0, 0, CANVAS_WIDTH, vh);
   ctx.restore();
 }
 
@@ -8258,10 +8281,11 @@ function getTntFireballSprite(): HTMLCanvasElement | null {
 }
 
 function drawBoreBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const vh = state.viewHeight || getViewHeight(ctx);
   for (const blast of state.boreBlasts) {
     const sx = blast.x - state.cameraX;
     const sy = blast.y - state.cameraY;
-    if (sx < -320 || sx > CANVAS_WIDTH + 320 || sy < -320 || sy > CANVAS_HEIGHT + 320) continue;
+    if (sx < -320 || sx > CANVAS_WIDTH + 320 || sy < -320 || sy > vh + 320) continue;
 
     const p = Math.min(1, blast.timer / blast.duration);
     const alpha = Math.max(0, 1 - p);
@@ -8307,6 +8331,7 @@ function drawBoreBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void
 }
 
 function drawTntBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  const vh = state.viewHeight || getViewHeight(ctx);
   const fireballSprite = getTntFireballSprite();
   for (const blast of state.tntBlasts) {
     const sx = blast.x - state.cameraX;
@@ -8316,7 +8341,7 @@ function drawTntBlasts(ctx: CanvasRenderingContext2D, state: RenderState): void 
       sx < -maxR - 20 ||
       sx > CANVAS_WIDTH + maxR + 20 ||
       sy < -maxR - 20 ||
-      sy > CANVAS_HEIGHT + maxR + 20
+      sy > vh + maxR + 20
     ) {
       continue;
     }
@@ -8449,9 +8474,10 @@ function drawRicochetBullets(ctx: CanvasRenderingContext2D, state: RenderState):
 function drawBestDepthBanner(ctx: CanvasRenderingContext2D, state: RenderState): void {
   if (state.bestDepthMeters < 20) return;
 
+  const vh = state.viewHeight || getViewHeight(ctx);
   const worldY = (SURFACE_GROUND_ROW - 1 + state.bestDepthMeters) * TILE_SIZE;
   const screenY = worldY - state.cameraY;
-  if (screenY < -30 || screenY > CANVAS_HEIGHT + 30) return;
+  if (screenY < -30 || screenY > vh + 30) return;
 
   const leftX = Math.max(DEPTH_BAR_WIDTH, -state.cameraX);
   const rightX = Math.min(CANVAS_WIDTH, PLAYFIELD_WIDTH - state.cameraX);
@@ -8526,7 +8552,8 @@ function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderState): 
     return;
   }
 
-  const h = Math.min(CANVAS_HEIGHT, Math.max(0, screenLineY));
+  const vh = state.viewHeight || getViewHeight(ctx);
+  const h = Math.min(vh, Math.max(0, screenLineY));
 
   // Dark mob-controlled overhead zone
   const shadowGrad = ctx.createLinearGradient(0, 0, 0, Math.max(20, h));
@@ -8568,7 +8595,7 @@ function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderState): 
       ctx.stroke();
     }
 
-    if (gy < -24 || gy > CANVAS_HEIGHT + 16) continue;
+    if (gy < -24 || gy > vh + 16) continue;
 
     const aimAngle = Math.atan2(
       Math.max(40, playerScreenY - gy),
