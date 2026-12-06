@@ -1,0 +1,9 @@
+digger:
+  auth:
+    mode: local
+  storage:
+    mode: in-memory
+
+logging:
+  level:
+    com.diggerrick: INFO

@@ -1,0 +1,18 @@
+package com.diggerrick.api.repository;
+
+import com.diggerrick.api.domain.RunRecord;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+public interface RunRepository {
+  void save(RunRecord run);
+
+  Optional<RunRecord> findByRunId(String runId);
+
+  List<RunRecord> findTopGlobal(int limit);
+
+  List<RunRecord> findTopByDate(String dateTag, int limit);
+
+  List<RunRecord> findTopByUsers(Set<String> userIds, int limit);
+}

@@ -1,0 +1,15 @@
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${COGNITO_ISSUER_URI:https://cognito-idp.us-east-1.amazonaws.com/placeholder}
+
+digger:
+  auth:
+    mode: cognito
+  storage:
+    mode: dynamodb
+  aws:
+    region: ${AWS_REGION:us-east-1}
+    table-name: ${DIGGER_DDB_TABLE:digger-rick-main}

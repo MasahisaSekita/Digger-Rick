@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: digger-rick-api
+  profiles:
+    default: local
+
+server:
+  port: 8080
+
+digger:
+  version: 0.1.0
+  cors-allowed-origins:
+    - http://localhost:5173
+    - http://127.0.0.1:5173
+  default-leaderboard-limit: 25
+  max-leaderboard-limit: 100

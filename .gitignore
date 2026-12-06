@@ -6,6 +6,7 @@ node_modules/
 # Builds
 dist/
 build/
+target/
 bin/
 obj/
 out/
