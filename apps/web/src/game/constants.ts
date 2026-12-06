@@ -286,7 +286,7 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
     title: 'Gunned Down on the Lawn',
     quips: [
       "Turns out hopping around upstairs wasn't part of the digging plan.",
-      '"I said dig six feet, gramps—not tap-dance on the turf!"',
+      '"I said dig six feet, gramps, not tap-dance on the turf!"',
       'Note to self: the mobsters brought drum magazines for a reason.',
       'Pro tip: start digging BEFORE the Tommy gun starts singing.',
     ],
@@ -296,7 +296,7 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
     quips: [
       '"End of the shaft, old-timer. Boys on the ropes got you dead to rights."',
       'You slowed down just long enough for the rappelling mobsters to hit firing range.',
-      'Turns out gravity isn’t the only thing chasing you—pack more flares next time.',
+      'Turns out gravity isn’t the only thing chasing you. Pack more flares next time.',
       'Point-blank Tommy guns beat thirty years with a shovel.',
     ],
   },

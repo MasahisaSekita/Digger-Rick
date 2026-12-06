@@ -11,7 +11,7 @@ export const INTRO_SLIDES: readonly IntroSlideMeta[] = [
     stamp: "11:44 PM • St. Jude's Cemetery Gates",
     speaker: 'Narrator',
     quote:
-      'Wrong night to work overtime. One glance at an unmarked black sedan—and the next thing Rick smelled was rain and pine.',
+      'Wrong night to work overtime. One glance at an unmarked black sedan, and the next thing Rick smelled was rain and pine.',
   },
   {
     id: 'graveyard',
@@ -25,7 +25,7 @@ export const INTRO_SLIDES: readonly IntroSlideMeta[] = [
     stamp: '11:48 PM • Breaking Ground',
     speaker: 'Mob Enforcer (Flashlight)',
     quote:
-      '"Keep diggin\'—and try anything funny, you\'re Swiss cheese." Beneath the steel blade, the old cemetery loam gives way.',
+      '"Keep diggin\', and try anything funny, you\'re Swiss cheese." Beneath the steel blade, the old cemetery loam gives way.',
   },
   {
     id: 'triumph',

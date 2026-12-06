@@ -624,7 +624,7 @@ export default function App() {
                 <h1 className="noir-title">DIGGER RICK</h1>
                 <p className="noir-subtitle">
                   Wrong place. Wrong night. The mob handed you a shovel and told you to dig your
-                  own grave—so dig straight through to freedom.
+                  own grave, so dig straight through to freedom.
                 </p>
 
                 <div className="btn-row">
