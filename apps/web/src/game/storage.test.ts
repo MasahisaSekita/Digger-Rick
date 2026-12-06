@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearGuestProfile,
+  cloudStatsToRecordProfile,
   formatPlaytestSummary,
   loadAudioSettings,
   loadControlMode,
@@ -10,6 +11,7 @@ import {
   saveGuestRun,
   toLocalDateTag,
 } from './storage';
+import type { PlayerStatsResponse } from './apiClient';
 import type { RunStats } from './types';
 
 function mockStorage(): Storage {
@@ -287,5 +289,103 @@ describe('Guest storage', () => {
       musicVolume: 1,
       sfxVolume: 0,
     });
+  });
+
+  it('maps cloud PlayerStatsResponse into a full Record profile with death log', () => {
+    const stats: PlayerStatsResponse = {
+      userId: 'usr_1',
+      handle: 'rick',
+      displayName: 'Digger Rick',
+      friendCode: 'RICK-AA11',
+      bestDepth: 482,
+      bestScore: 489_124,
+      bestEnlightenedSeconds: 41.3,
+      totalRuns: 2,
+      totalEscapes: 1,
+      causeCounts: {
+        dynamite: 1,
+        tar_fire: 0,
+        spotlight: 0,
+        tommy_gun: 0,
+        cave_in: 0,
+        steam_pipe: 0,
+        falling_rubble: 0,
+        escaped: 1,
+      },
+      depthByCause: {
+        dynamite: 482,
+        tar_fire: 0,
+        spotlight: 0,
+        tommy_gun: 0,
+        cave_in: 0,
+        steam_pipe: 0,
+        falling_rubble: 0,
+        escaped: 210,
+      },
+      deathsByZone: {
+        topsoil: 0,
+        clay_mains: 0,
+        crypts: 0,
+        ancient_ruins: 0,
+        bedrock: 1,
+        infernal_core: 0,
+        hollow_earth: 0,
+      },
+      recentRuns: [
+        {
+          runId: 'run-2',
+          userId: 'usr_1',
+          displayName: 'Digger Rick',
+          handle: 'rick',
+          depthMeters: 482,
+          durationSeconds: 110.4,
+          obstaclesCleared: 1083,
+          coffinsSmashed: 78,
+          score: 489_124,
+          maxCombo: 12,
+          escaped: false,
+          checkpointsReached: 2,
+          longestEnlightenedSeconds: 41.3,
+          longestGoldRushSeconds: 15.0,
+          soberSeconds: 45.0,
+          endStratum: 'bedrock',
+          causeOfEnd: 'dynamite',
+          playedAt: '2026-12-06T12:00:00.000Z',
+          dateTag: '2026-12-06',
+          claimedFromGuest: false,
+        },
+        {
+          runId: 'run-1',
+          userId: 'usr_1',
+          displayName: 'Digger Rick',
+          handle: 'rick',
+          depthMeters: 210,
+          durationSeconds: 45.0,
+          obstaclesCleared: 90,
+          coffinsSmashed: 4,
+          score: 12_000,
+          maxCombo: 5,
+          escaped: true,
+          checkpointsReached: 1,
+          longestEnlightenedSeconds: 6.0,
+          longestGoldRushSeconds: 5.0,
+          soberSeconds: 30.0,
+          endStratum: 'crypts',
+          causeOfEnd: 'escaped',
+          playedAt: '2026-12-06T11:30:00.000Z',
+          dateTag: '2026-12-06',
+          claimedFromGuest: true,
+        },
+      ],
+    };
+
+    const record = cloudStatsToRecordProfile(stats);
+    expect(record.bestDepth).toBe(482);
+    expect(record.bestScore).toBe(489_124);
+    expect(record.totalRuns).toBe(2);
+    expect(record.totalEscapes).toBe(1);
+    expect(record.deathLog).toHaveLength(1);
+    expect(record.deathLog[0].cause).toBe('dynamite');
+    expect(record.recentRuns).toHaveLength(2);
   });
 });

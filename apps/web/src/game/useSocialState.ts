@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiRequestError,
   IS_API_CONFIGURED,
@@ -30,7 +30,9 @@ export function useSocialState(
   session: DevAuthSession | null,
   onSessionChange: (next: DevAuthSession | null) => void,
   latestClaimableRun: RunStats | null,
-  syncVersion: number
+  syncVersion: number,
+  guestRecentRuns: RunStats[] = [],
+  inFlightSubmitIds: string[] = []
 ) {
   const [apiOnline, setApiOnline] = useState<boolean | null>(IS_API_CONFIGURED ? null : false);
   const [scope, setScope] = useState<LeaderboardScope>('global');
@@ -41,6 +43,21 @@ export function useSocialState(
   const [claimedIds, setClaimedIds] = useState<Set<string>>(() => loadClaimedRunIds());
   const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const autoClaimingRef = useRef(false);
+  const attemptedAutoClaimIdsRef = useRef<Set<string>>(new Set());
+
+  const candidateGuestRuns = useMemo(() => {
+    const byId = new Map<string, RunStats>();
+    // Oldest-first so cloud recentRuns end up in chronological order
+    for (let i = guestRecentRuns.length - 1; i >= 0; i -= 1) {
+      const r = guestRecentRuns[i];
+      if (r?.id) byId.set(r.id, r);
+    }
+    if (latestClaimableRun?.id) {
+      byId.set(latestClaimableRun.id, latestClaimableRun);
+    }
+    return Array.from(byId.values());
+  }, [guestRecentRuns, latestClaimableRun]);
 
   const effectiveScope: LeaderboardScope = scope === 'friends' && !session ? 'global' : scope;
 
@@ -103,6 +120,69 @@ export function useSocialState(
     const t = window.setTimeout(() => setStatusMsg(null), 4000);
     return () => window.clearTimeout(t);
   }, [statusMsg]);
+
+  // Automatically save any unclaimed local guest runs once the player is signed in
+  useEffect(() => {
+    if (!session || apiOnline !== true || autoClaimingRef.current) return;
+
+    const pending = candidateGuestRuns.filter(
+      (r) =>
+        !claimedIds.has(r.id) &&
+        !inFlightSubmitIds.includes(r.id) &&
+        !attemptedAutoClaimIdsRef.current.has(r.id) &&
+        Boolean(r.runToken)
+    );
+    if (pending.length === 0) return;
+
+    autoClaimingRef.current = true;
+    let cancelled = false;
+
+    void (async () => {
+      let claimedCount = 0;
+      let latestStats: PlayerStatsResponse | null = null;
+
+      for (const run of pending) {
+        if (cancelled) break;
+        attemptedAutoClaimIdsRef.current.add(run.id);
+        try {
+          latestStats = await claimGuestRun(run, session);
+          markRunClaimed(run.id);
+          claimedCount += 1;
+        } catch (err) {
+          if (err instanceof ApiRequestError) {
+            if (err.status === 409) {
+              markRunClaimed(run.id);
+            } else if (err.status === 401) {
+              onSessionChange(null);
+              break;
+            }
+          }
+        }
+      }
+
+      if (!cancelled) {
+        setClaimedIds(loadClaimedRunIds());
+        if (latestStats) {
+          setMyStats(latestStats);
+        }
+        if (claimedCount > 0) {
+          setStatusMsg({
+            text:
+              claimedCount === 1
+                ? 'Saved your guest run & stats to your account!'
+                : `Saved ${claimedCount} guest runs & stats to your account!`,
+          });
+          await refreshAll();
+        }
+      }
+      autoClaimingRef.current = false;
+    })();
+
+    return () => {
+      cancelled = true;
+      autoClaimingRef.current = false;
+    };
+  }, [apiOnline, candidateGuestRuns, claimedIds, inFlightSubmitIds, onSessionChange, refreshAll, session]);
 
   const signUp = useCallback(
     async (

@@ -28,6 +28,7 @@ import {
   ZONE_META,
   attachGuestRunToken,
   clearGuestProfile,
+  cloudStatsToRecordProfile,
   createEmptyCauseMap,
   createEmptyZoneMap,
   formatPlaytestSummary,
@@ -149,6 +150,7 @@ export default function App() {
   const devSessionRef = useRef<DevAuthSession | null>(devSession);
   devSessionRef.current = devSession;
   const [socialSyncVersion, setSocialSyncVersion] = useState(0);
+  const [inFlightSubmitIds, setInFlightSubmitIds] = useState<string[]>([]);
   const [runSyncNote, setRunSyncNote] = useState<string | null>(null);
   const [belowTab, setBelowTab] = useState<'record' | 'ranks' | 'friends'>('record');
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => soundFx.getSettings());
@@ -205,8 +207,42 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [confirmReset]);
 
+  const handleSessionChange = useCallback((next: DevAuthSession | null) => {
+    saveDevSession(next);
+    setDevSession(next);
+    setSocialSyncVersion((v) => v + 1);
+  }, []);
+
+  const handleAudioChange = useCallback((next: AudioSettings) => {
+    setAudioSettings(next);
+    engineRef.current?.syncAudioHud();
+  }, []);
+
+  useEffect(() => {
+    setAudioSettings(soundFx.getSettings());
+  }, [hud.muted]);
+
+  const social = useSocialState(
+    devSession,
+    handleSessionChange,
+    guest.latestClaimableRun,
+    socialSyncVersion,
+    guest.recentRuns,
+    inFlightSubmitIds
+  );
+
+  const isCloudRecord = Boolean(devSession && social.myStats);
+  const activeRecord = useMemo(
+    () => (devSession && social.myStats ? cloudStatsToRecordProfile(social.myStats) : guest),
+    [devSession, social.myStats, guest]
+  );
+
+  useEffect(() => {
+    engineRef.current?.setBestDepthBaseline(activeRecord.bestDepth);
+  }, [activeRecord.bestDepth]);
+
   const handleCopyStats = async () => {
-    const summary = formatPlaytestSummary(guest, statsDateFilter);
+    const summary = formatPlaytestSummary(activeRecord, statsDateFilter);
     try {
       await navigator.clipboard.writeText(summary);
       setCopiedStats(true);
@@ -217,6 +253,7 @@ export default function App() {
   };
 
   const handleResetStats = () => {
+    if (isCloudRecord) return;
     if (!confirmReset) {
       setConfirmReset(true);
       return;
@@ -257,7 +294,7 @@ export default function App() {
 
   const availableDeathDates = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const entry of guest.deathLog) {
+    for (const entry of activeRecord.deathLog) {
       const tag = entry.dateTag || toLocalDateTag(entry.playedAt);
       if (!tag) continue;
       counts.set(tag, (counts.get(tag) ?? 0) + 1);
@@ -265,7 +302,7 @@ export default function App() {
     return Array.from(counts.entries())
       .sort((a, b) => b[0].localeCompare(a[0]))
       .map(([dateTag, count]) => ({ dateTag, count }));
-  }, [guest.deathLog]);
+  }, [activeRecord.deathLog]);
 
   const activeDateFilter =
     statsDateFilter !== 'all' &&
@@ -276,14 +313,14 @@ export default function App() {
   const scopedStats = useMemo(() => {
     const isFiltered = activeDateFilter !== 'all';
     const filteredLog = isFiltered
-      ? guest.deathLog.filter(
+      ? activeRecord.deathLog.filter(
           (e) => (e.dateTag || toLocalDateTag(e.playedAt)) === activeDateFilter
         )
-      : guest.deathLog;
+      : activeRecord.deathLog;
 
-    const causeCounts = isFiltered ? createEmptyCauseMap() : guest.causeCounts;
-    const depthByCause = isFiltered ? createEmptyCauseMap() : guest.depthByCause;
-    const deathsByZone = isFiltered ? createEmptyZoneMap() : guest.deathsByZone;
+    const causeCounts = isFiltered ? createEmptyCauseMap() : activeRecord.causeCounts;
+    const depthByCause = isFiltered ? createEmptyCauseMap() : activeRecord.depthByCause;
+    const deathsByZone = isFiltered ? createEmptyZoneMap() : activeRecord.deathsByZone;
 
     if (isFiltered) {
       for (const e of filteredLog) {
@@ -309,7 +346,7 @@ export default function App() {
       totalDeaths: total,
       sortedCauses,
     };
-  }, [guest, activeDateFilter]);
+  }, [activeRecord, activeDateFilter]);
 
   const toggleDeathSelection = (rowKey: string, entry: DeathLogEntry, chipId: string) => {
     setSelectedDeath((prev) =>
@@ -401,28 +438,6 @@ export default function App() {
     );
   };
 
-  const handleSessionChange = useCallback((next: DevAuthSession | null) => {
-    saveDevSession(next);
-    setDevSession(next);
-    setSocialSyncVersion((v) => v + 1);
-  }, []);
-
-  const handleAudioChange = useCallback((next: AudioSettings) => {
-    setAudioSettings(next);
-    engineRef.current?.syncAudioHud();
-  }, []);
-
-  useEffect(() => {
-    setAudioSettings(soundFx.getSettings());
-  }, [hud.muted]);
-
-  const social = useSocialState(
-    devSession,
-    handleSessionChange,
-    guest.latestClaimableRun,
-    socialSyncVersion
-  );
-
   const accountBarNode = (
     <AccountBar
       apiConfigured={social.apiConfigured}
@@ -467,6 +482,7 @@ export default function App() {
         });
       },
       (run) => {
+        setInFlightSubmitIds((prev) => (prev.includes(run.id) ? prev : [...prev, run.id]));
         setGuest(loadGuestProfile());
         const activeSession = devSessionRef.current;
         setRunSyncNote('Syncing run...');
@@ -501,6 +517,9 @@ export default function App() {
             } else {
               setRunSyncNote('Saved locally as guest (API offline).');
             }
+          })
+          .finally(() => {
+            setInFlightSubmitIds((prev) => prev.filter((id) => id !== run.id));
           });
       },
       (runId) => {
@@ -1081,9 +1100,13 @@ export default function App() {
         {belowTab === 'record' && (
           <div>
             <div className="record-summary-row">
-              <span>Local Guest Record</span>
+              <span>
+                {isCloudRecord && social.myStats
+                  ? `@${social.myStats.handle} Cloud Record`
+                  : 'Local Guest Record'}
+              </span>
               <span style={{ color: '#64748b', fontSize: 11 }}>
-                {guest.totalRuns} runs • {guest.totalEscapes} escapes
+                {activeRecord.totalRuns} runs • {activeRecord.totalEscapes} escapes
               </span>
             </div>
 
@@ -1091,24 +1114,24 @@ export default function App() {
               <div className="stat-box">
                 <div className="stat-label">Best Depth</div>
                 <div className="stat-value" style={{ color: '#fbbf24' }}>
-                  {guest.bestDepth}m
+                  {activeRecord.bestDepth}m
                 </div>
               </div>
               <div className="stat-box">
                 <div className="stat-label">Best Score</div>
                 <div className="stat-value" style={{ color: '#34d399' }}>
-                  {guest.bestScore.toLocaleString()}
+                  {activeRecord.bestScore.toLocaleString()}
                 </div>
               </div>
               <div className="stat-box">
                 <div className="stat-label">Best Enlightened Streak</div>
                 <div className="stat-value" style={{ color: '#f472b6' }}>
-                  {guest.bestEnlightenedSeconds.toFixed(1)}s
+                  {activeRecord.bestEnlightenedSeconds.toFixed(1)}s
                 </div>
               </div>
             </div>
 
-            {guest.totalRuns > 0 && (
+            {activeRecord.totalRuns > 0 && (
               <div className="death-breakdown">
                 <div className="death-breakdown-header">
                   <span>Deaths ({scopedStats.totalDeaths})</span>
@@ -1138,13 +1161,15 @@ export default function App() {
                     >
                       {copiedStats ? 'Copied!' : 'Copy Stats'}
                     </button>
-                    <button
-                      type="button"
-                      className={`stats-mini-btn ${confirmReset ? 'danger' : ''}`}
-                      onClick={handleResetStats}
-                    >
-                      {confirmReset ? 'Confirm?' : 'Reset'}
-                    </button>
+                    {!isCloudRecord && (
+                      <button
+                        type="button"
+                        className={`stats-mini-btn ${confirmReset ? 'danger' : ''}`}
+                        onClick={handleResetStats}
+                      >
+                        {confirmReset ? 'Confirm?' : 'Reset'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1319,9 +1344,9 @@ export default function App() {
               </div>
             )}
 
-            {guest.recentRuns.length > 0 ? (
+            {activeRecord.recentRuns.length > 0 ? (
               <div className="below-grid-list">
-                {guest.recentRuns.slice(0, 6).map((run) => {
+                {activeRecord.recentRuns.slice(0, 6).map((run) => {
                   const tag = shortCauseTag(run.causeOfEnd);
                   return (
                     <div key={run.id} className="run-row">
