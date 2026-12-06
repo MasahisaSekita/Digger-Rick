@@ -5,5 +5,5 @@ budget_limit_usd           = "1.0"
 enable_cloudfront_frontend = true
 extra_cors_origins = [
   "http://localhost:5173",
-  "https://digger-rick.vercel.app/"
+  "https://your-vercel.vercel.app/"
 ]
