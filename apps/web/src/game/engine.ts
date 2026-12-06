@@ -465,6 +465,14 @@ export class DiggerGameEngine {
     this.emitHud();
   }
 
+  setBestDepthBaseline(bestDepth: number): void {
+    if (!Number.isFinite(bestDepth) || bestDepth <= this.initialBestDepth) return;
+    this.initialBestDepth = bestDepth;
+    if (this.getDepthMeters() > bestDepth) {
+      this.passedBestDepth = true;
+    }
+  }
+
   setControlMode(mode: ControlMode): void {
     if (this.controlMode === mode) return;
     this.controlMode = mode;

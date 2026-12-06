@@ -1,31 +1,112 @@
-# Digger Rick — Solo Grave-Digger Endless Runner
+# Digger Rick — Endless Noir Grave-Digger Runner
 
-A 2D noir / dark-comedy endless digger web game backed by a serverless AWS architecture (Free Tier / $0 budget safe).
+**Live Playable Demo:** [https://digger-rick.vercel.app](https://digger-rick.vercel.app)
+
+A 2D noir / dark-comedy endless digger web game built with **React + TypeScript + HTML5 Canvas + Web Audio**, backed by a serverless **Java 21 + Spring Boot 3.4** REST API on **AWS Lambda (SnapStart) + API Gateway HTTP API + DynamoDB**, provisioned with modular **Terraform** (`$0` / Free-Tier safe with a `$1` AWS Budgets guardrail).
+
+![Digger Rick Gameplay Preview](docs/gameplay-preview.png)
+
+---
+
+## Architecture
+
+```text
++--------------------------+       HTTPS / CORS        +---------------------------------------+
+|   React + Vite Client    | ------------------------> |    AWS API Gateway HTTP API v2 ($default)
+|  (Vercel / S3+CloudFront)|                           |   Edge Throttling (25 req/s, 50 burst)
++--------------------------+                           +-------------------+-------------------+
+                                                                           |
+                                                                           v AWS_PROXY (alias: live)
++--------------------------+   rate(5 days) GET /health +---------------------------------------+
+|  Amazon EventBridge      | -------------------------> |   AWS Lambda (Java 21 + SnapStart)    |
+|  (SnapStart Keep-Warm)   |                            |   Spring Boot 3.4 Web + Security      |
++--------------------------+                            +-------------------+-------------------+
+                                                                            |
+                                                                            v Single-Table SDK v2
+                                                        +---------------------------------------+
+                                                        |   Amazon DynamoDB (5 RCU / 5 WCU)     |
+                                                        |   PK / SK + GSI1 (zero table scans)   |
+                                                        +---------------------------------------+
+```
+
+*(Terraform also provisions an AWS Budgets `$1/mo` spend guardrail and optionally S3 + CloudFront OAC hosting via `enable_cloudfront_frontend`.)*
+
+---
+
+## Key Features & Engineering Highlights
+
+- **Frontend (`apps/web`):**
+  - Custom 60 FPS Canvas runner engine, procedural multi-biome underground generator (`generator.ts`) with guaranteed navigable paths, dynamic spotlight/cave-in pressure, escape hatches into endless mode, and animated status portraits + death illustrations.
+  - Procedural Web Audio soundtrack & reactive SFX with persistent **Master / Music / SFX** mix controls (`localStorage`).
+  - Guest-first local persistence + seamless auto-save of guest runs and stats onto your account upon Sign In or Sign Up.
+  - Mobile-friendly touch controls & responsive layout alongside desktop **Keyboard Only** and **Mouse + Keys** modes.
+- **Backend API (`apps/api`):**
+  - **Salted password auth & stateless sessions:** PBKDF2-HMAC-SHA256 (`Pbkdf2PasswordEncoder`) with per-user random salts, timing-safe login verification, and HS256 signed Bearer tokens (`BearerTokenService`).
+  - **Server anti-cheat (`RunPlausibilityValidator`):** Signed `POST /runs/start` wall-clock `runToken` bound to `runId` and player identity, plus depth/duration bounds on score, descent speed, obstacles cleared, coffins smashed, and sub-timers.
+  - **Single-table DynamoDB (`DynamoDbConfig`):** Global, Daily, and Friends leaderboards, friend invites/codes (`RICK-XXXX`), player stats, and accounts served via direct `GetItem`/`Query` patterns (with an in-memory `local` profile for zero-AWS dev).
+- **Infrastructure (`infra/`):**
+  - Modular Terraform (`budgets`, `data`, `backend`, `frontend`) with Java 21 Lambda **SnapStart**, **EventBridge 5-day keep-warm**, API Gateway **edge throttling**, and `$1/mo` budget alerts.
+
+---
 
 ## Monorepo Structure
 
 ```text
 Digger-Rick/
+├── .github/workflows/ci.yml   # CI for apps/web, apps/api, and infra/
 ├── apps/
-│   ├── web/          # Phase 1: React + TypeScript + HTML5 Canvas game (S3 + CloudFront)
-│   └── api/          # Phase 2: Spring Boot (Java) REST API (tentatively replacing .NET) on AWS Lambda / HTTP API
-└── infra/            # Phase 3: Modular Terraform (Budgets, S3/CloudFront, API GW/Backend, DynamoDB/Cognito)
+│   ├── web/                   # React + TypeScript + HTML5 Canvas game
+│   └── api/                   # Java 21 + Spring Boot 3.4 API & Lambda handler
+├── docs/                      # Screenshots & media
+└── infra/                     # Modular Terraform (Budgets, DynamoDB, Lambda+APIGW, S3/CloudFront)
 ```
 
-## Build Phases
+---
 
-1. **Phase 1 — Playable Prototype (`apps/web`)**: Core Canvas digging/runner loop, procedural underground strata, gangster spotlight/cave-in pressure, escape checkpoints into endless mode, and `localStorage` guest stats.
-2. **Phase 2 — Backend & Data (`apps/api`)**: Likely switching from ASP.NET Core (.NET) to a **Spring Boot (Java)** REST API with DynamoDB + Cognito (or Supabase) integration, plausibility-checked run submissions, and guest-to-account claiming (reserving `.NET` for a future Godot-powered game project).
-3. **Phase 3 — Terraform & AWS Deploy (`infra/`)**: `$1` AWS Budget alert guardrail, static hosting, serverless Lambda + API Gateway, DynamoDB + Cognito.
+## Running Locally
 
-## Running Phase 1 Locally
-
+### Frontend (`http://localhost:5173`)
 ```bash
 cd apps/web
 npm install
 npm run dev
 ```
 
-## Design & Balance Notes
+### Backend API (`http://localhost:8080`, `local` in-memory profile)
+```bash
+cd apps/api
+./mvnw spring-boot:run
+```
+*(On Windows PowerShell, set `$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21'` and run `.\mvnw.cmd spring-boot:run`.)*
 
-See [DESIGN_NOTES.md](./DESIGN_NOTES.md) for the two-phase pacing and balance philosophy ("Hot Streak" vs. strategic flare survival).
+---
+
+## Running Tests & Verification
+
+### Frontend (`apps/web`)
+```bash
+cd apps/web
+npm test
+npm run typecheck
+npm run build
+```
+
+### Backend API (`apps/api`)
+```bash
+cd apps/api
+./mvnw test
+./mvnw package   # Builds target/digger-rick-api-lambda.zip
+```
+
+### Infrastructure (`infra/`)
+```bash
+cd infra
+terraform fmt -check -recursive
+terraform init -backend=false
+terraform validate
+```
+
+---
+
+## Design Notes
+See [DESIGN_NOTES.md](./DESIGN_NOTES.md) for pacing, hazard balance, and mechanic design notes.

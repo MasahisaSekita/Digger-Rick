@@ -1,4 +1,5 @@
 import { getStratumForDepth } from './constants';
+import type { ApiRunRecord, PlayerStatsResponse } from './apiClient';
 import type {
   AudioSettings,
   CauseOfEnd,
@@ -389,6 +390,58 @@ export function clearGuestProfile(): GuestProfile {
     // Ignore
   }
   return createDefaultProfile();
+}
+
+export function cloudStatsToRecordProfile(stats: PlayerStatsResponse): GuestProfile {
+  const causeCounts = normalizeCauseMap(stats.causeCounts);
+  const depthByCause = normalizeCauseMap(stats.depthByCause);
+  const deathsByZone = normalizeZoneMap(stats.deathsByZone);
+
+  const recentRuns: RunStats[] = (stats.recentRuns ?? []).map((r: ApiRunRecord) => ({
+    id: r.runId,
+    depthMeters: r.depthMeters,
+    durationSeconds: r.durationSeconds,
+    obstaclesCleared: r.obstaclesCleared,
+    coffinsSmashed: r.coffinsSmashed,
+    score: r.score,
+    maxCombo: r.maxCombo,
+    escaped: r.escaped,
+    checkpointsReached: r.checkpointsReached,
+    longestEnlightenedSeconds: r.longestEnlightenedSeconds,
+    longestGoldRushSeconds: r.longestGoldRushSeconds,
+    soberSeconds: r.soberSeconds,
+    endStratum: r.endStratum,
+    causeOfEnd: r.causeOfEnd,
+    playedAt: r.playedAt,
+    dateTag: r.dateTag || toLocalDateTag(r.playedAt),
+  }));
+
+  const deathLog: DeathLogEntry[] = recentRuns
+    .filter((r): r is RunStats & { causeOfEnd: Exclude<CauseOfEnd, 'escaped'> } =>
+      isDeathCause(r.causeOfEnd)
+    )
+    .map((r) =>
+      buildDeathLogEntry(
+        r,
+        r.endStratum && ALL_ZONES.includes(r.endStratum)
+          ? r.endStratum
+          : getStratumForDepth(r.depthMeters)
+      )
+    );
+
+  return {
+    bestDepth: stats.bestDepth ?? 0,
+    bestScore: stats.bestScore ?? 0,
+    bestEnlightenedSeconds: stats.bestEnlightenedSeconds ?? 0,
+    totalRuns: stats.totalRuns ?? 0,
+    totalEscapes: stats.totalEscapes ?? 0,
+    causeCounts,
+    depthByCause,
+    deathsByZone,
+    deathLog,
+    recentRuns,
+    latestClaimableRun: null,
+  };
 }
 
 export function formatPlaytestSummary(profile: GuestProfile, dateFilter = 'all'): string {

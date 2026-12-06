@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiRequestError,
   IS_API_CONFIGURED,
@@ -30,7 +30,9 @@ export function useSocialState(
   session: DevAuthSession | null,
   onSessionChange: (next: DevAuthSession | null) => void,
   latestClaimableRun: RunStats | null,
-  syncVersion: number
+  syncVersion: number,
+  guestRecentRuns: RunStats[] = [],
+  inFlightSubmitIds: string[] = []
 ) {
   const [apiOnline, setApiOnline] = useState<boolean | null>(IS_API_CONFIGURED ? null : false);
   const [scope, setScope] = useState<LeaderboardScope>('global');
@@ -41,6 +43,29 @@ export function useSocialState(
   const [claimedIds, setClaimedIds] = useState<Set<string>>(() => loadClaimedRunIds());
   const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const mountedRef = useRef(true);
+  const autoClaimingRef = useRef(false);
+  const attemptedAutoClaimIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const candidateGuestRuns = useMemo(() => {
+    const byId = new Map<string, RunStats>();
+    // Oldest-first so cloud recentRuns end up in chronological order
+    for (let i = guestRecentRuns.length - 1; i >= 0; i -= 1) {
+      const r = guestRecentRuns[i];
+      if (r?.id) byId.set(r.id, r);
+    }
+    if (latestClaimableRun?.id) {
+      byId.set(latestClaimableRun.id, latestClaimableRun);
+    }
+    return Array.from(byId.values());
+  }, [guestRecentRuns, latestClaimableRun]);
 
   const effectiveScope: LeaderboardScope = scope === 'friends' && !session ? 'global' : scope;
 
@@ -104,6 +129,74 @@ export function useSocialState(
     return () => window.clearTimeout(t);
   }, [statusMsg]);
 
+  const syncPendingRunsForSession = useCallback(
+    async (targetSession: DevAuthSession): Promise<number> => {
+      if (autoClaimingRef.current) return 0;
+
+      const freshClaimed = loadClaimedRunIds();
+      const pending = candidateGuestRuns.filter(
+        (r) =>
+          !freshClaimed.has(r.id) &&
+          !inFlightSubmitIds.includes(r.id) &&
+          !attemptedAutoClaimIdsRef.current.has(r.id) &&
+          Boolean(r.runToken)
+      );
+      if (pending.length === 0) return 0;
+
+      autoClaimingRef.current = true;
+      let claimedCount = 0;
+      let latestStats: PlayerStatsResponse | null = null;
+
+      try {
+        for (const run of pending) {
+          attemptedAutoClaimIdsRef.current.add(run.id);
+          try {
+            latestStats = await claimGuestRun(run, targetSession);
+            markRunClaimed(run.id);
+            claimedCount += 1;
+          } catch (err) {
+            if (err instanceof ApiRequestError) {
+              if (err.status === 409) {
+                markRunClaimed(run.id);
+              } else if (err.status === 401) {
+                onSessionChange(null);
+                break;
+              }
+            }
+          }
+        }
+
+        if (mountedRef.current) {
+          setClaimedIds(loadClaimedRunIds());
+          if (latestStats) {
+            setMyStats(latestStats);
+          }
+        }
+      } finally {
+        autoClaimingRef.current = false;
+      }
+
+      return claimedCount;
+    },
+    [candidateGuestRuns, inFlightSubmitIds, onSessionChange]
+  );
+
+  // Automatically save any remaining unclaimed local guest runs while signed in
+  useEffect(() => {
+    if (!session || apiOnline !== true) return;
+    void syncPendingRunsForSession(session).then((claimedCount) => {
+      if (mountedRef.current && claimedCount > 0) {
+        setStatusMsg({
+          text:
+            claimedCount === 1
+              ? 'Saved your guest run & stats to your account!'
+              : `Saved ${claimedCount} guest runs & stats to your account!`,
+        });
+        void refreshAll();
+      }
+    });
+  }, [apiOnline, refreshAll, session, syncPendingRunsForSession]);
+
   const signUp = useCallback(
     async (
       usernameRaw: string,
@@ -136,8 +229,14 @@ export function useSocialState(
           password,
           confirmPassword,
         });
+        const savedRuns = await syncPendingRunsForSession(created);
         onSessionChange(created);
-        setStatusMsg({ text: `Account created! Welcome, ${created.displayName}.` });
+        setStatusMsg({
+          text:
+            savedRuns > 0
+              ? `Account created & saved ${savedRuns} guest ${savedRuns === 1 ? 'run' : 'runs'}!`
+              : `Account created! Welcome, ${created.displayName}.`,
+        });
         return { ok: true };
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Sign up failed';
@@ -147,7 +246,7 @@ export function useSocialState(
         setBusy(false);
       }
     },
-    [onSessionChange]
+    [onSessionChange, syncPendingRunsForSession]
   );
 
   const signIn = useCallback(
@@ -170,8 +269,14 @@ export function useSocialState(
       setBusy(true);
       try {
         const nextSession = await loginAccount({ username, password });
+        const savedRuns = await syncPendingRunsForSession(nextSession);
         onSessionChange(nextSession);
-        setStatusMsg({ text: `Signed in as ${nextSession.displayName}.` });
+        setStatusMsg({
+          text:
+            savedRuns > 0
+              ? `Signed in & saved ${savedRuns} guest ${savedRuns === 1 ? 'run' : 'runs'}!`
+              : `Signed in as ${nextSession.displayName}.`,
+        });
         return { ok: true };
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Sign in failed';
@@ -181,7 +286,7 @@ export function useSocialState(
         setBusy(false);
       }
     },
-    [onSessionChange]
+    [onSessionChange, syncPendingRunsForSession]
   );
 
   const signOut = useCallback(() => {
@@ -224,28 +329,6 @@ export function useSocialState(
     },
     [onSessionChange, refreshAll, session]
   );
-
-  const claimLatestRun = useCallback(async () => {
-    if (!session || !latestClaimableRun) return;
-    setBusy(true);
-    try {
-      const updated = await claimGuestRun(latestClaimableRun, session);
-      markRunClaimed(latestClaimableRun.id);
-      setClaimedIds(loadClaimedRunIds());
-      setMyStats(updated);
-      setStatusMsg({
-        text: `Claimed ${latestClaimableRun.depthMeters}m (${latestClaimableRun.score.toLocaleString()} pts)!`,
-      });
-      await refreshAll();
-    } catch (err) {
-      setStatusMsg({
-        text: err instanceof Error ? err.message : 'Failed to claim guest run',
-        isError: true,
-      });
-    } finally {
-      setBusy(false);
-    }
-  }, [latestClaimableRun, refreshAll, session]);
 
   const inviteFriend = useCallback(
     async (target: string) => {
@@ -378,7 +461,6 @@ export function useSocialState(
     signUp,
     signOut,
     saveProfile,
-    claimLatestRun,
     inviteFriend,
     acceptInvite,
     declineInvite,
