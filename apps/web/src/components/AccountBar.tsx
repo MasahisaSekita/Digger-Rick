@@ -27,7 +27,6 @@ interface AccountBarProps {
   ) => Promise<AuthActionResult>;
   onSignOut: () => void;
   onSaveProfile: (handle: string, displayName: string) => Promise<boolean>;
-  onClaimLatest: () => Promise<void>;
 }
 
 export function AccountBar({
@@ -45,7 +44,6 @@ export function AccountBar({
   onSignUp,
   onSignOut,
   onSaveProfile,
-  onClaimLatest,
 }: AccountBarProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('signup');
@@ -120,10 +118,13 @@ export function AccountBar({
             </button>
           </div>
 
-          {canClaimLatest && latestClaimableRun && !formOpen && (
+          {canClaimLatest && latestClaimableRun && latestClaimableRun.runToken && (
             <div className="account-strip-sub" style={{ color: '#fbbf24' }}>
-              Unclaimed run: {latestClaimableRun.depthMeters}m (
-              {latestClaimableRun.score.toLocaleString()} pts)
+              Unsaved run: <strong>{latestClaimableRun.depthMeters}m</strong> (
+              {latestClaimableRun.score.toLocaleString()} pts) —{' '}
+              {formOpen
+                ? 'will save automatically once you sign in or create an account.'
+                : 'sign in / sign up to save it automatically.'}
             </div>
           )}
 
@@ -369,23 +370,6 @@ export function AccountBar({
                 </button>
               </div>
             </form>
-          )}
-
-          {canClaimLatest && latestClaimableRun && (
-            <div className="claim-banner" style={{ marginTop: 4 }}>
-              <span>
-                Claim guest run: <strong>{latestClaimableRun.depthMeters}m</strong> •{' '}
-                {latestClaimableRun.score.toLocaleString()} pts
-              </span>
-              <button
-                type="button"
-                className="stats-mini-btn accent"
-                disabled={busy}
-                onClick={() => void onClaimLatest()}
-              >
-                Claim
-              </button>
-            </div>
           )}
         </>
       )}

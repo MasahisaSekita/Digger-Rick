@@ -454,7 +454,6 @@ export default function App() {
       onSignUp={social.signUp}
       onSignOut={social.signOut}
       onSaveProfile={social.saveProfile}
-      onClaimLatest={social.claimLatestRun}
     />
   );
 
@@ -504,7 +503,7 @@ export default function App() {
               setRunSyncNote(`Synced to leaderboard as ${activeSession.displayName}.`);
             } else {
               setRunSyncNote(
-                'Posted to Global Leaderboard (sign in on sidebar to claim onto profile).'
+                'Posted to Global Leaderboard — sign in or create an account to save it automatically.'
               );
             }
             setSocialSyncVersion((v) => v + 1);
