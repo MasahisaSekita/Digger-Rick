@@ -6,10 +6,12 @@ import com.diggerrick.api.domain.LeaderboardEntry;
 import com.diggerrick.api.domain.PlayerProfile;
 import com.diggerrick.api.domain.PlayerStatsResponse;
 import com.diggerrick.api.domain.RunRecord;
+import com.diggerrick.api.domain.RunStartRequests.RunStartResponse;
 import com.diggerrick.api.domain.RunSubmissionRequest;
 import com.diggerrick.api.domain.StratumId;
 import com.diggerrick.api.repository.FriendshipRepository;
 import com.diggerrick.api.repository.RunRepository;
+import com.diggerrick.api.security.BearerTokenService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -29,25 +32,41 @@ public class RunService {
   private final ProfileService profileService;
   private final FriendshipRepository friendshipRepository;
   private final ApiProperties apiProperties;
+  private final BearerTokenService tokenService;
 
   public RunService(
       RunPlausibilityValidator validator,
       RunRepository runRepository,
       ProfileService profileService,
       FriendshipRepository friendshipRepository,
-      ApiProperties apiProperties) {
+      ApiProperties apiProperties,
+      BearerTokenService tokenService) {
     this.validator = validator;
     this.runRepository = runRepository;
     this.profileService = profileService;
     this.friendshipRepository = friendshipRepository;
     this.apiProperties = apiProperties;
+    this.tokenService = tokenService;
+  }
+
+  public RunStartResponse startRun(String authenticatedUserId, String requestedRunId) {
+    String runId =
+        requestedRunId != null && !requestedRunId.isBlank()
+            ? requestedRunId.trim()
+            : "run_" + UUID.randomUUID();
+    if (runRepository.findByRunId(runId).isPresent()) {
+      throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_RUN", "Run ID already submitted");
+    }
+    Instant issuedAt = Instant.now();
+    String runToken = tokenService.issueRunToken(runId, authenticatedUserId, issuedAt);
+    return new RunStartResponse(runId, runToken, issuedAt.toString());
   }
 
   public RunRecord submitRun(
       String authenticatedUserId,
       String preferredDisplayName,
       RunSubmissionRequest req) {
-    validator.validateOrThrow(req);
+    validator.validateOrThrow(req, authenticatedUserId, Instant.now());
 
     String runId = req.id().trim();
     if (runRepository.findByRunId(runId).isPresent()) {
@@ -81,7 +100,7 @@ public class RunService {
 
   public PlayerStatsResponse claimGuestRun(
       String userId, String preferredDisplayName, RunSubmissionRequest req) {
-    validator.validateOrThrow(req);
+    validator.validateOrThrow(req, userId, Instant.now());
 
     String runId = req.id().trim();
     PlayerProfile profile = profileService.getOrProvision(userId, preferredDisplayName);

@@ -17,10 +17,14 @@ export const API_BASE_URL = (
   ENV_API_BASE_URL || (IS_DEV_MODE ? 'http://localhost:8080' : '')
 ).replace(/\/+$/, '');
 
-export interface DevAuthSession {
+export interface AuthSession {
+  token: string;
   userId: string;
+  handle?: string;
   displayName: string;
 }
+
+export type DevAuthSession = AuthSession;
 
 export interface ApiRunRecord {
   runId: string;
@@ -123,14 +127,24 @@ export class ApiRequestError extends Error {
   }
 }
 
-export function loadDevSession(): DevAuthSession | null {
+export function loadDevSession(): AuthSession | null {
   try {
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<DevAuthSession>;
-    if (typeof parsed.userId === 'string' && parsed.userId.trim()) {
+    const parsed = JSON.parse(raw) as Partial<AuthSession>;
+    if (
+      typeof parsed.token === 'string' &&
+      parsed.token.trim() &&
+      typeof parsed.userId === 'string' &&
+      parsed.userId.trim()
+    ) {
       return {
+        token: parsed.token.trim(),
         userId: parsed.userId.trim(),
+        handle:
+          typeof parsed.handle === 'string' && parsed.handle.trim()
+            ? parsed.handle.trim()
+            : undefined,
         displayName:
           typeof parsed.displayName === 'string' && parsed.displayName.trim()
             ? parsed.displayName.trim()
@@ -143,7 +157,7 @@ export function loadDevSession(): DevAuthSession | null {
   return null;
 }
 
-export function saveDevSession(session: DevAuthSession | null): void {
+export function saveDevSession(session: AuthSession | null): void {
   try {
     if (!session) {
       window.localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -177,11 +191,10 @@ export function markRunClaimed(runId: string): void {
   }
 }
 
-export function buildAuthHeaders(session?: DevAuthSession | null): Record<string, string> {
-  if (!session) return {};
+export function buildAuthHeaders(session?: AuthSession | null): Record<string, string> {
+  if (!session?.token) return {};
   return {
-    'X-Dev-User': session.userId,
-    'X-Dev-Name': session.displayName || session.userId,
+    Authorization: `Bearer ${session.token}`,
   };
 }
 
@@ -245,6 +258,39 @@ async function apiRequest<T>(
 
 export async function checkApiHealth(): Promise<{ status: string; version?: string; profile?: string }> {
   return apiRequest('/health');
+}
+
+export async function signupAccount(payload: {
+  username: string;
+  displayName?: string;
+  password: string;
+  confirmPassword: string;
+}): Promise<AuthSession> {
+  return apiRequest('/auth/signup', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function loginAccount(payload: {
+  username: string;
+  password: string;
+}): Promise<AuthSession> {
+  return apiRequest('/auth/login', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function startRunSession(
+  runId: string,
+  session?: AuthSession | null
+): Promise<{ runId: string; runToken: string; issuedAt: string }> {
+  return apiRequest('/runs/start', {
+    method: 'POST',
+    body: { runId },
+    session,
+  });
 }
 
 export async function submitRunToApi(

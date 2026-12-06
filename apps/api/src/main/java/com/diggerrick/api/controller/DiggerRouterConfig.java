@@ -1,15 +1,20 @@
 package com.diggerrick.api.controller;
 
+import com.diggerrick.api.domain.AuthRequests.LoginRequest;
+import com.diggerrick.api.domain.AuthRequests.SignupRequest;
 import com.diggerrick.api.domain.PlayerProfile;
 import com.diggerrick.api.domain.PlayerStatsResponse;
+import com.diggerrick.api.domain.RunStartRequests.RunStartRequest;
 import com.diggerrick.api.domain.RunSubmissionRequest;
 import com.diggerrick.api.domain.SocialRequests.SendFriendRequest;
 import com.diggerrick.api.domain.SocialRequests.UpdateProfileRequest;
 import com.diggerrick.api.security.CurrentPlayer;
 import com.diggerrick.api.service.ApiException;
+import com.diggerrick.api.service.AuthService;
 import com.diggerrick.api.service.FriendService;
 import com.diggerrick.api.service.PlausibilityViolationException;
 import com.diggerrick.api.service.ProfileService;
+import com.diggerrick.api.service.RateLimiterService;
 import com.diggerrick.api.service.RunService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
@@ -31,16 +36,56 @@ public class DiggerRouterConfig {
 
   @Bean
   RouterFunction<ServerResponse> diggerRoutes(
+      AuthService authService,
       RunService runService,
       ProfileService profileService,
       FriendService friendService,
+      RateLimiterService rateLimiterService,
       Validator validator) {
     return RouterFunctions.route()
-        .POST("/runs", req -> handleSubmitRun(req, runService, validator))
+        .POST(
+            "/auth/signup",
+            req -> {
+              rateLimiterService.checkAuth(clientIp(req));
+              SignupRequest body = readAndValidate(req, SignupRequest.class, validator);
+              return ServerResponse.status(HttpStatus.CREATED).body(authService.signup(body));
+            })
+        .POST(
+            "/auth/login",
+            req -> {
+              rateLimiterService.checkAuth(clientIp(req));
+              LoginRequest body = readAndValidate(req, LoginRequest.class, validator);
+              return ServerResponse.ok().body(authService.login(body));
+            })
+        .POST(
+            "/runs/start",
+            req -> {
+              CurrentPlayer player = extractPlayer(req);
+              rateLimiterService.checkRun(runRateKey(req, player));
+              RunStartRequest body = readOptionalBody(req, RunStartRequest.class, validator);
+              return ServerResponse.status(HttpStatus.CREATED)
+                  .body(
+                      runService.startRun(
+                          player != null ? player.userId() : null,
+                          body != null ? body.runId() : null));
+            })
+        .POST(
+            "/runs",
+            req -> {
+              CurrentPlayer player = extractPlayer(req);
+              rateLimiterService.checkRun(runRateKey(req, player));
+              return handleSubmitRun(req, runService, validator);
+            })
         .GET("/leaderboard", req -> handleLeaderboard(req, runService))
         .GET("/me/stats", req -> handleMyStats(req, runService))
         .PUT("/me/profile", req -> handleUpdateProfile(req, profileService, validator))
-        .POST("/me/claim-guest", req -> handleClaimGuest(req, runService, validator))
+        .POST(
+            "/me/claim-guest",
+            req -> {
+              CurrentPlayer me = requirePlayer(req);
+              rateLimiterService.checkRun(runRateKey(req, me));
+              return handleClaimGuest(req, runService, validator);
+            })
         .GET("/friends", req -> handleFriendsOverview(req, friendService))
         .POST("/friends/requests", req -> handleSendFriendRequest(req, friendService, validator))
         .POST(
@@ -162,6 +207,23 @@ public class DiggerRouterConfig {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required");
     }
     return player;
+  }
+
+  private static <T> T readOptionalBody(ServerRequest req, Class<T> type, Validator validator)
+      throws Exception {
+    if (req.servletRequest().getContentLengthLong() == 0) {
+      return null;
+    }
+    return readAndValidate(req, type, validator);
+  }
+
+  private static String clientIp(ServerRequest req) {
+    String addr = req.servletRequest().getRemoteAddr();
+    return addr != null ? addr : "unknown";
+  }
+
+  private static String runRateKey(ServerRequest req, CurrentPlayer player) {
+    return player != null ? "u:" + player.userId() : "ip:" + clientIp(req);
   }
 
   private static <T> T readAndValidate(ServerRequest req, Class<T> type, Validator validator)

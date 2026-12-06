@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearGuestProfile,
   formatPlaytestSummary,
+  loadAudioSettings,
   loadControlMode,
   loadGuestProfile,
+  saveAudioSettings,
   saveControlMode,
   saveGuestRun,
   toLocalDateTag,
@@ -262,5 +264,28 @@ describe('Guest storage', () => {
 
     saveControlMode('keyboard');
     expect(loadControlMode()).toBe('keyboard');
+  });
+
+  it('defaults audio settings and persists clamped mix preferences', () => {
+    expect(loadAudioSettings()).toEqual({
+      muted: false,
+      masterVolume: 1,
+      musicVolume: 0.85,
+      sfxVolume: 1,
+    });
+
+    saveAudioSettings({
+      muted: true,
+      masterVolume: 0.65,
+      musicVolume: 1.4,
+      sfxVolume: -0.25,
+    });
+
+    expect(loadAudioSettings()).toEqual({
+      muted: true,
+      masterVolume: 0.65,
+      musicVolume: 1,
+      sfxVolume: 0,
+    });
   });
 });

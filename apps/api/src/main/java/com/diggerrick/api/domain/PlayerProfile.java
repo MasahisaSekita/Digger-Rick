@@ -131,4 +131,38 @@ public class PlayerProfile {
     }
     updatedAt = Instant.now();
   }
+
+  public void restoreStats(
+      int bestDepth,
+      long bestScore,
+      double bestEnlightenedSeconds,
+      int totalRuns,
+      int totalEscapes,
+      Map<CauseOfEnd, Integer> causeCounts,
+      Map<CauseOfEnd, Long> depthByCause,
+      Map<StratumId, Integer> deathsByZone,
+      List<RunRecord> recentRuns,
+      Instant updatedAt) {
+    this.bestDepth = bestDepth;
+    this.bestScore = bestScore;
+    this.bestEnlightenedSeconds = bestEnlightenedSeconds;
+    this.totalRuns = totalRuns;
+    this.totalEscapes = totalEscapes;
+    if (causeCounts != null) {
+      this.causeCounts.putAll(causeCounts);
+    }
+    if (depthByCause != null) {
+      this.depthByCause.putAll(depthByCause);
+    }
+    if (deathsByZone != null) {
+      this.deathsByZone.putAll(deathsByZone);
+    }
+    if (recentRuns != null) {
+      this.recentRuns.clear();
+      this.recentRuns.addAll(recentRuns);
+    }
+    if (updatedAt != null) {
+      this.updatedAt = updatedAt;
+    }
+  }
 }

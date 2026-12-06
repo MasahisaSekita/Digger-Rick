@@ -2,6 +2,13 @@ export type GamePhase = 'title' | 'intro' | 'playing' | 'paused' | 'dying' | 'ga
 
 export type ControlMode = 'mouse_keyboard' | 'keyboard';
 
+export interface AudioSettings {
+  muted: boolean;
+  masterVolume: number;
+  musicVolume: number;
+  sfxVolume: number;
+}
+
 export type StratumId =
   | 'topsoil'
   | 'clay_mains'
@@ -147,6 +154,7 @@ export interface RunStats {
   endQuip?: string;
   playedAt: string;
   dateTag?: string;
+  runToken?: string;
 }
 
 export interface DeathLogEntry {

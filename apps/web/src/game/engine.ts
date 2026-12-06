@@ -172,6 +172,10 @@ export class DiggerGameEngine {
 
   private onHudUpdate: (hud: HudSnapshot) => void;
   private onRunComplete: (run: RunStats) => void;
+  private onRunStart?: (runId: string) => void;
+  private currentRunId = '';
+  private currentRunToken: string | undefined;
+  private runStartNotified = false;
 
   private phase: GamePhase = 'title';
   private introBeat = 0;
@@ -293,11 +297,32 @@ export class DiggerGameEngine {
 
   constructor(
     onHudUpdate: (hud: HudSnapshot) => void,
-    onRunComplete: (run: RunStats) => void
+    onRunComplete: (run: RunStats) => void,
+    onRunStart?: (runId: string) => void
   ) {
     this.onHudUpdate = onHudUpdate;
     this.onRunComplete = onRunComplete;
+    this.onRunStart = onRunStart;
     this.resetWorld('title');
+  }
+
+  attachRunToken(runId: string, runToken: string): void {
+    if (!runId || !runToken) return;
+    if (this.currentRunId === runId) {
+      this.currentRunToken = runToken;
+    }
+    if (this.pendingRun && this.pendingRun.id === runId) {
+      this.pendingRun.runToken = runToken;
+    }
+    if (this.lastRun && this.lastRun.id === runId) {
+      this.lastRun.runToken = runToken;
+    }
+  }
+
+  private notifyRunStart(): void {
+    if (this.runStartNotified || !this.currentRunId) return;
+    this.runStartNotified = true;
+    this.onRunStart?.(this.currentRunId);
   }
 
   private createInitialPlayer(): PlayerState {
@@ -413,6 +438,7 @@ export class DiggerGameEngine {
 
   private beginPlay(): void {
     this.phase = 'playing';
+    this.notifyRunStart();
     this.emitHud();
   }
 
@@ -432,6 +458,10 @@ export class DiggerGameEngine {
 
   toggleMute(): void {
     soundFx.toggleMute();
+    this.emitHud();
+  }
+
+  syncAudioHud(): void {
     this.emitHud();
   }
 
@@ -567,6 +597,9 @@ export class DiggerGameEngine {
 
   private resetWorld(targetPhase: GamePhase): void {
     this.phase = targetPhase;
+    this.currentRunId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    this.currentRunToken = undefined;
+    this.runStartNotified = false;
     this.generator = new WorldGenerator();
     this.rows = this.generator.generateRows(0, 60);
     this.player = this.createInitialPlayer();
@@ -646,6 +679,9 @@ export class DiggerGameEngine {
     this.deathSequence = null;
     this.needsPausedRender = true;
     this.resetControls();
+    if (targetPhase === 'playing') {
+      this.notifyRunStart();
+    }
   }
 
   private startLoop(): void {
@@ -4086,7 +4122,7 @@ export class DiggerGameEngine {
     const depthMeters = this.getDepthMeters();
     const playedAt = new Date().toISOString();
     const run: RunStats = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: this.currentRunId || `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       depthMeters,
       durationSeconds: Number(this.durationSeconds.toFixed(1)),
       obstaclesCleared: this.obstaclesCleared,
@@ -4103,6 +4139,7 @@ export class DiggerGameEngine {
       endQuip: pickCauseQuip(cause),
       playedAt,
       dateTag: toLocalDateTag(playedAt),
+      ...(this.currentRunToken ? { runToken: this.currentRunToken } : {}),
     };
 
     this.pendingRun = run;

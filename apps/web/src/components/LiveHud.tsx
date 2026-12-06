@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import {
   ENLIGHTENED_DURATION,
   FLARE_BLIND_DURATION,
@@ -385,7 +385,7 @@ export function FloatingHudBar({
                 style={{ background: '#059669', color: '#ecfdf5', borderColor: '#34d399' }}
                 onClick={onEscape}
               >
-                Escape [E]
+                {isMobile ? 'Escape' : 'Escape [E]'}
               </button>
             )}
             {!isMobile && (
@@ -430,17 +430,26 @@ export function FloatingHudBar({
 interface LiveRunPanelProps {
   subscribe: HudSubscribe;
   getSnapshot: HudGetter;
+  isMobile?: boolean;
+  accountSlot?: ReactNode;
 }
 
-export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
+export function LiveRunPanel({
+  subscribe,
+  getSnapshot,
+  isMobile = false,
+  accountSlot,
+}: LiveRunPanelProps) {
   const hud = useSyncExternalStore(subscribe, getSnapshot);
 
   return (
-    <div className="panel">
+    <div className="panel live-run-panel">
       <h3 className="panel-heading">
         <span>Live Run</span>
         {hud.combo > 1 && <span style={{ color: '#fbbf24' }}>{hud.combo}x Combo</span>}
       </h3>
+
+      {accountSlot}
 
       <div className="stat-grid">
         <div className="stat-box">
@@ -571,7 +580,7 @@ export function LiveRunPanel({ subscribe, getSnapshot }: LiveRunPanelProps) {
           color: hud.storedFlares > 0 ? '#fdba74' : '#94a3b8',
         }}
       >
-        <span>Stored Flares [Space]</span>
+        <span>{isMobile ? 'Stored Flares' : 'Stored Flares [Space]'}</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
             <FlareItemIcon key={idx} active={idx < hud.storedFlares} />

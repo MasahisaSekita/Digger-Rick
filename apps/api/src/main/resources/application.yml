@@ -14,3 +14,13 @@ digger:
     - http://127.0.0.1:5173
   default-leaderboard-limit: 25
   max-leaderboard-limit: 100
+  auth:
+    allow-dev-headers: false
+    token-secret: ${DIGGER_AUTH_SECRET:}
+    token-ttl-seconds: 604800
+  anti-cheat:
+    require-run-token: true
+  rate-limit:
+    enabled: true
+    auth-requests-per-minute: 20
+    run-requests-per-minute: 30

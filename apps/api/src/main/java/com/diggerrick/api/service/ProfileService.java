@@ -23,6 +23,15 @@ public class ProfileService {
         .orElseGet(() -> createDefaultProfile(userId, preferredDisplayName));
   }
 
+  public PlayerProfile createForSignup(String userId, String handle, String displayName) {
+    String friendCode = generateFriendCode(userId);
+    int suffix = 1;
+    while (profileRepository.findByFriendCode(friendCode).isPresent()) {
+      friendCode = generateFriendCode(userId + "#" + suffix++);
+    }
+    return profileRepository.save(new PlayerProfile(userId, handle, displayName, friendCode));
+  }
+
   public PlayerProfile requireExisting(String userId) {
     return profileRepository
         .findByUserId(userId)
