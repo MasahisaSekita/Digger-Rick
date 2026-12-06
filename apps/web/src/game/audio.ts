@@ -1,3 +1,6 @@
+import { loadAudioSettings, saveAudioSettings } from './storage';
+import type { AudioSettings } from './types';
+
 export type DigMaterial = 'dirt' | 'root' | 'wood' | 'stone' | 'clang';
 
 export interface MusicLayers {
@@ -595,7 +598,11 @@ const CHOIR_LYRIC_EVENTS: Readonly<
 
 class SoundFX {
   private ctx: AudioContext | null = null;
-  private muted = false;
+  private settings: AudioSettings = loadAudioSettings();
+  private muted = this.settings.muted;
+  private masterBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicMasterBus: GainNode | null = null;
   private lastWarningAt = 0;
   private lastSteamAt = 0;
   private lastGravelAt = 0;
@@ -628,15 +635,87 @@ class SoundFX {
     return this.muted;
   }
 
+  getSettings(): AudioSettings {
+    return { ...this.settings };
+  }
+
   setMuted(value: boolean): void {
-    this.muted = value;
+    this.muted = Boolean(value);
+    this.settings = { ...this.settings, muted: this.muted };
+    saveAudioSettings(this.settings);
+    this.syncBusGains();
     this.syncMusicMute();
   }
 
   toggleMute(): boolean {
-    this.muted = !this.muted;
-    this.syncMusicMute();
+    this.setMuted(!this.muted);
     return this.muted;
+  }
+
+  setMasterVolume(volume: number): AudioSettings {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1));
+    this.settings = { ...this.settings, masterVolume: clamped };
+    saveAudioSettings(this.settings);
+    this.syncBusGains();
+    return this.getSettings();
+  }
+
+  setMusicVolume(volume: number): AudioSettings {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
+    this.settings = { ...this.settings, musicVolume: clamped };
+    saveAudioSettings(this.settings);
+    this.syncBusGains();
+    return this.getSettings();
+  }
+
+  setSfxVolume(volume: number): AudioSettings {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1));
+    this.settings = { ...this.settings, sfxVolume: clamped };
+    saveAudioSettings(this.settings);
+    this.syncBusGains();
+    return this.getSettings();
+  }
+
+  private ensureBuses(ctx: AudioContext): void {
+    if (!this.masterBus || !this.sfxBus || !this.musicMasterBus) {
+      const now = ctx.currentTime;
+      const master = ctx.createGain();
+      const sfx = ctx.createGain();
+      const music = ctx.createGain();
+      master.gain.setValueAtTime(this.muted ? 0 : this.settings.masterVolume, now);
+      sfx.gain.setValueAtTime(this.settings.sfxVolume, now);
+      music.gain.setValueAtTime(this.settings.musicVolume, now);
+      sfx.connect(master);
+      music.connect(master);
+      master.connect(ctx.destination);
+      this.masterBus = master;
+      this.sfxBus = sfx;
+      this.musicMasterBus = music;
+    }
+  }
+
+  private getSfxOut(ctx: AudioContext): AudioNode {
+    this.ensureBuses(ctx);
+    return this.sfxBus ?? ctx.destination;
+  }
+
+  private getMusicOut(ctx: AudioContext): AudioNode {
+    this.ensureBuses(ctx);
+    return this.musicMasterBus ?? ctx.destination;
+  }
+
+  private syncBusGains(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.masterBus) {
+      this.masterBus.gain.setTargetAtTime(this.muted ? 0 : this.settings.masterVolume, now, 0.02);
+    }
+    if (this.sfxBus) {
+      this.sfxBus.gain.setTargetAtTime(this.settings.sfxVolume, now, 0.02);
+    }
+    if (this.musicMasterBus) {
+      this.musicMasterBus.gain.setTargetAtTime(this.settings.musicVolume, now, 0.02);
+    }
   }
 
   private syncMusicMute(): void {
@@ -711,7 +790,7 @@ class SoundFX {
       pingGain.gain.setValueAtTime(0.07, now);
       pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       ping.connect(pingGain);
-      pingGain.connect(ctx.destination);
+      pingGain.connect(this.getSfxOut(ctx));
       ping.start(now);
       ping.stop(now + 0.12);
     } else if (material === 'wood') {
@@ -746,7 +825,7 @@ class SoundFX {
     }
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -773,7 +852,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -790,7 +869,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -810,7 +889,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.095, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.032);
     }
@@ -830,7 +909,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.06, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(now);
       osc.stop(now + 0.065);
       return;
@@ -851,7 +930,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -868,7 +947,7 @@ class SoundFX {
     gain.gain.setValueAtTime(heavy ? 0.15 : 0.065, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.12 : 0.07));
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -886,7 +965,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.12);
   }
@@ -912,7 +991,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.1, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(start);
       osc.stop(start + 0.13);
     });
@@ -936,7 +1015,7 @@ class SoundFX {
     subGain.gain.setValueAtTime(0.34, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
     subOsc.connect(subGain);
-    subGain.connect(ctx.destination);
+    subGain.connect(this.getSfxOut(ctx));
     subOsc.start(now);
     subOsc.stop(now + 0.45);
 
@@ -949,7 +1028,7 @@ class SoundFX {
     punchGain.gain.setValueAtTime(0.22, now);
     punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     punchOsc.connect(punchGain);
-    punchGain.connect(ctx.destination);
+    punchGain.connect(this.getSfxOut(ctx));
     punchOsc.start(now);
     punchOsc.stop(now + 0.2);
 
@@ -966,7 +1045,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -989,7 +1068,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -1015,7 +1094,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -1038,7 +1117,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -1059,7 +1138,7 @@ class SoundFX {
     oscGain.gain.setValueAtTime(0.11, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
     osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
+    oscGain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.11);
 
@@ -1074,7 +1153,7 @@ class SoundFX {
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
     crunch.connect(filter);
     filter.connect(ng);
-    ng.connect(ctx.destination);
+    ng.connect(this.getSfxOut(ctx));
     crunch.start(now);
   }
 
@@ -1092,7 +1171,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.12, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.28);
     });
@@ -1113,7 +1192,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.1, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.28);
     });
@@ -1135,7 +1214,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.085, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.31);
     });
@@ -1162,7 +1241,7 @@ class SoundFX {
     subGain.gain.setValueAtTime(level === 5 ? 0.22 : 0.11 + (level - 2) * 0.025, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + (level === 5 ? 0.3 : 0.16));
     sub.connect(subGain);
-    subGain.connect(ctx.destination);
+    subGain.connect(this.getSfxOut(ctx));
     sub.start(now);
     sub.stop(now + (level === 5 ? 0.32 : 0.17));
 
@@ -1197,7 +1276,7 @@ class SoundFX {
         osc.connect(gain);
         over.connect(overGain);
         overGain.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.getSfxOut(ctx));
         osc.start(startT);
         over.start(startT);
         osc.stop(startT + sustain + 0.02);
@@ -1216,7 +1295,7 @@ class SoundFX {
         nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         noise.connect(filter);
         filter.connect(nGain);
-        nGain.connect(ctx.destination);
+        nGain.connect(this.getSfxOut(ctx));
         noise.start(now);
       }
       return;
@@ -1259,7 +1338,7 @@ class SoundFX {
         shimmer.connect(shimmerGain);
         shimmerGain.connect(filter);
         filter.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.getSfxOut(ctx));
 
         bell.start(t);
         shimmer.start(t);
@@ -1280,7 +1359,7 @@ class SoundFX {
     sweepGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
     sweep.connect(sweepFilter);
     sweepFilter.connect(sweepGain);
-    sweepGain.connect(ctx.destination);
+    sweepGain.connect(this.getSfxOut(ctx));
     sweep.start(now + 0.16);
   }
 
@@ -1336,7 +1415,7 @@ class SoundFX {
     chestBody.connect(chestGain);
     chestGain.connect(master);
     warmth.connect(master);
-    master.connect(ctx.destination);
+    master.connect(this.getMusicOut(ctx));
 
     // Separate phrase breath envelopes for harmony choir vs lyrical soprano lead
     const chordEnv = ctx.createGain();
@@ -1517,7 +1596,7 @@ class SoundFX {
     oscGain.gain.setValueAtTime(0.26, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
+    oscGain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.26);
 
@@ -1531,7 +1610,7 @@ class SoundFX {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -1548,7 +1627,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -1566,7 +1645,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.18, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.25);
   }
@@ -1585,7 +1664,7 @@ class SoundFX {
     gain.gain.linearRampToValueAtTime(0.12, now + 0.55);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.72);
   }
@@ -1603,7 +1682,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.18, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.23);
   }
@@ -1625,7 +1704,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -1644,7 +1723,7 @@ class SoundFX {
     oscGain.gain.setValueAtTime(0.18, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     osc.connect(oscGain);
-    oscGain.connect(ctx.destination);
+    oscGain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.21);
 
@@ -1657,7 +1736,7 @@ class SoundFX {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getSfxOut(ctx));
     noise.start(now);
   }
 
@@ -1676,7 +1755,7 @@ class SoundFX {
     gain.gain.setValueAtTime(0.05, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -1707,7 +1786,7 @@ class SoundFX {
 
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       noise.start(t);
     }
   }
@@ -1728,7 +1807,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.11, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.17);
     });
@@ -1760,7 +1839,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.1, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
 
       lfo.start(t);
       osc.start(t);
@@ -1785,7 +1864,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.085, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.18);
     });
@@ -1806,7 +1885,7 @@ class SoundFX {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getSfxOut(ctx));
     noise.start(now + 0.08);
   }
 
@@ -1824,7 +1903,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.11, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.24);
     });
@@ -1845,7 +1924,7 @@ class SoundFX {
       gain.gain.setValueAtTime(0.11, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getSfxOut(ctx));
       osc.start(t);
       osc.stop(t + 0.26);
     });
@@ -1862,7 +1941,7 @@ class SoundFX {
       comp.attack.setValueAtTime(0.005, ctx.currentTime);
       comp.release.setValueAtTime(0.14, ctx.currentTime);
       bus.connect(comp);
-      comp.connect(ctx.destination);
+      comp.connect(this.getMusicOut(ctx));
       this.musicBus = bus;
     }
     return this.musicBus;

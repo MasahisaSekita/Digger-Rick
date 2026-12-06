@@ -3,6 +3,7 @@ import { INTRO_SLIDES, drawIntroSlideFrame } from './introSlides';
 
 interface IntroSlideshowProps {
   beat: number;
+  isMobile?: boolean;
   onPrev: () => void;
   onNext: () => void;
   onSelect: (index: number) => void;
@@ -13,6 +14,7 @@ const SLIDE_AUTO_SECONDS = 5.5;
 
 export function IntroSlideshow({
   beat,
+  isMobile = false,
   onPrev,
   onNext,
   onSelect,
@@ -122,7 +124,7 @@ export function IntroSlideshow({
             className="btn btn-primary"
             onClick={onNext}
           >
-            {isLast ? 'Drop In! [Space]' : 'Next [Space]'}
+            {isMobile ? (isLast ? 'Drop In!' : 'Next') : isLast ? 'Drop In! [Space]' : 'Next [Space]'}
           </button>
           <button
             type="button"

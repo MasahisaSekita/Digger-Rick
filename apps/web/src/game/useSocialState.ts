@@ -1,0 +1,388 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ApiRequestError,
+  IS_API_CONFIGURED,
+  acceptFriendRequest,
+  checkApiHealth,
+  claimGuestRun,
+  declineFriendRequest,
+  fetchFriendStats,
+  fetchFriendsOverview,
+  fetchLeaderboard,
+  fetchMyStats,
+  loadClaimedRunIds,
+  loginAccount,
+  markRunClaimed,
+  removeFriend,
+  sendFriendRequest,
+  signupAccount,
+  updateMyProfile,
+  type DevAuthSession,
+  type FriendsOverviewResponse,
+  type LeaderboardEntry,
+  type PlayerStatsResponse,
+} from './apiClient';
+import type { RunStats } from './types';
+
+export type LeaderboardScope = 'global' | 'daily' | 'friends';
+
+export function useSocialState(
+  session: DevAuthSession | null,
+  onSessionChange: (next: DevAuthSession | null) => void,
+  latestClaimableRun: RunStats | null,
+  syncVersion: number
+) {
+  const [apiOnline, setApiOnline] = useState<boolean | null>(IS_API_CONFIGURED ? null : false);
+  const [scope, setScope] = useState<LeaderboardScope>('global');
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [myStats, setMyStats] = useState<PlayerStatsResponse | null>(null);
+  const [friendsData, setFriendsData] = useState<FriendsOverviewResponse | null>(null);
+  const [selectedFriendStats, setSelectedFriendStats] = useState<PlayerStatsResponse | null>(null);
+  const [claimedIds, setClaimedIds] = useState<Set<string>>(() => loadClaimedRunIds());
+  const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const effectiveScope: LeaderboardScope = scope === 'friends' && !session ? 'global' : scope;
+
+  const refreshAll = useCallback(async () => {
+    if (!IS_API_CONFIGURED) {
+      setApiOnline(false);
+      return;
+    }
+
+    try {
+      await checkApiHealth();
+      setApiOnline(true);
+    } catch {
+      setApiOnline(false);
+      return;
+    }
+
+    try {
+      const rows = await fetchLeaderboard(effectiveScope, {
+        limit: 20,
+        session: effectiveScope === 'friends' ? session : null,
+      });
+      setLeaderboard(rows);
+    } catch {
+      setLeaderboard([]);
+    }
+
+    if (!session) {
+      setMyStats(null);
+      setFriendsData(null);
+      setSelectedFriendStats(null);
+      return;
+    }
+
+    try {
+      const [stats, friends] = await Promise.all([
+        fetchMyStats(session),
+        fetchFriendsOverview(session),
+      ]);
+      setMyStats(stats);
+      setFriendsData(friends);
+    } catch (err) {
+      if (err instanceof ApiRequestError) {
+        if (err.status === 401) {
+          onSessionChange(null);
+          setStatusMsg({ text: 'Session expired — please sign in again.', isError: true });
+          return;
+        }
+        setStatusMsg({ text: err.message, isError: true });
+      }
+    }
+  }, [effectiveScope, onSessionChange, session]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll, syncVersion]);
+
+  useEffect(() => {
+    if (!statusMsg) return;
+    const t = window.setTimeout(() => setStatusMsg(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [statusMsg]);
+
+  const signUp = useCallback(
+    async (
+      usernameRaw: string,
+      displayNameRaw: string,
+      password: string,
+      confirmPassword: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const username = usernameRaw.trim();
+      if (!/^[a-zA-Z0-9_-]{2,24}$/.test(username)) {
+        const msg = 'Username must be 2-24 chars (letters, numbers, _ or -).';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      }
+      if (!password || password.trim().length === 0) {
+        const msg = 'Password must not be empty.';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      }
+      if (password !== confirmPassword) {
+        const msg = 'Passwords do not match.';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      }
+
+      setBusy(true);
+      try {
+        const created = await signupAccount({
+          username,
+          displayName: displayNameRaw.trim() || undefined,
+          password,
+          confirmPassword,
+        });
+        onSessionChange(created);
+        setStatusMsg({ text: `Account created! Welcome, ${created.displayName}.` });
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sign up failed';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onSessionChange]
+  );
+
+  const signIn = useCallback(
+    async (
+      usernameRaw: string,
+      password: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const username = usernameRaw.trim();
+      if (!username) {
+        const msg = 'Username is required.';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      }
+      if (!password || password.trim().length === 0) {
+        const msg = 'Password must not be empty.';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      }
+
+      setBusy(true);
+      try {
+        const nextSession = await loginAccount({ username, password });
+        onSessionChange(nextSession);
+        setStatusMsg({ text: `Signed in as ${nextSession.displayName}.` });
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sign in failed';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onSessionChange]
+  );
+
+  const signOut = useCallback(() => {
+    onSessionChange(null);
+    setSelectedFriendStats(null);
+    setStatusMsg({ text: 'Switched back to Guest mode.' });
+  }, [onSessionChange]);
+
+  const saveProfile = useCallback(
+    async (handle: string, displayName: string) => {
+      if (!session) return false;
+      setBusy(true);
+      try {
+        const updated = await updateMyProfile(
+          {
+            handle: handle.trim() || undefined,
+            displayName: displayName.trim() || undefined,
+          },
+          session
+        );
+        setMyStats(updated);
+        onSessionChange({
+          token: session.token,
+          userId: session.userId,
+          handle: updated.handle,
+          displayName: updated.displayName,
+        });
+        setStatusMsg({ text: `Updated profile (@${updated.handle}).` });
+        await refreshAll();
+        return true;
+      } catch (err) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Failed to update profile',
+          isError: true,
+        });
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onSessionChange, refreshAll, session]
+  );
+
+  const claimLatestRun = useCallback(async () => {
+    if (!session || !latestClaimableRun) return;
+    setBusy(true);
+    try {
+      const updated = await claimGuestRun(latestClaimableRun, session);
+      markRunClaimed(latestClaimableRun.id);
+      setClaimedIds(loadClaimedRunIds());
+      setMyStats(updated);
+      setStatusMsg({
+        text: `Claimed ${latestClaimableRun.depthMeters}m (${latestClaimableRun.score.toLocaleString()} pts)!`,
+      });
+      await refreshAll();
+    } catch (err) {
+      setStatusMsg({
+        text: err instanceof Error ? err.message : 'Failed to claim guest run',
+        isError: true,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [latestClaimableRun, refreshAll, session]);
+
+  const inviteFriend = useCallback(
+    async (target: string) => {
+      if (!session || !target.trim()) return false;
+      setBusy(true);
+      try {
+        await sendFriendRequest(target.trim(), session);
+        setStatusMsg({ text: 'Friend request sent!' });
+        await refreshAll();
+        return true;
+      } catch (err) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Could not send request',
+          isError: true,
+        });
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshAll, session]
+  );
+
+  const acceptInvite = useCallback(
+    async (requestId: string, label: string) => {
+      if (!session) return;
+      setBusy(true);
+      try {
+        await acceptFriendRequest(requestId, session);
+        setStatusMsg({ text: `Added ${label}!` });
+        await refreshAll();
+      } catch (err) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Could not accept request',
+          isError: true,
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshAll, session]
+  );
+
+  const declineInvite = useCallback(
+    async (requestId: string, message: string) => {
+      if (!session) return;
+      setBusy(true);
+      try {
+        await declineFriendRequest(requestId, session);
+        setStatusMsg({ text: message });
+        await refreshAll();
+      } catch (err) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Action failed',
+          isError: true,
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshAll, session]
+  );
+
+  const unfriend = useCallback(
+    async (friendUserId: string, label: string) => {
+      if (!session) return;
+      setBusy(true);
+      try {
+        await removeFriend(friendUserId, session);
+        if (selectedFriendStats?.userId === friendUserId) {
+          setSelectedFriendStats(null);
+        }
+        setStatusMsg({ text: `Removed ${label}.` });
+        await refreshAll();
+      } catch (err) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Could not remove friend',
+          isError: true,
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshAll, selectedFriendStats?.userId, session]
+  );
+
+  const toggleFriendStats = useCallback(
+    async (friendUserId: string) => {
+      if (!session) return;
+      if (selectedFriendStats?.userId === friendUserId) {
+        setSelectedFriendStats(null);
+        return;
+      }
+      setBusy(true);
+      try {
+        const stats = await fetchFriendStats(friendUserId, session);
+        setSelectedFriendStats(stats);
+      } catch (err) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Failed to load friend stats',
+          isError: true,
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [selectedFriendStats?.userId, session]
+  );
+
+  const canClaimLatest = Boolean(latestClaimableRun && !claimedIds.has(latestClaimableRun.id));
+  const friendCode = friendsData?.myFriendCode || myStats?.friendCode || null;
+  const incomingFriendCount = friendsData?.incomingRequests.length ?? 0;
+
+  return {
+    apiConfigured: IS_API_CONFIGURED,
+    apiOnline,
+    scope: effectiveScope,
+    setScope,
+    leaderboard,
+    myStats,
+    friendsData,
+    selectedFriendStats,
+    friendCode,
+    incomingFriendCount,
+    canClaimLatest,
+    statusMsg,
+    busy,
+    refreshAll,
+    signIn,
+    signUp,
+    signOut,
+    saveProfile,
+    claimLatestRun,
+    inviteFriend,
+    acceptInvite,
+    declineInvite,
+    unfriend,
+    toggleFriendStats,
+  };
+}

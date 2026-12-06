@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccountBar } from './components/AccountBar';
+import { AudioControls } from './components/AudioControls';
 import { DeathIllustration } from './components/DeathIllustration';
 import { IntroSlideshow } from './components/IntroSlideshow';
 import { FloatingHudBar, LiveRunPanel } from './components/LiveHud';
+import { SocialPanel } from './components/SocialPanel';
+import { soundFx } from './game/audio';
+import {
+  ApiRequestError,
+  loadDevSession,
+  markRunClaimed,
+  saveDevSession,
+  startRunSession,
+  submitRunToApi,
+  type DevAuthSession,
+} from './game/apiClient';
+import { useSocialState } from './game/useSocialState';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -12,6 +26,7 @@ import { DiggerGameEngine } from './game/engine';
 import {
   DEATH_CAUSE_META,
   ZONE_META,
+  attachGuestRunToken,
   clearGuestProfile,
   createEmptyCauseMap,
   createEmptyZoneMap,
@@ -21,6 +36,7 @@ import {
   toLocalDateTag,
 } from './game/storage';
 import type {
+  AudioSettings,
   CauseOfEnd,
   ControlMode,
   DeathLogEntry,
@@ -62,25 +78,38 @@ const INITIAL_HUD: HudSnapshot = {
   coffinsSmashed: 0,
   lastRun: null,
   introBeat: 0,
-  muted: false,
+  muted: soundFx.isMuted(),
   mobAlerted: false,
   controlMode: 'keyboard',
 };
 
+function detectMobileTouch(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const touchNarrow =
+    typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 900;
+  return coarse || touchNarrow;
+}
+
 function useIsMobileTouch(): boolean {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(hover: none) and (pointer: coarse)').matches
-      : false
-  );
+  const [isMobile, setIsMobile] = useState(detectMobileTouch);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(hover: none) and (pointer: coarse)');
-    const sync = () => setIsMobile(mq.matches);
+    if (typeof window === 'undefined') return;
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: none) and (pointer: coarse)')
+        : null;
+    const sync = () => setIsMobile(detectMobileTouch());
     sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+    mq?.addEventListener('change', sync);
+    window.addEventListener('resize', sync);
+    return () => {
+      mq?.removeEventListener('change', sync);
+      window.removeEventListener('resize', sync);
+    };
   }, []);
 
   return isMobile;
@@ -116,6 +145,13 @@ export default function App() {
   const getLiveHud = useCallback(() => liveHudRef.current, []);
 
   const [guest, setGuest] = useState<GuestProfile>(() => loadGuestProfile());
+  const [devSession, setDevSession] = useState<DevAuthSession | null>(() => loadDevSession());
+  const devSessionRef = useRef<DevAuthSession | null>(devSession);
+  devSessionRef.current = devSession;
+  const [socialSyncVersion, setSocialSyncVersion] = useState(0);
+  const [runSyncNote, setRunSyncNote] = useState<string | null>(null);
+  const [belowTab, setBelowTab] = useState<'record' | 'ranks' | 'friends'>('record');
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => soundFx.getSettings());
   const [copiedStats, setCopiedStats] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [statsTab, setStatsTab] = useState<'cause' | 'zone'>('cause');
@@ -365,6 +401,52 @@ export default function App() {
     );
   };
 
+  const handleSessionChange = useCallback((next: DevAuthSession | null) => {
+    saveDevSession(next);
+    setDevSession(next);
+    setSocialSyncVersion((v) => v + 1);
+  }, []);
+
+  const handleAudioChange = useCallback((next: AudioSettings) => {
+    setAudioSettings(next);
+    engineRef.current?.syncAudioHud();
+  }, []);
+
+  useEffect(() => {
+    setAudioSettings(soundFx.getSettings());
+  }, [hud.muted]);
+
+  const social = useSocialState(
+    devSession,
+    handleSessionChange,
+    guest.latestClaimableRun,
+    socialSyncVersion
+  );
+
+  const accountBarNode = (
+    <AccountBar
+      apiConfigured={social.apiConfigured}
+      apiOnline={social.apiOnline}
+      session={devSession}
+      myStats={social.myStats}
+      friendCode={social.friendCode}
+      latestClaimableRun={guest.latestClaimableRun}
+      canClaimLatest={social.canClaimLatest}
+      busy={social.busy}
+      statusMsg={social.statusMsg}
+      onRefresh={social.refreshAll}
+      onSignIn={social.signIn}
+      onSignUp={social.signUp}
+      onSignOut={social.signOut}
+      onSaveProfile={social.saveProfile}
+      onClaimLatest={social.claimLatestRun}
+    />
+  );
+
+  const pendingRunStartRef = useRef<{ runId: string; promise: Promise<string | undefined> } | null>(
+    null
+  );
+
   useEffect(() => {
     const engine = new DiggerGameEngine(
       (nextHud) => {
@@ -384,7 +466,53 @@ export default function App() {
           return shellChanged ? nextHud : prev;
         });
       },
-      () => setGuest(loadGuestProfile())
+      (run) => {
+        setGuest(loadGuestProfile());
+        const activeSession = devSessionRef.current;
+        setRunSyncNote('Syncing run...');
+        void (async () => {
+          let payload = run;
+          if (!payload.runToken && pendingRunStartRef.current?.runId === run.id) {
+            const resolvedToken = await pendingRunStartRef.current.promise;
+            if (resolvedToken) {
+              payload = { ...run, runToken: resolvedToken };
+              attachGuestRunToken(run.id, resolvedToken);
+              setGuest(loadGuestProfile());
+            }
+          }
+          return submitRunToApi(payload, activeSession);
+        })()
+          .then(() => {
+            if (activeSession) {
+              markRunClaimed(run.id);
+              setRunSyncNote(`Synced to leaderboard as ${activeSession.displayName}.`);
+            } else {
+              setRunSyncNote(
+                'Posted to Global Leaderboard (sign in on sidebar to claim onto profile).'
+              );
+            }
+            setSocialSyncVersion((v) => v + 1);
+          })
+          .catch((err) => {
+            if (err instanceof ApiRequestError && err.status === 422) {
+              setRunSyncNote('Saved locally (run rejected by API plausibility check).');
+            } else if (err instanceof ApiRequestError && err.status === 429) {
+              setRunSyncNote('Saved locally (rate limit reached — try again shortly).');
+            } else {
+              setRunSyncNote('Saved locally as guest (API offline).');
+            }
+          });
+      },
+      (runId) => {
+        const promise = startRunSession(runId, devSessionRef.current)
+          .then((res) => {
+            engineRef.current?.attachRunToken(runId, res.runToken);
+            attachGuestRunToken(runId, res.runToken);
+            return res.runToken;
+          })
+          .catch(() => undefined);
+        pendingRunStartRef.current = { runId, promise };
+      }
     );
     engineRef.current = engine;
 
@@ -655,6 +783,7 @@ export default function App() {
           {hud.phase === 'intro' && (
             <IntroSlideshow
               beat={hud.introBeat}
+              isMobile={isMobileTouch}
               onPrev={() => engineRef.current?.prevIntroBeat()}
               onNext={() => engineRef.current?.advanceIntroOrStart()}
               onSelect={(idx) => engineRef.current?.setIntroBeat(idx)}
@@ -675,12 +804,15 @@ export default function App() {
                   <strong>{hud.score.toLocaleString()}</strong>
                 </p>
                 {renderControlModeToggle()}
+                <div style={{ marginBottom: 14, textAlign: 'left' }}>
+                  <AudioControls settings={audioSettings} onChange={handleAudioChange} compact />
+                </div>
                 <div className="btn-row">
                   <button
                     className="btn btn-primary"
                     onClick={() => engineRef.current?.togglePause()}
                   >
-                    Resume [P]
+                    {isMobileTouch ? 'Resume' : 'Resume [P]'}
                   </button>
                   <button
                     className="btn btn-secondary"
@@ -753,12 +885,12 @@ export default function App() {
                     className="btn btn-primary"
                     onClick={() => engineRef.current?.skipIntroToPlay()}
                   >
-                    Dig Again [R]
+                    {isMobileTouch ? 'Dig Again' : 'Dig Again [R]'}
                   </button>
                 </div>
 
                 <p className="guest-note noir-gameover-note">
-                  Saved locally as guest. Account login &amp; leaderboards arrive in Phase 2.
+                  {runSyncNote ?? 'Saved locally to guest record.'}
                 </p>
               </div>
             </div>
@@ -801,12 +933,22 @@ export default function App() {
           </div>
         </div>
 
-        {/* Right Sidebar: Live Telemetry, Controls & Guest Stats */}
+        {/* Right Sidebar: Live Run (with Account Sign In/Up) & Always-Visible Controls */}
         <aside className="sidebar">
-          <LiveRunPanel subscribe={subscribeHud} getSnapshot={getLiveHud} />
+          {(!isMobileTouch || hud.phase === 'paused') && (
+            <LiveRunPanel
+              subscribe={subscribeHud}
+              getSnapshot={getLiveHud}
+              isMobile={isMobileTouch}
+              accountSlot={accountBarNode}
+            />
+          )}
 
-          <div className="panel">
-            <h3 className="panel-heading">Controls</h3>
+          <div className="panel controls-panel">
+            <div className="panel-heading controls-heading">
+              <h3 className="panel-heading-title">Controls</h3>
+              <AudioControls settings={audioSettings} onChange={handleAudioChange} mode="bar" />
+            </div>
             {renderControlModeToggle()}
             {isMobileTouch ? (
               <>
@@ -897,16 +1039,55 @@ export default function App() {
               </>
             )}
           </div>
+        </aside>
+      </div>
 
-          <div className="panel">
-            <h3 className="panel-heading">
-              <span>Guest Record</span>
+      {/* Underneath Gameplay Box: Record, Ranks & Friends */}
+      <section className="panel below-stage-deck" aria-label="Record, Ranks, and Friends">
+        {isMobileTouch && hud.phase !== 'paused' && (
+          <div style={{ marginBottom: 10 }}>{accountBarNode}</div>
+        )}
+
+        <div className="deck-tabs deck-tabs--3" role="tablist" aria-label="Player records and online tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={belowTab === 'record'}
+            className={`deck-tab-btn ${belowTab === 'record' ? 'active' : ''}`}
+            onClick={() => setBelowTab('record')}
+          >
+            Record
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={belowTab === 'ranks'}
+            className={`deck-tab-btn ${belowTab === 'ranks' ? 'active' : ''}`}
+            onClick={() => setBelowTab('ranks')}
+          >
+            Ranks
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={belowTab === 'friends'}
+            className={`deck-tab-btn ${belowTab === 'friends' ? 'active' : ''}`}
+            onClick={() => setBelowTab('friends')}
+          >
+            Friends{social.incomingFriendCount > 0 ? ` (${social.incomingFriendCount})` : ''}
+          </button>
+        </div>
+
+        {belowTab === 'record' && (
+          <div>
+            <div className="record-summary-row">
+              <span>Local Guest Record</span>
               <span style={{ color: '#64748b', fontSize: 11 }}>
                 {guest.totalRuns} runs • {guest.totalEscapes} escapes
               </span>
-            </h3>
+            </div>
 
-            <div className="stat-grid" style={{ marginBottom: 12 }}>
+            <div className="stat-grid below-stat-grid">
               <div className="stat-box">
                 <div className="stat-label">Best Depth</div>
                 <div className="stat-value" style={{ color: '#fbbf24' }}>
@@ -919,7 +1100,7 @@ export default function App() {
                   {guest.bestScore.toLocaleString()}
                 </div>
               </div>
-              <div className="stat-box" style={{ gridColumn: '1 / -1' }}>
+              <div className="stat-box">
                 <div className="stat-label">Best Enlightened Streak</div>
                 <div className="stat-value" style={{ color: '#f472b6' }}>
                   {guest.bestEnlightenedSeconds.toFixed(1)}s
@@ -1139,16 +1320,14 @@ export default function App() {
             )}
 
             {guest.recentRuns.length > 0 ? (
-              <div className="run-history">
-                {guest.recentRuns.slice(0, 4).map((run) => {
+              <div className="below-grid-list">
+                {guest.recentRuns.slice(0, 6).map((run) => {
                   const tag = shortCauseTag(run.causeOfEnd);
                   return (
                     <div key={run.id} className="run-row">
                       <span>
                         <strong>{run.depthMeters}m</strong>{' '}
-                        <span style={{ color: tag.color, fontSize: 11 }}>
-                          • {tag.label}
-                        </span>
+                        <span style={{ color: tag.color, fontSize: 11 }}>• {tag.label}</span>
                       </span>
                       <span style={{ color: '#cbd5e1' }}>{run.score.toLocaleString()} pts</span>
                     </div>
@@ -1161,8 +1340,30 @@ export default function App() {
               </p>
             )}
           </div>
-        </aside>
-      </div>
+        )}
+
+        {(belowTab === 'ranks' || belowTab === 'friends') && (
+          <SocialPanel
+            section={belowTab === 'friends' ? 'friends' : 'ranks'}
+            apiConfigured={social.apiConfigured}
+            apiOnline={social.apiOnline}
+            session={devSession}
+            scope={social.scope}
+            leaderboard={social.leaderboard}
+            friendsData={social.friendsData}
+            selectedFriendStats={social.selectedFriendStats}
+            friendCode={social.friendCode}
+            busy={social.busy}
+            onRefresh={social.refreshAll}
+            onScopeChange={social.setScope}
+            onInviteFriend={social.inviteFriend}
+            onAcceptInvite={social.acceptInvite}
+            onDeclineInvite={social.declineInvite}
+            onRemoveFriend={social.unfriend}
+            onToggleFriendStats={social.toggleFriendStats}
+          />
+        )}
+      </section>
     </div>
   );
 }

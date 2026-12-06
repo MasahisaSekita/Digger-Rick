@@ -1,0 +1,16 @@
+digger:
+  cors-allowed-origins: ${DIGGER_CORS_ORIGINS:http://localhost:5173}
+  auth:
+    allow-dev-headers: false
+    token-secret: ${DIGGER_AUTH_SECRET:}
+    token-ttl-seconds: 604800
+  anti-cheat:
+    require-run-token: true
+  rate-limit:
+    enabled: true
+    auth-requests-per-minute: 20
+    run-requests-per-minute: 30
+  aws:
+    region: ${AWS_REGION:us-east-1}
+    table-name: ${DIGGER_DDB_TABLE:digger-rick-main}
+    dynamodb-endpoint: ${DIGGER_DDB_ENDPOINT:}

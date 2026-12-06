@@ -1,0 +1,9 @@
+project_name               = "digger-rick"
+aws_region                 = "us-east-1"
+budget_alert_email         = "you@example.com"
+budget_limit_usd           = "1.0"
+enable_cloudfront_frontend = true
+extra_cors_origins = [
+  "http://localhost:5173",
+  "https://your-vercel.vercel.app/"
+]

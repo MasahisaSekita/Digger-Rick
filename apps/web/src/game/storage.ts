@@ -1,8 +1,17 @@
 import { getStratumForDepth } from './constants';
-import type { CauseOfEnd, ControlMode, DeathLogEntry, GuestProfile, RunStats, StratumId } from './types';
+import type {
+  AudioSettings,
+  CauseOfEnd,
+  ControlMode,
+  DeathLogEntry,
+  GuestProfile,
+  RunStats,
+  StratumId,
+} from './types';
 
 const STORAGE_KEY = 'digger_rick_guest_v1';
 const CONTROL_MODE_KEY = 'digger_rick_control_mode_v1';
+const AUDIO_SETTINGS_KEY = 'digger_rick_audio_v1';
 const MAX_RECENT_RUNS = 8;
 const MAX_DEATH_LOG = 500;
 
@@ -343,6 +352,36 @@ export function saveGuestRun(run: RunStats): GuestProfile {
   return updated;
 }
 
+export function attachGuestRunToken(runId: string, runToken: string): void {
+  if (!runId || !runToken) return;
+  try {
+    const profile = loadGuestProfile();
+    let changed = false;
+    const recentRuns = profile.recentRuns.map((r) => {
+      if (r.id === runId && r.runToken !== runToken) {
+        changed = true;
+        return { ...r, runToken };
+      }
+      return r;
+    });
+    const latestClaimableRun =
+      profile.latestClaimableRun && profile.latestClaimableRun.id === runId
+        ? { ...profile.latestClaimableRun, runToken }
+        : profile.latestClaimableRun;
+    if (profile.latestClaimableRun?.id === runId) {
+      changed = true;
+    }
+    if (changed) {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...profile, recentRuns, latestClaimableRun })
+      );
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function clearGuestProfile(): GuestProfile {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
@@ -432,6 +471,47 @@ export function loadControlMode(): ControlMode {
 export function saveControlMode(mode: ControlMode): void {
   try {
     window.localStorage.setItem(CONTROL_MODE_KEY, mode);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clampUnitVolume(v: unknown, fallback = 1): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
+}
+
+export function loadAudioSettings(): AudioSettings {
+  try {
+    const raw = window.localStorage.getItem(AUDIO_SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AudioSettings>;
+      return {
+        muted: Boolean(parsed.muted),
+        masterVolume: clampUnitVolume(parsed.masterVolume, 1),
+        musicVolume: clampUnitVolume(parsed.musicVolume, 0.85),
+        sfxVolume: clampUnitVolume(parsed.sfxVolume, 1),
+      };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return {
+    muted: false,
+    masterVolume: 1,
+    musicVolume: 0.85,
+    sfxVolume: 1,
+  };
+}
+
+export function saveAudioSettings(settings: AudioSettings): void {
+  const normalized: AudioSettings = {
+    muted: Boolean(settings.muted),
+    masterVolume: clampUnitVolume(settings.masterVolume, 1),
+    musicVolume: clampUnitVolume(settings.musicVolume, 0.85),
+    sfxVolume: clampUnitVolume(settings.sfxVolume, 1),
+  };
+  try {
+    window.localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore storage errors
   }

@@ -1,0 +1,241 @@
+package com.diggerrick.api.controller;
+
+import com.diggerrick.api.domain.AuthRequests.LoginRequest;
+import com.diggerrick.api.domain.AuthRequests.SignupRequest;
+import com.diggerrick.api.domain.PlayerProfile;
+import com.diggerrick.api.domain.PlayerStatsResponse;
+import com.diggerrick.api.domain.RunStartRequests.RunStartRequest;
+import com.diggerrick.api.domain.RunSubmissionRequest;
+import com.diggerrick.api.domain.SocialRequests.SendFriendRequest;
+import com.diggerrick.api.domain.SocialRequests.UpdateProfileRequest;
+import com.diggerrick.api.security.CurrentPlayer;
+import com.diggerrick.api.service.ApiException;
+import com.diggerrick.api.service.AuthService;
+import com.diggerrick.api.service.FriendService;
+import com.diggerrick.api.service.PlausibilityViolationException;
+import com.diggerrick.api.service.ProfileService;
+import com.diggerrick.api.service.RateLimiterService;
+import com.diggerrick.api.service.RunService;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.ServerRequest;
+import org.springframework.web.servlet.function.ServerResponse;
+
+@Configuration
+public class DiggerRouterConfig {
+
+  @Bean
+  RouterFunction<ServerResponse> diggerRoutes(
+      AuthService authService,
+      RunService runService,
+      ProfileService profileService,
+      FriendService friendService,
+      RateLimiterService rateLimiterService,
+      Validator validator) {
+    return RouterFunctions.route()
+        .POST(
+            "/auth/signup",
+            req -> {
+              rateLimiterService.checkAuth(clientIp(req));
+              SignupRequest body = readAndValidate(req, SignupRequest.class, validator);
+              return ServerResponse.status(HttpStatus.CREATED).body(authService.signup(body));
+            })
+        .POST(
+            "/auth/login",
+            req -> {
+              rateLimiterService.checkAuth(clientIp(req));
+              LoginRequest body = readAndValidate(req, LoginRequest.class, validator);
+              return ServerResponse.ok().body(authService.login(body));
+            })
+        .POST(
+            "/runs/start",
+            req -> {
+              CurrentPlayer player = extractPlayer(req);
+              rateLimiterService.checkRun(runRateKey(req, player));
+              RunStartRequest body = readOptionalBody(req, RunStartRequest.class, validator);
+              return ServerResponse.status(HttpStatus.CREATED)
+                  .body(
+                      runService.startRun(
+                          player != null ? player.userId() : null,
+                          body != null ? body.runId() : null));
+            })
+        .POST(
+            "/runs",
+            req -> {
+              CurrentPlayer player = extractPlayer(req);
+              rateLimiterService.checkRun(runRateKey(req, player));
+              return handleSubmitRun(req, runService, validator);
+            })
+        .GET("/leaderboard", req -> handleLeaderboard(req, runService))
+        .GET("/me/stats", req -> handleMyStats(req, runService))
+        .PUT("/me/profile", req -> handleUpdateProfile(req, profileService, validator))
+        .POST(
+            "/me/claim-guest",
+            req -> {
+              CurrentPlayer me = requirePlayer(req);
+              rateLimiterService.checkRun(runRateKey(req, me));
+              return handleClaimGuest(req, runService, validator);
+            })
+        .GET("/friends", req -> handleFriendsOverview(req, friendService))
+        .POST("/friends/requests", req -> handleSendFriendRequest(req, friendService, validator))
+        .POST(
+            "/friends/requests/{requestId}/accept",
+            req -> {
+              CurrentPlayer me = requirePlayer(req);
+              var updated = friendService.acceptRequest(me.userId(), req.pathVariable("requestId"));
+              return ServerResponse.ok().body(updated);
+            })
+        .POST(
+            "/friends/requests/{requestId}/decline",
+            req -> {
+              CurrentPlayer me = requirePlayer(req);
+              friendService.declineOrCancelRequest(me.userId(), req.pathVariable("requestId"));
+              return ServerResponse.noContent().build();
+            })
+        .DELETE(
+            "/friends/{friendUserId}",
+            req -> {
+              CurrentPlayer me = requirePlayer(req);
+              friendService.removeFriend(me.userId(), req.pathVariable("friendUserId"));
+              return ServerResponse.noContent().build();
+            })
+        .GET(
+            "/friends/{friendUserId}/stats",
+            req -> {
+              CurrentPlayer me = requirePlayer(req);
+              PlayerStatsResponse stats =
+                  friendService.getFriendStats(me.userId(), req.pathVariable("friendUserId"));
+              return ServerResponse.ok().body(stats);
+            })
+        .filter(
+            (req, next) -> {
+              try {
+                return next.handle(req);
+              } catch (PlausibilityViolationException ex) {
+                return ServerResponse.unprocessableEntity()
+                    .body(
+                        Map.of(
+                            "code", "PLAUSIBILITY_REJECTED",
+                            "error", ex.getMessage(),
+                            "reasons", ex.getReasons()));
+              } catch (ApiException ex) {
+                return ServerResponse.status(ex.getStatus())
+                    .body(Map.of("code", ex.getCode(), "error", ex.getMessage()));
+              } catch (HttpMessageNotReadableException | IllegalArgumentException ex) {
+                return ServerResponse.badRequest()
+                    .body(Map.of("code", "INVALID_PAYLOAD", "error", ex.getMessage()));
+              }
+            })
+        .build();
+  }
+
+  private ServerResponse handleSubmitRun(
+      ServerRequest req, RunService runService, Validator validator) throws Exception {
+    RunSubmissionRequest body = readAndValidate(req, RunSubmissionRequest.class, validator);
+    CurrentPlayer player = extractPlayer(req);
+    var saved =
+        runService.submitRun(
+            player != null ? player.userId() : null,
+            player != null ? player.displayName() : null,
+            body);
+    return ServerResponse.status(HttpStatus.CREATED).body(saved);
+  }
+
+  private ServerResponse handleLeaderboard(ServerRequest req, RunService runService) {
+    String scope = req.param("scope").orElse("global");
+    String dateTag = req.param("dateTag").orElse(null);
+    Integer limit = req.param("limit").map(Integer::valueOf).orElse(null);
+    CurrentPlayer viewer = extractPlayer(req);
+    var rows =
+        runService.getLeaderboard(scope, dateTag, limit, viewer != null ? viewer.userId() : null);
+    return ServerResponse.ok().body(rows);
+  }
+
+  private ServerResponse handleMyStats(ServerRequest req, RunService runService) {
+    CurrentPlayer me = requirePlayer(req);
+    return ServerResponse.ok().body(runService.getMyStats(me.userId(), me.displayName()));
+  }
+
+  private ServerResponse handleUpdateProfile(
+      ServerRequest req, ProfileService profileService, Validator validator) throws Exception {
+    CurrentPlayer me = requirePlayer(req);
+    UpdateProfileRequest body = readAndValidate(req, UpdateProfileRequest.class, validator);
+    PlayerProfile updated =
+        profileService.updateProfile(me.userId(), body.handle(), body.displayName());
+    return ServerResponse.ok().body(PlayerStatsResponse.fromProfile(updated));
+  }
+
+  private ServerResponse handleClaimGuest(
+      ServerRequest req, RunService runService, Validator validator) throws Exception {
+    CurrentPlayer me = requirePlayer(req);
+    RunSubmissionRequest body = readAndValidate(req, RunSubmissionRequest.class, validator);
+    return ServerResponse.ok()
+        .body(runService.claimGuestRun(me.userId(), me.displayName(), body));
+  }
+
+  private ServerResponse handleFriendsOverview(ServerRequest req, FriendService friendService) {
+    CurrentPlayer me = requirePlayer(req);
+    return ServerResponse.ok().body(friendService.getOverview(me.userId(), me.displayName()));
+  }
+
+  private ServerResponse handleSendFriendRequest(
+      ServerRequest req, FriendService friendService, Validator validator) throws Exception {
+    CurrentPlayer me = requirePlayer(req);
+    SendFriendRequest body = readAndValidate(req, SendFriendRequest.class, validator);
+    var record = friendService.sendFriendRequest(me.userId(), me.displayName(), body.target());
+    return ServerResponse.status(HttpStatus.CREATED).body(record);
+  }
+
+  private static CurrentPlayer extractPlayer(ServerRequest req) {
+    Authentication auth = req.servletRequest().getUserPrincipal() instanceof Authentication a ? a : null;
+    return CurrentPlayer.extract(auth).orElse(null);
+  }
+
+  private static CurrentPlayer requirePlayer(ServerRequest req) {
+    CurrentPlayer player = extractPlayer(req);
+    if (player == null) {
+      throw new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required");
+    }
+    return player;
+  }
+
+  private static <T> T readOptionalBody(ServerRequest req, Class<T> type, Validator validator)
+      throws Exception {
+    if (req.servletRequest().getContentLengthLong() == 0) {
+      return null;
+    }
+    return readAndValidate(req, type, validator);
+  }
+
+  private static String clientIp(ServerRequest req) {
+    String addr = req.servletRequest().getRemoteAddr();
+    return addr != null ? addr : "unknown";
+  }
+
+  private static String runRateKey(ServerRequest req, CurrentPlayer player) {
+    return player != null ? "u:" + player.userId() : "ip:" + clientIp(req);
+  }
+
+  private static <T> T readAndValidate(ServerRequest req, Class<T> type, Validator validator)
+      throws Exception {
+    T body = req.body(type);
+    Set<ConstraintViolation<T>> violations = validator.validate(body);
+    if (!violations.isEmpty()) {
+      List<String> details =
+          violations.stream().map(v -> v.getPropertyPath() + ": " + v.getMessage()).toList();
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", String.join("; ", details));
+    }
+    return body;
+  }
+}

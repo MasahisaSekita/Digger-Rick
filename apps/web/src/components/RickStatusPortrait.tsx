@@ -30,6 +30,7 @@ type PortraitMood =
   | 'moonshine'
   | 'nausea'
   | 'panic'
+  | 'tarred'
   | 'normal';
 
 function resolveMood(p: RickStatusPortraitProps): PortraitMood {
@@ -43,6 +44,7 @@ function resolveMood(p: RickStatusPortraitProps): PortraitMood {
   if (p.moonshineTimer > 0) return 'moonshine';
   if (p.nauseaTimer > 0) return 'nausea';
   if (p.mobAlerted && p.suspicion >= 65) return 'panic';
+  if (p.tarBlindTimer > 0) return 'tarred';
   return 'normal';
 }
 
@@ -119,6 +121,13 @@ const MOOD_THEME: Record<
     bgBot: '#110a12',
     glow: '0 0 12px rgba(248, 113, 113, 0.48)',
     label: 'HEAT!',
+  },
+  tarred: {
+    border: 'rgba(217, 119, 6, 0.9)',
+    bgTop: '#26180d',
+    bgBot: '#0f0a06',
+    glow: '0 0 12px rgba(180, 83, 9, 0.45)',
+    label: 'TARRED!',
   },
   normal: {
     border: 'rgba(100, 116, 139, 0.72)',
@@ -513,6 +522,44 @@ function drawPortraitFrame(
       ctx.lineWidth = 1.1;
       ctx.stroke();
     }
+  } else if (mood === 'tarred') {
+    // One eye squeezed shut > against oil stinging, other eye squinting upward
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leftX - 3.2, eyeY - 1.8);
+    ctx.lineTo(leftX + 1.8, eyeY);
+    ctx.lineTo(leftX - 3.2, eyeY + 1.8);
+    ctx.stroke();
+
+    // Right eye half-open squint clearly visible beneath crude oil
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(rightX, eyeY + 0.2, 3.4, 2.0, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(rightX - 0.3, eyeY + 0.2, 1.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = skinColor;
+    ctx.fillRect(rightX - 3.6, eyeY - 3.4, 7.2, 2.0);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(rightX - 3.4, eyeY - 1.3);
+    ctx.lineTo(rightX + 3.5, eyeY - 1.6);
+    ctx.stroke();
+
+    // Tight furrowed brows
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(leftX - 3.8, eyeY - 4.4);
+    ctx.lineTo(leftX + 3.0, eyeY - 2.6);
+    ctx.moveTo(rightX - 3.0, eyeY - 2.8);
+    ctx.lineTo(rightX + 3.8, eyeY - 4.6);
+    ctx.stroke();
   } else {
     // Normal or Panic (asymmetric grizzled squint & tired eye bags on normal)
     const blinkCycle = time % 3.9;
@@ -670,6 +717,19 @@ function drawPortraitFrame(
     ctx.quadraticCurveTo(-1.5, 7.2, 0, 8.8);
     ctx.quadraticCurveTo(2, 10.2, 4, 8.4);
     ctx.stroke();
+  } else if (mood === 'tarred') {
+    // Tight clenched teeth grimace trying to wipe oil off
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.roundRect(-4.6, 7.4, 9.2, 2.6, 1.1);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-4.2, 8.7);
+    ctx.lineTo(4.2, 8.7);
+    ctx.stroke();
   } else if (mood === 'panic' || mood === 'dead') {
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
@@ -762,21 +822,70 @@ function drawPortraitFrame(
     ctx.stroke();
   }
 
-  ctx.restore();
-
-  // Messy crude-tar smudges on portrait whenever tarBlindTimer is active (including Enlightened!)
+  // Translucent glossy crude-oil cascade over cap brim, shoulder & side drips (inside head space)
   if (p.tarBlindTimer > 0 && mood !== 'dead') {
-    const tarAlpha = Math.min(0.92, p.tarBlindTimer / 1.2);
-    ctx.fillStyle = `rgba(9, 9, 11, ${tarAlpha.toFixed(2)})`;
+    const tarStrength = Math.min(1, p.tarBlindTimer / 0.85);
+    const dripSlide = ((time * 2.4) % 1) * 2.8;
+
+    ctx.save();
+    // 1. Translucent amber-brown crude-oil glaze over crown of cap & left temple drip path
+    // Kept translucent + asymmetric so weathered skin, eye sclera & mustache stay clear underneath
+    ctx.fillStyle = `rgba(34, 19, 8, ${(0.56 * tarStrength).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(14, 18, 7.5, 0, Math.PI * 2);
-    ctx.arc(40, 31, 6.2, 0, Math.PI * 2);
-    ctx.arc(21, 39, 5.4, 0, Math.PI * 2);
+    ctx.moveTo(-15.5, -15.5);
+    ctx.quadraticCurveTo(-2, -19.8, 15, -14.2);
+    ctx.lineTo(13.8, -10.4);
+    // Cascading oil fingers down forehead, left temple & right cheek rim
+    ctx.quadraticCurveTo(11.5, -4.5, 12.2, 2.2);
+    ctx.quadraticCurveTo(10.2, 4.4, 9.2, -1.5);
+    ctx.quadraticCurveTo(8.5, -8.5, 3.8, -9.8);
+    ctx.quadraticCurveTo(1.8, -5.2, 0.5, -10.2);
+    ctx.quadraticCurveTo(-3.2, -9.8, -5.2, -5.8);
+    ctx.quadraticCurveTo(-7.2, -2.6, -8.8, -8.2);
+    ctx.quadraticCurveTo(-11.2, -2.0, -10.4, 6.2 + dripSlide * 0.45);
+    ctx.quadraticCurveTo(-12.6, 8.0 + dripSlide * 0.45, -13.6, 2.5);
+    ctx.quadraticCurveTo(-14.6, -6.5, -15.5, -15.5);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillRect(11, 18, 3.5, 11);
-    ctx.fillRect(38, 31, 3, 9);
+
+    // Thick oily sheen edge pooled on the cap visor + left shoulder splash
+    ctx.fillStyle = `rgba(22, 13, 6, ${(0.72 * tarStrength).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(-6.5, -14.8, 8.6, 3.4, -0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-13.8, 16.5, 5.2, 3.6, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(12.2, 18.0, 4.4, 2.6, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hanging viscous droplet slowly sliding off cap visor tip & temple
+    ctx.beginPath();
+    ctx.ellipse(-11.8, -8.8 + dripSlide, 1.5, 2.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(10.6, -9.4 + dripSlide * 0.7, 1.25, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wet golden-amber crude-oil specular highlights so it reads clearly as shiny liquid oil
+    ctx.strokeStyle = `rgba(217, 155, 72, ${(0.58 * tarStrength).toFixed(2)})`;
+    ctx.lineWidth = 1.15;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-11.8, -15.8);
+    ctx.quadraticCurveTo(-6.2, -17.3, -1.2, -15.5);
+    ctx.moveTo(-12.0, -4.5);
+    ctx.lineTo(-11.7, 2.8 + dripSlide * 0.35);
+    ctx.moveTo(10.6, -7.8);
+    ctx.lineTo(10.9, -2.4);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 242, 204, ${(0.45 * tarStrength).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(-12.1, -9.2 + dripSlide, 0.65, 0, Math.PI * 2);
+    ctx.arc(10.3, -9.8 + dripSlide * 0.7, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
+  ctx.restore();
   ctx.restore();
 }
 
