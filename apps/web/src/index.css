@@ -1162,6 +1162,21 @@ kbd {
   color: #f8fafc;
 }
 
+.stats-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.stats-mini-btn:disabled:hover {
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+.stats-mini-btn.accent:disabled:hover {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+}
+
 .stats-mini-btn.danger {
   border-color: rgba(239, 68, 68, 0.7);
   background: rgba(239, 68, 68, 0.18);
@@ -1759,6 +1774,11 @@ kbd {
   border-color: #f59e0b;
 }
 
+.social-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .social-auth-actions,
 .social-user-top {
   display: flex;
@@ -1966,6 +1986,46 @@ kbd {
   color: #fca5a5;
   font-size: 10.5px;
   font-weight: 600;
+}
+
+.auth-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.auth-progress-track {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #1e293b;
+  border: 1px solid #334155;
+}
+
+.auth-progress-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d97706, #fbbf24, #fde68a);
+  animation: auth-progress-slide 1.05s ease-in-out infinite;
+}
+
+.auth-progress-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #fbbf24;
+}
+
+@keyframes auth-progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
 }
 
 .audio-mute-chip {

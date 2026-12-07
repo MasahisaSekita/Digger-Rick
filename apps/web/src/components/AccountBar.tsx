@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { DevAuthSession, PlayerStatsResponse } from '../game/apiClient';
 import type { RunStats } from '../game/types';
 
@@ -54,9 +54,13 @@ export function AccountBar({
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [editHandle, setEditHandle] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+
+  const isSubmitting = busy || submitting;
 
   const handleCopyCode = async () => {
     if (!friendCode) return;
@@ -112,6 +116,7 @@ export function AccountBar({
             <button
               type="button"
               className="stats-mini-btn accent"
+              disabled={isSubmitting}
               onClick={() => setFormOpen((v) => !v)}
             >
               {formOpen ? 'Close' : 'Sign In / Up'}
@@ -131,9 +136,15 @@ export function AccountBar({
           {formOpen && (
             <form
               className="account-inline-form"
+              aria-busy={isSubmitting}
               onSubmit={(e) => {
                 e.preventDefault();
+                if (submittingRef.current || busy) {
+                  return;
+                }
                 setFormError(null);
+                submittingRef.current = true;
+                setSubmitting(true);
                 const run =
                   authMode === 'signup'
                     ? onSignUp(
@@ -143,16 +154,21 @@ export function AccountBar({
                         confirmPasswordInput
                       )
                     : onSignIn(usernameInput, passwordInput);
-                void run.then((res) => {
-                  if (res.ok) {
-                    setPasswordInput('');
-                    setConfirmPasswordInput('');
-                    setFormError(null);
-                    setFormOpen(false);
-                  } else if (res.error) {
-                    setFormError(res.error);
-                  }
-                });
+                void run
+                  .then((res) => {
+                    if (res.ok) {
+                      setPasswordInput('');
+                      setConfirmPasswordInput('');
+                      setFormError(null);
+                      setFormOpen(false);
+                    } else if (res.error) {
+                      setFormError(res.error);
+                    }
+                  })
+                  .finally(() => {
+                    submittingRef.current = false;
+                    setSubmitting(false);
+                  });
               }}
             >
               <div className="auth-mode-tabs" role="tablist" aria-label="Account authentication mode">
@@ -161,6 +177,7 @@ export function AccountBar({
                   role="tab"
                   aria-selected={authMode === 'signup'}
                   className={`stats-mini-btn ${authMode === 'signup' ? 'accent' : ''}`}
+                  disabled={isSubmitting}
                   onClick={() => {
                     setAuthMode('signup');
                     setFormError(null);
@@ -173,6 +190,7 @@ export function AccountBar({
                   role="tab"
                   aria-selected={authMode === 'login'}
                   className={`stats-mini-btn ${authMode === 'login' ? 'accent' : ''}`}
+                  disabled={isSubmitting}
                   onClick={() => {
                     setAuthMode('login');
                     setFormError(null);
@@ -191,6 +209,7 @@ export function AccountBar({
                       autoComplete="username"
                       placeholder="Username (2-24 chars)"
                       aria-label="Username"
+                      disabled={isSubmitting}
                       value={usernameInput}
                       onChange={(e) => {
                         setUsernameInput(e.target.value);
@@ -203,6 +222,7 @@ export function AccountBar({
                       autoComplete="nickname"
                       placeholder="Display Name (opt.)"
                       aria-label="Display Name"
+                      disabled={isSubmitting}
                       value={displayNameInput}
                       onChange={(e) => {
                         setDisplayNameInput(e.target.value);
@@ -217,6 +237,7 @@ export function AccountBar({
                       autoComplete="new-password"
                       placeholder="Password"
                       aria-label="Password"
+                      disabled={isSubmitting}
                       value={passwordInput}
                       onChange={(e) => {
                         setPasswordInput(e.target.value);
@@ -229,6 +250,7 @@ export function AccountBar({
                       autoComplete="new-password"
                       placeholder="Confirm Password"
                       aria-label="Confirm Password"
+                      disabled={isSubmitting}
                       value={confirmPasswordInput}
                       onChange={(e) => {
                         setConfirmPasswordInput(e.target.value);
@@ -245,6 +267,7 @@ export function AccountBar({
                     autoComplete="username"
                     placeholder="Username"
                     aria-label="Username"
+                    disabled={isSubmitting}
                     value={usernameInput}
                     onChange={(e) => {
                       setUsernameInput(e.target.value);
@@ -257,6 +280,7 @@ export function AccountBar({
                     autoComplete="current-password"
                     placeholder="Password"
                     aria-label="Password"
+                    disabled={isSubmitting}
                     value={passwordInput}
                     onChange={(e) => {
                       setPasswordInput(e.target.value);
@@ -268,16 +292,41 @@ export function AccountBar({
 
               {formError && <div className="auth-inline-error">{formError}</div>}
 
+              {isSubmitting && (
+                <div
+                  className="auth-progress-wrap"
+                  role="progressbar"
+                  aria-busy="true"
+                  aria-label={authMode === 'signup' ? 'Creating account' : 'Signing in'}
+                >
+                  <div className="auth-progress-track">
+                    <div className="auth-progress-bar" />
+                  </div>
+                  <span className="auth-progress-label">
+                    {authMode === 'signup'
+                      ? 'Creating account & syncing…'
+                      : 'Signing in & syncing…'}
+                  </span>
+                </div>
+              )}
+
               <div className="account-form-footer">
                 <button
                   type="button"
                   className="stats-mini-btn"
+                  disabled={isSubmitting}
                   onClick={() => setShowPassword((v) => !v)}
                 >
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
-                <button type="submit" className="stats-mini-btn accent" disabled={busy}>
-                  {authMode === 'signup' ? 'Create Account' : 'Sign In'}
+                <button type="submit" className="stats-mini-btn accent" disabled={isSubmitting}>
+                  {isSubmitting
+                    ? authMode === 'signup'
+                      ? 'Creating Account…'
+                      : 'Signing In…'
+                    : authMode === 'signup'
+                      ? 'Create Account'
+                      : 'Sign In'}
                 </button>
               </div>
             </form>

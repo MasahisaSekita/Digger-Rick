@@ -44,6 +44,7 @@ export function useSocialState(
   const [statusMsg, setStatusMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const mountedRef = useRef(true);
+  const authInFlightRef = useRef(false);
   const autoClaimingRef = useRef(false);
   const attemptedAutoClaimIdsRef = useRef<Set<string>>(new Set());
 
@@ -197,6 +198,37 @@ export function useSocialState(
     });
   }, [apiOnline, refreshAll, session, syncPendingRunsForSession]);
 
+  const runAuthSubmission = useCallback(
+    async (
+      execute: () => Promise<DevAuthSession>,
+      buildSuccessText: (nextSession: DevAuthSession, savedRuns: number) => string,
+      fallbackError: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (authInFlightRef.current) {
+        return { ok: false };
+      }
+      authInFlightRef.current = true;
+      setBusy(true);
+      try {
+        const nextSession = await execute();
+        const savedRuns = await syncPendingRunsForSession(nextSession);
+        onSessionChange(nextSession);
+        setStatusMsg({ text: buildSuccessText(nextSession, savedRuns) });
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : fallbackError;
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      } finally {
+        authInFlightRef.current = false;
+        if (mountedRef.current) {
+          setBusy(false);
+        }
+      }
+    },
+    [onSessionChange, syncPendingRunsForSession]
+  );
+
   const signUp = useCallback(
     async (
       usernameRaw: string,
@@ -204,6 +236,7 @@ export function useSocialState(
       password: string,
       confirmPassword: string
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (authInFlightRef.current) return { ok: false };
       const username = usernameRaw.trim();
       if (!/^[a-zA-Z0-9_-]{2,24}$/.test(username)) {
         const msg = 'Username must be 2-24 chars (letters, numbers, _ or -).';
@@ -221,32 +254,22 @@ export function useSocialState(
         return { ok: false, error: msg };
       }
 
-      setBusy(true);
-      try {
-        const created = await signupAccount({
-          username,
-          displayName: displayNameRaw.trim() || undefined,
-          password,
-          confirmPassword,
-        });
-        const savedRuns = await syncPendingRunsForSession(created);
-        onSessionChange(created);
-        setStatusMsg({
-          text:
-            savedRuns > 0
-              ? `Account created & saved ${savedRuns} guest ${savedRuns === 1 ? 'run' : 'runs'}!`
-              : `Account created! Welcome, ${created.displayName}.`,
-        });
-        return { ok: true };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Sign up failed';
-        setStatusMsg({ text: msg, isError: true });
-        return { ok: false, error: msg };
-      } finally {
-        setBusy(false);
-      }
+      return runAuthSubmission(
+        () =>
+          signupAccount({
+            username,
+            displayName: displayNameRaw.trim() || undefined,
+            password,
+            confirmPassword,
+          }),
+        (created, savedRuns) =>
+          savedRuns > 0
+            ? `Account created & saved ${savedRuns} guest ${savedRuns === 1 ? 'run' : 'runs'}!`
+            : `Account created! Welcome, ${created.displayName}.`,
+        'Sign up failed'
+      );
     },
-    [onSessionChange, syncPendingRunsForSession]
+    [runAuthSubmission]
   );
 
   const signIn = useCallback(
@@ -254,6 +277,7 @@ export function useSocialState(
       usernameRaw: string,
       password: string
     ): Promise<{ ok: boolean; error?: string }> => {
+      if (authInFlightRef.current) return { ok: false };
       const username = usernameRaw.trim();
       if (!username) {
         const msg = 'Username is required.';
@@ -266,27 +290,16 @@ export function useSocialState(
         return { ok: false, error: msg };
       }
 
-      setBusy(true);
-      try {
-        const nextSession = await loginAccount({ username, password });
-        const savedRuns = await syncPendingRunsForSession(nextSession);
-        onSessionChange(nextSession);
-        setStatusMsg({
-          text:
-            savedRuns > 0
-              ? `Signed in & saved ${savedRuns} guest ${savedRuns === 1 ? 'run' : 'runs'}!`
-              : `Signed in as ${nextSession.displayName}.`,
-        });
-        return { ok: true };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Sign in failed';
-        setStatusMsg({ text: msg, isError: true });
-        return { ok: false, error: msg };
-      } finally {
-        setBusy(false);
-      }
+      return runAuthSubmission(
+        () => loginAccount({ username, password }),
+        (nextSession, savedRuns) =>
+          savedRuns > 0
+            ? `Signed in & saved ${savedRuns} guest ${savedRuns === 1 ? 'run' : 'runs'}!`
+            : `Signed in as ${nextSession.displayName}.`,
+        'Sign in failed'
+      );
     },
-    [onSessionChange, syncPendingRunsForSession]
+    [runAuthSubmission]
   );
 
   const signOut = useCallback(() => {
