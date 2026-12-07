@@ -41,6 +41,10 @@ export function critterSpecForStratum(stratum: StratumId): {
       return { kind: 'glow_grub', speed: 30, squishColor: '#14b8a6' };
     case 'infernal_core':
       return { kind: 'magma_imp', speed: 62, squishColor: '#dc2626' };
+    case 'flesh_abyss':
+      return { kind: 'flesh_maggot', speed: 36, squishColor: '#be123c' };
+    case 'alien_station':
+      return { kind: 'lizard_drone', speed: 58, squishColor: '#22c55e' };
   }
 }
 
@@ -50,10 +54,40 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
   const maxRow = Math.min(s.rows.length - 2, endRow);
 
   for (let r = minRow; r <= maxRow; r++) {
-    if (s.critters.length >= MAX_CRITTERS) return;
     const row = s.rows[r];
     const belowRow = s.rows[r + 1];
     if (!row || !belowRow) continue;
+
+    // Convert station Lizard-People personnel in rooms into live patrolling, crumpable critters
+    for (let lc = 1; lc < GRID_COLS - 1; lc++) {
+      const cell = row[lc];
+      if (
+        cell.type === 'empty' &&
+        (cell.decor === 'lizard_scientist' || cell.decor === 'lizard_security') &&
+        isSolidTile(belowRow[lc].type) &&
+        belowRow[lc].type !== 'dynamite'
+      ) {
+        const lizardKind = cell.decor;
+        const dir: -1 | 1 = cell.decorFlip ? -1 : 1;
+        cell.decor = undefined;
+        cell.decorFlip = undefined;
+        if (s.critters.length < 115) {
+          s.critters.push({
+            x: lc * TILE_SIZE + TILE_SIZE / 2,
+            y: (r + 1) * TILE_SIZE,
+            vx: 0,
+            vy: 0,
+            dir,
+            kind: lizardKind,
+            speed: lizardKind === 'lizard_security' ? 40 : 28,
+            phase: Math.random() * Math.PI * 2,
+            squishColor: '#22c55e',
+          });
+        }
+      }
+    }
+
+    if (s.critters.length >= MAX_CRITTERS) continue;
 
     const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
     // Keep checkpoint escape hatches quiet
@@ -70,7 +104,7 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
     // Detect wide open cavern floor runs vs smaller pockets for natural pacing
     let c = 1;
     while (c < GRID_COLS - 1) {
-      if (s.critters.length >= MAX_CRITTERS) return;
+      if (s.critters.length >= MAX_CRITTERS) break;
       const canOccupyFloor = (cell: Tile): boolean =>
         cell.type === 'empty' && (!cell.decor || cell.decor === 'ribcage_vault_base');
       const isFloorSpot =
@@ -95,7 +129,7 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
         stratum === 'hollow_earth' && spanLen >= 4 ? 0.36 : spanLen >= 4 ? 0.3 : 0.24;
 
       for (let sc = spanStart; sc < c; sc++) {
-        if (s.critters.length >= MAX_CRITTERS) return;
+        if (s.critters.length >= MAX_CRITTERS) break;
         if (Math.random() < spawnChance) {
           const rawX = sc * TILE_SIZE + TILE_SIZE * (0.3 + Math.random() * 0.4);
           const spawnX = Math.max(
@@ -318,16 +352,25 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
     }
     cr.phase += dt * (cr.speed * 0.16);
 
-    // Rick drop-stomping onto a critter crushes/crumps it to bits!
+    // Rick drop-stomping onto a critter or Lizard Person crushes/crumps it to bits!
+    const isHumanoidLizard =
+      cr.kind === 'lizard_scientist' || cr.kind === 'lizard_security';
+    const stompTop = isHumanoidLizard ? cr.y - 34 : cr.y - 18;
     if (
       canStomp &&
       cr.vy >= -25 &&
       pRight > cr.x - 13 &&
       pLeft < cr.x + 13 &&
-      pBottom >= cr.y - 18 &&
+      pBottom >= stompTop &&
       pTop <= cr.y + 4
     ) {
-      crushCritter(s, ops, cr, cr.kind === 'glow_grub' ? 'SQUISH!' : 'CRUMPED!', 40);
+      crushCritter(
+        s,
+        ops,
+        cr,
+        cr.kind === 'glow_grub' ? 'SQUISH!' : 'CRUMPED!',
+        isHumanoidLizard ? 60 : 40
+      );
       if (s.controls.up && s.player.vy > 0) {
         s.player.vy = -310;
         s.player.grounded = false;

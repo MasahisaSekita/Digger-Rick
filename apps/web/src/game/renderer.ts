@@ -4,6 +4,7 @@ import {
   HANGOVER_DURATION,
   LOOT_ROOM_BUFF_INFO,
   type LootRoomBuffType,
+  PLAYER_HEIGHT,
   PLAYER_WIDTH,
   STRATA_CONFIG,
   TILE_SIZE,
@@ -423,6 +424,11 @@ function renderWorldScene(
     }
   }
 
+  const lookTarget = {
+    x: state.player.x + PLAYER_WIDTH / 2 - state.cameraX,
+    y: state.player.y + PLAYER_HEIGHT / 2 - state.cameraY,
+  };
+
   for (let r = firstRow; r <= lastRow; r++) {
     const row = state.rows[r];
     if (!row) continue;
@@ -443,7 +449,8 @@ function renderWorldScene(
         screenY,
         state.time,
         neighbors,
-        goldRushIntensity
+        goldRushIntensity,
+        lookTarget
       );
     }
   }

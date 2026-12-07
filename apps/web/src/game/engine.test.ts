@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiggerGameEngine } from './engine';
+import { populateCrittersForRows, updateCritters } from './engine/critters';
 import { checkTileOverlaps } from './engine/hazards';
 import type { EngineOps, EngineState } from './engine/state';
 import {
   ESCAPE_SCORE_MULTIPLIER,
   GRID_COLS,
+  HANGOVER_DURATION,
+  LOOT_ROOM_BUFF_TYPES,
   MAX_EXTRA_LIVES,
   MAX_STORED_FLARES,
   SURFACE_LOITER_LIMIT_SECONDS,
@@ -272,7 +275,7 @@ describe('DiggerGameEngine', () => {
     expect(completed[0]?.score).toBe(Math.round((preScore + 500 + 200) * ESCAPE_SCORE_MULTIPLIER));
   });
 
-  it('requires heavier digging for vault_brick and rewards vault_chest with +50% Gold Rush charge', () => {
+  it('requires heavier digging for vault_brick and rewards vault_chest with +50% Gold Rush charge and a buff item drop', () => {
     const engine = new DiggerGameEngine(
       () => {},
       () => {}
@@ -288,13 +291,92 @@ describe('DiggerGameEngine', () => {
     expect(brick.hp).toBe(VAULT_BRICK_HP);
     expect(brick.hp).toBeGreaterThan(4);
 
+    internal.s.rows[5][9] = createTile('dirt');
     internal.s.rows[6][8] = brick;
     internal.s.rows[6][9] = chest;
+    internal.s.fallingPickups = [];
     const scoreBefore = internal.s.score;
 
     internal.ops.breakTile(6, 9, chest);
     expect(internal.s.rows[6][9].type).toBe('empty');
     expect(internal.s.goldRushCharge).toBe(VAULT_CHEST_GOLD_RUSH_CHARGE);
     expect(internal.s.score).toBeGreaterThanOrEqual(scoreBefore + 1200);
+
+    expect(internal.s.fallingPickups).toHaveLength(1);
+    const dropped = internal.s.fallingPickups[0];
+    expect(LOOT_ROOM_BUFF_TYPES).toContain(dropped.type);
+    expect(dropped.checkpointRoom).toBeUndefined();
+    expect(internal.s.sealedCheckpointRooms.size).toBe(0);
+  });
+
+  it('inflicts hangover when hitting battery-acid bile_acid while not Enlightened, and ignores it while Enlightened', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as {
+      s: EngineState;
+      ops: EngineOps;
+    };
+    const state = internal.s;
+
+    // 1. Hitting bile_acid while normal (not Enlightened) triggers Hangover
+    const acidA = createTile('bile_acid');
+    state.rows[6][8] = acidA;
+    expect(state.hangoverTimer).toBe(0);
+    internal.ops.breakTile(6, 8, acidA);
+    expect(state.rows[6][8].type).toBe('empty');
+    expect(state.hangoverTimer).toBe(HANGOVER_DURATION);
+
+    // 2. While Enlightened, breaking/touching bile_acid does NOT inflict Hangover
+    state.hangoverTimer = 0;
+    state.moonshineTimer = 10;
+    state.nauseaTimer = 10;
+    state.enlightenedActive = true;
+    const acidB = createTile('bile_acid');
+    state.rows[6][9] = acidB;
+    internal.ops.breakTile(6, 9, acidB);
+    expect(state.hangoverTimer).toBe(0);
+  });
+
+  it('spawns station lizard folk as patrolling critters that can be drop-stomped (crumped)', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as {
+      s: EngineState;
+      ops: EngineOps;
+    };
+    const state = internal.s;
+    state.critters = [];
+    state.rows[6][8] = { ...createTile('empty'), decor: 'lizard_scientist' };
+    state.rows[6][9] = { ...createTile('empty'), decor: 'lizard_security', decorFlip: true };
+    state.rows[7][8] = createTile('station_alloy');
+    state.rows[7][9] = createTile('station_alloy');
+
+    populateCrittersForRows(state, 6, 6);
+    expect(state.rows[6][8].decor).toBeUndefined();
+    expect(state.rows[6][9].decor).toBeUndefined();
+    const lizards = state.critters.filter(
+      (c) => c.kind === 'lizard_scientist' || c.kind === 'lizard_security'
+    );
+    expect(lizards).toHaveLength(2);
+
+    // Drop Rick straight onto the Lizard Scientist to crump it
+    const target = lizards[0];
+    const scoreBefore = state.score;
+    state.player.x = target.x - 14;
+    state.player.y = target.y - 44;
+    state.player.vy = 180;
+    state.player.grounded = false;
+    updateCritters(state, internal.ops, 1 / 60, true);
+
+    expect(target.squishedTimer).toBeGreaterThan(0);
+    expect(state.score).toBeGreaterThanOrEqual(scoreBefore + 60);
   });
 });

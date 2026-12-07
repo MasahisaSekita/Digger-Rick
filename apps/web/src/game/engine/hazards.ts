@@ -1,6 +1,7 @@
 import { soundFx } from '../audio';
 import {
   GRID_COLS,
+  HANGOVER_DURATION,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
@@ -278,6 +279,8 @@ export function checkAdjacentTileHazards(s: EngineState, ops: EngineOps): void {
 
       if (tile.type === 'tar_oil') {
         triggerTarBlindness(s, ops, tileCx, tileCy, false);
+      } else if (tile.type === 'bile_acid') {
+        triggerAcidHangover(s, ops, tileCx, tileCy, false);
       } else if (tile.type === 'shock_relic') {
         armShockRelic(s, tile, r, c);
       }
@@ -338,6 +341,34 @@ export function triggerTarBlindness(s: EngineState, _ops: EngineOps, x: number, 
   spawnParticles(s, x, y, '#09090b', 10);
   spawnParticles(s, x, y, '#7c2d12', 5);
   addFloatingText(s, x, y - 16, 'TAR SPLATTER!', '#fb923c');
+}
+
+export function triggerAcidHangover(
+  s: EngineState,
+  ops: EngineOps,
+  x: number,
+  y: number,
+  immediate: boolean
+): void {
+  if (isEnlightenedActive(s) || s.goldRushTimer > 0) {
+    if (!immediate && s.acidSplashCooldown > 0) return;
+    s.acidSplashCooldown = 0.85;
+    spawnParticles(s, x, y, '#a3e635', 6);
+    spawnParticles(s, x, y, '#fde047', 6);
+    if (immediate) {
+      addFloatingText(s, x, y - 16, 'ACID IGNORED!', '#bef264');
+    }
+    return;
+  }
+  if (!immediate && s.acidSplashCooldown > 0) return;
+  s.acidSplashCooldown = 0.85;
+  s.hangoverTimer = Math.max(s.hangoverTimer, HANGOVER_DURATION);
+  s.moonshineGrace = false;
+  soundFx.playAcidSplash();
+  spawnParticles(s, x, y, '#84cc16', 12);
+  spawnParticles(s, x, y, '#bef264', 6);
+  addFloatingText(s, x, y - 16, `MYSTERY ACID! HANGOVER (${HANGOVER_DURATION}s)`, '#a3e635');
+  ops.emitHud();
 }
 
 export function armShockRelic(s: EngineState, tile: Tile, r: number, c: number): void {
@@ -1233,6 +1264,27 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
           rr * TILE_SIZE + TILE_SIZE / 2,
           '#f97316',
           8
+        );
+        continue;
+      }
+
+      if (tileDist <= blastRadiusTiles && t.type === 'bile_acid') {
+        s.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+        s.obstaclesCleared++;
+        s.score += 30;
+        spawnParticles(
+          s,
+          cc * TILE_SIZE + TILE_SIZE / 2,
+          rr * TILE_SIZE + TILE_SIZE / 2,
+          '#84cc16',
+          10
+        );
+        spawnParticles(
+          s,
+          cc * TILE_SIZE + TILE_SIZE / 2,
+          rr * TILE_SIZE + TILE_SIZE / 2,
+          '#bef264',
+          6
         );
         continue;
       }

@@ -30,7 +30,9 @@ export function isEarthTileType(type: TileType): type is EarthTileType {
     type === 'rock' ||
     type === 'ruin_stone' ||
     type === 'moss_earth' ||
-    type === 'hellstone'
+    type === 'hellstone' ||
+    type === 'flesh_mass' ||
+    type === 'station_alloy'
   );
 }
 
@@ -60,6 +62,7 @@ export function isDestructibleTile(type: TileType): boolean {
     type === 'gravel' ||
     type === 'dynamite' ||
     type === 'tar_oil' ||
+    type === 'bile_acid' ||
     type === 'vault_brick' ||
     type === 'vault_chest'
   );
@@ -517,12 +520,15 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
       return { type, hp: 1, maxHp: 1, variant };
     case 'clay':
     case 'moss_earth':
+    case 'flesh_mass':
       return { type, hp: 2, maxHp: 2, variant, subMask: SUB_FULL_MASK };
     case 'root':
     case 'coffin':
     case 'tar_oil':
+    case 'bile_acid':
       return { type, hp: 2, maxHp: 2, variant };
     case 'rock':
+    case 'station_alloy':
       return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
     case 'ruin_stone':
       return { type, hp: 4, maxHp: 4, variant, subMask: SUB_FULL_MASK };
@@ -601,6 +607,10 @@ export function revertGoldRushBonusTiles(
             ? 'moss_earth'
             : stratum === 'infernal_core'
             ? 'hellstone'
+            : stratum === 'flesh_abyss'
+            ? 'flesh_mass'
+            : stratum === 'alien_station'
+            ? 'station_alloy'
             : 'clay';
         row[c] = createTile(tile.goldRushOriginalType ?? fallback, rng);
       }
@@ -778,6 +788,17 @@ export class WorldGenerator {
         [0, 1, 2].some(
           (off) => depthRow + off >= 185 && (depthRow + off) % 113 === 77
         );
+      const nearWideFeature =
+        nearCheckpoint ||
+        nearCrypt ||
+        nearVault ||
+        (activeStratum === 'alien_station' &&
+          [1, 2, 3, 4, 5, 6].some(
+            (off) =>
+              (depthRow + off) % CHECKPOINT_INTERVAL_ROWS === 0 ||
+              ((depthRow + off) > 175 && (depthRow + off) % 29 === 0) ||
+              ((depthRow + off) >= 185 && (depthRow + off) % 113 === 77)
+          ));
 
       // Rare sealed reinforced-brick Treasure Vaults (185m+ across deeper strata, ~every 113m)
       if (
@@ -792,18 +813,35 @@ export class WorldGenerator {
         continue;
       }
 
+      // Secret Underground Alien / Lizard-People Station:
+      // Structured metallic corridor & connected room modules instead of rough-dug caverns
+      if (
+        activeStratum === 'alien_station' &&
+        !nearWideFeature &&
+        this.rowsSinceCavern >= 7 &&
+        (this.rowsSinceCavern >= 12 || this.rng() < 0.55)
+      ) {
+        this.rowsSinceCavern = 0;
+        const stationRows = this.buildAlienStationModule(r, goldRushActive);
+        this.rowsSinceStructure += stationRows.length;
+        emitBlock(stationRows);
+        continue;
+      }
+
       // Open subterranean caverns: tree/mushroom caverns in Hollow Earth, ribcage caverns,
-      // and open chambers in Crypts / Bedrock / Ancient Ruins / Infernal Core
+      // and open chambers in Crypts / Bedrock / Ancient Ruins / Infernal Core / Flesh Abyss
       const isHollowCavern = activeStratum === 'hollow_earth';
+      const isFleshAbyss = activeStratum === 'flesh_abyss';
       const supportsOpenCavern =
         isHollowCavern ||
+        isFleshAbyss ||
         activeStratum === 'ancient_ruins' ||
         activeStratum === 'bedrock' ||
         activeStratum === 'crypts' ||
         activeStratum === 'infernal_core';
-      const cavernMinGap = isHollowCavern ? 22 : 40;
-      const cavernMaxGap = isHollowCavern ? 32 : 60;
-      const cavernChance = isHollowCavern ? 0.24 : 0.16;
+      const cavernMinGap = isFleshAbyss ? 18 : isHollowCavern ? 22 : 40;
+      const cavernMaxGap = isFleshAbyss ? 28 : isHollowCavern ? 32 : 60;
+      const cavernChance = isFleshAbyss ? 0.34 : isHollowCavern ? 0.24 : 0.16;
       if (
         supportsOpenCavern &&
         depthRow >= 95 &&
@@ -820,22 +858,26 @@ export class WorldGenerator {
         continue;
       }
 
-      // Buried structures & embedded silhouettes (Ancient Ruins columns/temples, Giant Fossils, Saddam, Nether Portal)
+      // Buried structures & embedded silhouettes (Ancient Ruins columns/temples, Giant Fossils, Saddam, Nether Portal, Internal Organs)
       const supportsStructure =
         activeStratum === 'clay_mains' ||
         activeStratum === 'crypts' ||
         activeStratum === 'bedrock' ||
         activeStratum === 'ancient_ruins' ||
         activeStratum === 'hollow_earth' ||
-        activeStratum === 'infernal_core';
+        activeStratum === 'infernal_core' ||
+        isFleshAbyss;
+      const structMinGap = isFleshAbyss ? 14 : 22;
+      const structMaxGap = isFleshAbyss ? 22 : 32;
+      const structChance = isFleshAbyss ? 0.34 : 0.24;
       if (
         supportsStructure &&
         depthRow >= 24 &&
         !nearCheckpoint &&
         !nearCrypt &&
         !nearVault &&
-        this.rowsSinceStructure >= 22 &&
-        (this.rowsSinceStructure >= 32 || this.rng() < 0.24)
+        this.rowsSinceStructure >= structMinGap &&
+        (this.rowsSinceStructure >= structMaxGap || this.rng() < structChance)
       ) {
         this.rowsSinceStructure = 0;
         const structRows = this.buildGagStructure(activeStratum, r, goldRushActive);
@@ -1007,17 +1049,22 @@ export class WorldGenerator {
       row[neighborCol] = createTile(this.baseFillForStratum(stratum), this.rng);
     }
 
-    // 1. Border-connected horizontal utility/magma pipes in clay_mains / bedrock / ancient_ruins / infernal_core
+    // 1. Border-connected horizontal utility/magma/station conduit pipes
+    const isAlienStation = stratum === 'alien_station';
     const isWallPipeRow =
-      (stratum === 'clay_mains' ||
-        stratum === 'bedrock' ||
-        stratum === 'ancient_ruins' ||
-        stratum === 'infernal_core') &&
-      rowIndex % 11 === 0;
+      isAlienStation
+        ? rowIndex % 3 === 0
+        : (stratum === 'clay_mains' ||
+            stratum === 'bedrock' ||
+            stratum === 'ancient_ruins' ||
+            stratum === 'infernal_core') &&
+          rowIndex % 11 === 0;
     let placedPipeOnRow = false;
     if (isWallPipeRow) {
       const firstFromLeft = this.rng() < 0.5;
-      const pipeLen = 3 + Math.floor(this.rng() * 3); // 3..5 tiles running across from the wall
+      const pipeLen = isAlienStation
+        ? 4 + Math.floor(this.rng() * 4) // 4..7 tiles in sterile station
+        : 3 + Math.floor(this.rng() * 3); // 3..5 tiles running across from the wall
       const trySides = [firstFromLeft, !firstFromLeft];
 
       for (const fromLeft of trySides) {
@@ -1064,14 +1111,17 @@ export class WorldGenerator {
       }
     }
 
-    // 2. Mid-cavern thin non-venting utility pipes running slightly across the ground
+    // 2. Mid-cavern thin non-venting utility pipes / station conduits running across decks
     const isMidPipeRow =
       !placedPipeOnRow &&
-      (((stratum === 'clay_mains' || stratum === 'bedrock' || stratum === 'infernal_core') &&
-        rowIndex % 13 === 5) ||
+      ((isAlienStation && rowIndex % 3 === 1) ||
+        ((stratum === 'clay_mains' || stratum === 'bedrock' || stratum === 'infernal_core') &&
+          rowIndex % 13 === 5) ||
         ((stratum === 'crypts' || stratum === 'ancient_ruins') && rowIndex % 17 === 7));
     if (isMidPipeRow) {
-      const pipeLen = 2 + Math.floor(this.rng() * 3); // 2..4 tiles across the middle ground
+      const pipeLen = isAlienStation
+        ? 3 + Math.floor(this.rng() * 3)
+        : 2 + Math.floor(this.rng() * 3); // 2..4 tiles across the middle ground
       for (let attempt = 0; attempt < 5; attempt++) {
         const startCol = 4 + Math.floor(this.rng() * Math.max(1, GRID_COLS - 8 - pipeLen));
         let blocked = false;
@@ -1145,6 +1195,7 @@ export class WorldGenerator {
       t === 'mushroom' ||
       t === 'bounce_cap' ||
       t === 'tar_oil' ||
+      t === 'bile_acid' ||
       t === 'shock_relic' ||
       t === 'sharp_edge' ||
       t === 'lantern_flare' ||
@@ -1450,6 +1501,10 @@ export class WorldGenerator {
         return 'moss_earth';
       case 'infernal_core':
         return 'hellstone';
+      case 'flesh_abyss':
+        return 'flesh_mass';
+      case 'alien_station':
+        return 'station_alloy';
     }
   }
 
@@ -1547,6 +1602,51 @@ export class WorldGenerator {
       if (roll < 0.51) return createTile('tar_oil', this.rng);
       if (roll < 0.65) return createTile('rock', this.rng);
       return createTile('hellstone', this.rng);
+    }
+
+    if (stratum === 'flesh_abyss') {
+      const makeFlesh = (eyeChance: number): Tile => {
+        const t = createTile('flesh_mass', this.rng);
+        if (this.rng() < eyeChance) {
+          t.decor = 'flesh_eye';
+        }
+        return t;
+      };
+      if (col === 0 || col === GRID_COLS - 1) {
+        return this.rng() < 0.34 ? createTile('boulder', this.rng) : makeFlesh(0.14);
+      }
+      if (roll < 0.11) return createTile('empty', this.rng);
+      if (roll < 0.18) return createTile('gravel', this.rng);
+      if (roll < 0.25) return createTile('boulder', this.rng);
+      if (roll < 0.30) return createTile('coffin', this.rng);
+      if (roll < 0.345) return createTile('dynamite', this.rng);
+      if (roll < 0.41) return createTile('loot', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
+      if (roll < 0.465) return createTile('bile_acid', this.rng);
+      if (roll < 0.56) return createTile('clay', this.rng);
+      return makeFlesh(0.085);
+    }
+
+    if (stratum === 'alien_station') {
+      const makeAlloyPanel = (): Tile => {
+        const t = createTile('station_alloy', this.rng);
+        const techRoll = this.rng();
+        if (techRoll < 0.22) {
+          t.decor = 'station_conduit';
+        } else if (techRoll < 0.34) {
+          t.decor = 'station_vent';
+        }
+        return t;
+      };
+      if (col === 0 || col === GRID_COLS - 1) {
+        return this.rng() < 0.42 ? createTile('crypt_brick', this.rng) : makeAlloyPanel();
+      }
+      if (roll < 0.16) return createTile('empty', this.rng);
+      if (roll < 0.21) return createTile('boulder', this.rng);
+      if (roll < 0.245) return createTile('dynamite', this.rng);
+      if (roll < 0.31) return createTile('loot', this.rng);
+      if (roll >= mushroomThreshold) return createTile('mushroom', this.rng);
+      return makeAlloyPanel();
     }
 
     // bedrock (300m..459m before deep biome cycling begins)
@@ -1718,6 +1818,8 @@ export class WorldGenerator {
           return pickTag(['saddam', 'fossil_skeleton']);
         case 'infernal_core':
           return 'nether_portal';
+        case 'flesh_abyss':
+          return pickTag(['organ_heart', 'organ_stomach', 'organ_intestine', 'organ_lung']);
         case 'ancient_ruins':
         default:
           return pickTag([
@@ -1731,7 +1833,12 @@ export class WorldGenerator {
       }
     })();
 
-    const structWidth = tag === 'ruins_temple' ? 6 : tag === 'fossil_skeleton' ? 5 : 4;
+    const structWidth =
+      tag === 'ruins_temple' || tag === 'organ_stomach' || tag === 'organ_intestine'
+        ? 6
+        : tag === 'fossil_skeleton' || tag === 'organ_heart' || tag === 'organ_lung'
+        ? 5
+        : 4;
     const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
     const corridorMin = Math.min(this.pathCol, neighborCol);
     const corridorMax = Math.max(this.pathCol, neighborCol);
@@ -1872,6 +1979,79 @@ export class WorldGenerator {
       return finalizeStructureRows(grid);
     }
 
+    // 4b. MeatCanyon Internal Organ Sections (Heart, Acid Stomach, Coiled Intestines, Twin Lungs)
+    if (tag === 'organ_heart') {
+      const grid = Array.from({ length: 4 }, (_, i) => makeFillRow(startRowIndex + i));
+      for (let dr = 0; dr < 4; dr++) {
+        for (let dc = 0; dc < 5; dc++) {
+          grid[dr][sc + dc] = createTile('flesh_mass', this.rng);
+        }
+      }
+      grid[0][sc] = withDecor('flesh_mass', 'flesh_eye');
+      grid[3][sc + 4] = withDecor('flesh_mass', 'flesh_eye');
+      grid[1][sc + 1] = withDecor('flesh_mass', 'organ_heart_tl');
+      grid[1][sc + 2] = withDecor('flesh_mass', 'organ_heart_tr');
+      grid[2][sc + 1] = withDecor('flesh_mass', 'organ_heart_bl');
+      grid[2][sc + 2] = withDecor('flesh_mass', 'organ_heart_br');
+      grid[1][sc + 3] = createTile('empty', this.rng);
+      grid[2][sc + 3] = createTile(this.rng() < 0.35 ? 'moonshine' : 'loot', this.rng);
+      return finalizeStructureRows(grid);
+    }
+
+    if (tag === 'organ_stomach') {
+      const grid = Array.from({ length: 4 }, (_, i) => makeFillRow(startRowIndex + i));
+      for (let dr = 0; dr < 4; dr++) {
+        for (let dc = 0; dc < 6; dc++) {
+          grid[dr][sc + dc] = withDecor('flesh_mass', 'organ_stomach_wall');
+        }
+      }
+      for (let dc = 1; dc <= 4; dc++) {
+        grid[1][sc + dc] = createTile('empty', this.rng);
+        grid[2][sc + dc] = createTile('empty', this.rng);
+      }
+      grid[0][sc + 2] = createTile('empty', this.rng);
+      grid[2][sc + 1] = createTile('bile_acid', this.rng);
+      grid[2][sc + 2] = createTile(this.rng() < 0.3 ? 'moonshine' : 'loot', this.rng);
+      grid[2][sc + 3] = createTile('loot', this.rng);
+      grid[2][sc + 4] = createTile('bile_acid', this.rng);
+      grid[0][sc + 5] = withDecor('flesh_mass', 'flesh_eye');
+      return finalizeStructureRows(grid);
+    }
+
+    if (tag === 'organ_intestine') {
+      const grid = Array.from({ length: 3 }, (_, i) => makeFillRow(startRowIndex + i));
+      for (let dr = 0; dr < 3; dr++) {
+        for (let dc = 0; dc < 6; dc++) {
+          grid[dr][sc + dc] = withDecor('flesh_mass', 'organ_gut');
+        }
+      }
+      grid[0][sc + 2] = createTile('empty', this.rng);
+      grid[1][sc + 1] = createTile('loot', this.rng);
+      grid[1][sc + 3] = createTile('empty', this.rng);
+      grid[1][sc + 5] = createTile(this.rng() < 0.45 ? 'mushroom' : 'loot', this.rng);
+      grid[2][sc + 3] = createTile('bile_acid', this.rng);
+      return finalizeStructureRows(grid);
+    }
+
+    if (tag === 'organ_lung') {
+      const grid = Array.from({ length: 4 }, (_, i) => makeFillRow(startRowIndex + i));
+      for (let dr = 0; dr < 4; dr++) {
+        for (let dc = 0; dc < 5; dc++) {
+          grid[dr][sc + dc] = createTile('flesh_mass', this.rng);
+        }
+      }
+      grid[0][sc] = withDecor('flesh_mass', 'flesh_eye');
+      grid[0][sc + 2] = createTile('empty', this.rng);
+      grid[0][sc + 4] = withDecor('flesh_mass', 'flesh_eye');
+      grid[1][sc + 1] = withDecor('flesh_mass', 'organ_lung', false);
+      grid[2][sc + 1] = withDecor('flesh_mass', 'organ_lung', false);
+      grid[1][sc + 2] = createTile('empty', this.rng);
+      grid[2][sc + 2] = createTile(this.rng() < 0.38 ? 'mushroom' : 'loot', this.rng);
+      grid[1][sc + 3] = withDecor('flesh_mass', 'organ_lung', true);
+      grid[2][sc + 3] = withDecor('flesh_mass', 'organ_lung', true);
+      return finalizeStructureRows(grid);
+    }
+
     // 5. Compact 3-row x 4-col embedded biome chambers / structures
     const r0 = makeFillRow(startRowIndex);
     const r1 = makeFillRow(startRowIndex + 1);
@@ -1921,7 +2101,11 @@ export class WorldGenerator {
     };
 
     const ribcageChance =
-      stratum === 'infernal_core' ? 1 : stratum === 'hollow_earth' ? 0.28 : 0.5;
+      stratum === 'infernal_core' || stratum === 'flesh_abyss'
+        ? 1
+        : stratum === 'hollow_earth'
+        ? 0.28
+        : 0.5;
     if (this.rng() < ribcageChance) {
       return this.buildRibcageCavern(stratum, startRowIndex, goldRushActive);
     }
@@ -2111,8 +2295,12 @@ export class WorldGenerator {
     goldRushActive = false
   ): Tile[][] {
     const floorEarth = this.baseFillForStratum(stratum);
-    const contrastEarth: TileType =
-      stratum === 'hollow_earth' || stratum === 'clay_mains' ? 'dirt' : 'clay';
+    const isFlesh = stratum === 'flesh_abyss';
+    const contrastEarth: TileType = isFlesh
+      ? 'flesh_mass'
+      : stratum === 'hollow_earth' || stratum === 'clay_mains'
+      ? 'dirt'
+      : 'clay';
     const makeFillRow = (rowIdx: number): Tile[] =>
       Array.from({ length: GRID_COLS }, (_, col) => {
         if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
@@ -2120,7 +2308,9 @@ export class WorldGenerator {
       });
 
     const facingLeft = this.rng() < 0.5;
-    const width = 11 + Math.floor(this.rng() * 3); // 11..13 cols
+    const width = isFlesh
+      ? 12 + Math.floor(this.rng() * 4)
+      : 11 + Math.floor(this.rng() * 3); // wider ribcages in flesh_abyss (12..15 cols)
     const maxStart = GRID_COLS - 1 - width;
     const desiredStart = Math.max(1, Math.min(maxStart, this.pathCol - Math.floor(width / 2)));
     const leftCol = Math.max(1, Math.min(maxStart, desiredStart + Math.floor(this.rng() * 3) - 1));
@@ -2167,10 +2357,14 @@ export class WorldGenerator {
 
     // Row 5: Solid sternum/bedrock cavern floor
     for (let c = leftCol; c <= rightCol; c++) {
-      grid[5][c] = createTile(contrastEarth, this.rng);
+      const floorTile = createTile(contrastEarth, this.rng);
+      if (isFlesh && (c === leftCol + 1 || c === rightCol - 1) && this.rng() < 0.65) {
+        floorTile.decor = 'flesh_eye';
+      }
+      grid[5][c] = floorTile;
     }
 
-    // Scatter nested loot / moonshine / mushrooms inside the ribcage cavity gaps
+    // Scatter nested loot / moonshine / mushrooms / bile acid inside the ribcage cavity gaps
     let placedRewards = 0;
     for (let dc = 2; dc <= width - 3; dc += 2) {
       const floorSlot = colAt(dc + 1);
@@ -2180,13 +2374,23 @@ export class WorldGenerator {
           placedRewards++;
         } else if (placedRewards === 1) {
           grid[4][floorSlot] = createTile(
-            stratum === 'hollow_earth' ? 'mushroom' : 'loot',
+            stratum === 'hollow_earth' ? 'mushroom' : isFlesh && this.rng() < 0.35 ? 'bile_acid' : 'loot',
             this.rng
           );
           placedRewards++;
         } else if (this.rng() < 0.45) {
           grid[4][floorSlot] = createTile(
-            stratum === 'hollow_earth' ? 'mushroom' : this.rng() < 0.3 ? 'bounce_cap' : 'loot',
+            stratum === 'hollow_earth'
+              ? 'mushroom'
+              : isFlesh
+              ? this.rng() < 0.35
+                ? 'bile_acid'
+                : this.rng() < 0.45
+                ? 'mushroom'
+                : 'loot'
+              : this.rng() < 0.3
+              ? 'bounce_cap'
+              : 'loot',
             this.rng
           );
           placedRewards++;
@@ -2215,6 +2419,216 @@ export class WorldGenerator {
     }
     if (!isSafeEscapeTile(grid[5][neighborCol].type)) {
       grid[5][neighborCol] = createTile(floorEarth, this.rng);
+    }
+
+    return grid;
+  }
+
+  /**
+   * Builds a clinical, structured sci-fi station sector for `alien_station`:
+   * sleek metallic corridors and small connected rooms packed with pipes, conduits,
+   * machinery, stasis pods, and Lizard-People personnel.
+   */
+  private buildAlienStationModule(
+    startRowIndex: number,
+    goldRushActive = false
+  ): Tile[][] {
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    const isCorridorCol = (c: number) => c === this.pathCol || c === neighborCol;
+
+    const makeFillRow = (rowIdx: number): Tile[] =>
+      Array.from({ length: GRID_COLS }, (_, col) => {
+        if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+        return this.pickTileForStratum('alien_station', rowIdx, col);
+      });
+
+    const withDecor = (type: TileType, decor: TileDecorKind, decorFlip = false): Tile => {
+      const t = createTile(type, this.rng);
+      t.decor = decor;
+      if (decorFlip) t.decorFlip = true;
+      return t;
+    };
+
+    const alloyWall = (idx: number): Tile => {
+      const decor: TileDecorKind = idx % 3 === 0 ? 'station_vent' : 'station_conduit';
+      return withDecor('station_alloy', decor);
+    };
+
+    const layouts = ['medbay_pods', 'machinery_hub', 'command_deck'] as const;
+    const candidates = layouts.filter((l) => l !== this.lastStructureTag);
+    const chosen = candidates[Math.floor(this.rng() * candidates.length)] ?? 'medbay_pods';
+    this.lastStructureTag = chosen;
+
+    const width = 14 + Math.floor(this.rng() * 3); // 14..16 cols
+    const maxStart = GRID_COLS - 1 - width;
+    const desiredStart = Math.max(1, Math.min(maxStart, this.pathCol - Math.floor(width / 2)));
+    const leftCol = Math.max(1, Math.min(maxStart, desiredStart + Math.floor(this.rng() * 3) - 1));
+    const rightCol = leftCol + width - 1;
+    const midCol = Math.floor((leftCol + rightCol) / 2);
+
+    const rowCount = chosen === 'medbay_pods' ? 7 : 6;
+    const grid = Array.from({ length: rowCount }, (_, i) => makeFillRow(startRowIndex + i));
+
+    // Top ceiling deck: sleek alloy paneling & overhead pipe conduits (keeping corridor & prevRow safe)
+    for (let c = leftCol; c <= rightCol; c++) {
+      const prevUnbreakable = Boolean(this.prevRow && !isPassableOrBreakable(this.prevRow[c].type));
+      if (isCorridorCol(c)) {
+        grid[0][c] = createTile('station_alloy', this.rng);
+      } else if (
+        !prevUnbreakable &&
+        (c === leftCol + 2 || c === leftCol + 3 || c === rightCol - 2 || c === rightCol - 3)
+      ) {
+        grid[0][c] = createTile('pipe', this.rng);
+      } else {
+        grid[0][c] = alloyWall(c);
+      }
+    }
+
+    // Bottom floor deck: solid clinical station plating
+    const lastR = rowCount - 1;
+    for (let c = leftCol; c <= rightCol; c++) {
+      grid[lastR][c] = isCorridorCol(c)
+        ? createTile('station_alloy', this.rng)
+        : alloyWall(c + 1);
+    }
+
+    if (chosen === 'medbay_pods') {
+      // Upper connected bio-lab wing (rows 1..2), mid-deck divider (row 3), lower observation hall (rows 4..5)
+      for (const r of [1, 2, 4, 5]) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          grid[r][c] =
+            c === leftCol || c === rightCol
+              ? alloyWall(c + r)
+              : createTile('empty', this.rng);
+        }
+      }
+      // Mid-deck partition with central 2-col vertical drop shaft + side conduit pipes
+      for (let c = leftCol; c <= rightCol; c++) {
+        if (Math.abs(c - midCol) <= 1 || isCorridorCol(c)) {
+          grid[3][c] = createTile('empty', this.rng);
+        } else if (c === leftCol + 2 || c === rightCol - 2) {
+          grid[3][c] = createTile('pipe', this.rng);
+        } else {
+          grid[3][c] = alloyWall(c);
+        }
+      }
+      // Partition wall between Left Cryo Room & Right Lab Room with open 1-tile doorway (row 2)
+      const partCol = midCol;
+      if (!isCorridorCol(partCol)) {
+        grid[1][partCol] = alloyWall(partCol);
+      }
+
+      // Left room: 2-tile tall Lizard Bio-Stasis Pod + Lizard Scientist + Console
+      grid[2][leftCol + 2] = withDecor('empty', 'station_pod_bot');
+      grid[1][leftCol + 2] = withDecor('empty', 'station_pod_top');
+      grid[2][leftCol + 3] = withDecor('empty', 'lizard_scientist');
+      grid[2][leftCol + 4] = withDecor('empty', 'station_console');
+
+      // Right room: Console + Lizard Security + Pod
+      grid[2][rightCol - 2] = withDecor('empty', 'station_pod_bot');
+      grid[1][rightCol - 2] = withDecor('empty', 'station_pod_top');
+      grid[2][rightCol - 3] = withDecor('empty', 'lizard_security', true);
+      grid[2][rightCol - 4] = createTile('loot', this.rng);
+
+      // Lower connected corridor: server banks, lizard personnel, overhead pipe manifold
+      grid[5][leftCol + 1] = withDecor('empty', 'station_server');
+      grid[5][leftCol + 2] = withDecor('empty', 'lizard_scientist');
+      grid[5][leftCol + 4] = createTile(this.rng() < 0.35 ? 'moonshine' : 'loot', this.rng);
+      grid[5][rightCol - 1] = withDecor('empty', 'station_server');
+      grid[5][rightCol - 2] = withDecor('empty', 'lizard_security', true);
+      grid[5][rightCol - 4] = createTile(this.rng() < 0.3 ? 'lantern_flare' : 'loot', this.rng);
+
+      // Overhead steam/coolant pipe stub on upper corner
+      if (!isCorridorCol(leftCol + 1)) {
+        const vent = createTile('steam_pipe', this.rng);
+        vent.steamDir = 'right';
+        grid[1][leftCol + 1] = vent;
+      }
+    } else if (chosen === 'machinery_hub') {
+      // Twin stacked machinery/server bays flanking a central access corridor (rows 1..4)
+      for (let r = 1; r <= 4; r++) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          grid[r][c] =
+            c === leftCol || c === rightCol
+              ? alloyWall(c + r)
+              : createTile('empty', this.rng);
+        }
+      }
+      // Upper catwalk decks on left & right wings (row 2), leaving central 3-col elevator shaft open
+      for (let c = leftCol + 1; c <= rightCol - 1; c++) {
+        if (Math.abs(c - midCol) <= 1 || isCorridorCol(c)) continue;
+        if (c === leftCol + 2 || c === rightCol - 2) {
+          grid[2][c] = createTile('pipe', this.rng);
+        } else {
+          grid[2][c] = alloyWall(c + 2);
+        }
+      }
+      // Vertical room divider walls at row 3 with open doorways (row 4) connecting bays
+      if (!isCorridorCol(midCol - 2)) grid[3][midCol - 2] = alloyWall(3);
+      if (!isCorridorCol(midCol + 2)) grid[3][midCol + 2] = alloyWall(4);
+
+      // Upper machinery bays (row 1 sitting on row 2 catwalk)
+      grid[1][leftCol + 3] = withDecor('empty', 'station_server');
+      grid[1][leftCol + 4] = withDecor('empty', 'lizard_scientist');
+      grid[1][rightCol - 3] = withDecor('empty', 'station_console', true);
+      grid[1][rightCol - 4] = createTile('loot', this.rng);
+
+      // Lower connected reactor bays (row 4 sitting on row 5 deck)
+      grid[4][leftCol + 1] = withDecor('empty', 'station_server');
+      grid[4][leftCol + 2] = withDecor('empty', 'station_console');
+      grid[4][leftCol + 3] = withDecor('empty', 'lizard_security');
+      grid[4][rightCol - 1] = withDecor('empty', 'station_pod_bot');
+      grid[3][rightCol - 1] = withDecor('empty', 'station_pod_top');
+      grid[4][rightCol - 2] = withDecor('empty', 'lizard_scientist', true);
+      grid[4][midCol] = createTile(this.rng() < 0.35 ? 'bore_bomb' : 'loot', this.rng);
+    } else {
+      // command_deck: upper sleek patrol corridor (rows 1..2) -> mid-floor hatch (row 3) -> command & holo room (rows 4)
+      for (let r = 1; r <= 4; r++) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          grid[r][c] =
+            c === leftCol || c === rightCol
+              ? alloyWall(c + r)
+              : createTile('empty', this.rng);
+        }
+      }
+      // Mid-deck floor at row 2 separating upper corridor from command hall, with drop hatch
+      for (let c = leftCol + 1; c <= rightCol - 1; c++) {
+        if (Math.abs(c - midCol) <= 1 || isCorridorCol(c)) continue;
+        grid[2][c] = c % 2 === 0 ? createTile('pipe', this.rng) : alloyWall(c);
+      }
+      // Upper corridor (row 1): patrolling lizard guard + server rack
+      grid[1][leftCol + 2] = withDecor('empty', 'station_server');
+      grid[1][leftCol + 3] = withDecor('empty', 'lizard_security');
+      grid[1][rightCol - 2] = withDecor('empty', 'station_console', true);
+      grid[1][rightCol - 3] = createTile('loot', this.rng);
+
+      // Lower Command & Hologram Briefing Room (rows 3..4 sitting on row 5 deck)
+      grid[4][leftCol + 1] = withDecor('empty', 'station_pod_bot');
+      grid[3][leftCol + 1] = withDecor('empty', 'station_pod_top');
+      grid[4][leftCol + 3] = withDecor('empty', 'lizard_scientist');
+      grid[4][midCol] = withDecor('empty', 'station_holo');
+      grid[4][rightCol - 3] = withDecor('empty', 'lizard_scientist', true);
+      grid[4][rightCol - 2] = withDecor('empty', 'station_console', true);
+      grid[4][rightCol - 1] = createTile(this.rng() < 0.35 ? 'moonshine' : 'loot', this.rng);
+    }
+
+    // Guarantee main 2-column path continuity across every row of the module
+    const floorDepthMeters = Math.max(0, startRowIndex + lastR - (SURFACE_GROUND_ROW - 1));
+    this.applyLanePickupsToRow(
+      grid[lastR],
+      floorDepthMeters,
+      'alien_station',
+      goldRushActive,
+      leftCol,
+      rightCol
+    );
+    for (const row of grid) {
+      if (!isSafeEscapeTile(row[this.pathCol].type)) {
+        row[this.pathCol] = createTile('station_alloy', this.rng);
+      }
+      if (!isSafeEscapeTile(row[neighborCol].type)) {
+        row[neighborCol] = createTile('station_alloy', this.rng);
+      }
     }
 
     return grid;

@@ -139,6 +139,7 @@ export interface EngineState {
   flinchTimer: number;
   tarBlindTimer: number;
   tarSplashCooldown: number;
+  acidSplashCooldown: number;
   shockTimer: number;
 
   score: number;
@@ -242,6 +243,7 @@ export interface EngineOps {
     fuseSeconds?: number
   ) => void;
   triggerTarBlindness: (x: number, y: number, immediate: boolean) => void;
+  triggerAcidHangover: (x: number, y: number, immediate: boolean) => void;
   armShockRelic: (tile: Tile, r: number, c: number) => void;
   detonateBoreBomb: (
     centerRow: number,
@@ -358,6 +360,7 @@ export function createInitialEngineState(): EngineState {
     flinchTimer: 0,
     tarBlindTimer: 0,
     tarSplashCooldown: 0,
+    acidSplashCooldown: 0,
     shockTimer: 0,
     score: 0,
     combo: 1,
@@ -528,7 +531,13 @@ export function addFloatingText(
 export function materialForTile(type: Tile['type']): DigMaterial {
   if (type === 'root') return 'root';
   if (type === 'coffin' || type === 'vault_chest') return 'wood';
-  if (type === 'rock' || type === 'ruin_stone' || type === 'hellstone' || type === 'vault_brick') {
+  if (
+    type === 'rock' ||
+    type === 'ruin_stone' ||
+    type === 'hellstone' ||
+    type === 'vault_brick' ||
+    type === 'station_alloy'
+  ) {
     return 'stone';
   }
   return 'dirt';
@@ -548,8 +557,14 @@ export function colorForTile(type: Tile['type']): string {
       return '#3b82f6';
     case 'hellstone':
       return '#dc2626';
+    case 'flesh_mass':
+      return '#9f1239';
+    case 'station_alloy':
+      return '#64748b';
     case 'tar_oil':
       return '#1c1917';
+    case 'bile_acid':
+      return '#84cc16';
     case 'shock_relic':
       return '#d97706';
     case 'root':

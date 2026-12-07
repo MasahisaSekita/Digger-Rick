@@ -10,6 +10,7 @@ import {
   GOLD_RUSH_LOOT_CHARGE,
   GRID_COLS,
   LOOT_ROOM_BUFF_INFO,
+  LOOT_ROOM_BUFF_TYPES,
   LOOT_ROOM_ENLIGHTENED_DURATION,
   LOOT_ROOM_TURBO_DURATION,
   MAX_ENLIGHTENED_CHAIN,
@@ -566,6 +567,8 @@ export function swingAtTile(s: EngineState, ops: EngineOps, row: number,
 
   if (tile.hp <= 0) {
     breakTile(s, ops, row, col, tile);
+  } else if (tile.type === 'bile_acid') {
+    ops.triggerAcidHangover(cx, cy, true);
   }
 }
 
@@ -610,9 +613,16 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
     points = 35;
   } else if (tile.type === 'hellstone') {
     points = 45;
+  } else if (tile.type === 'flesh_mass') {
+    points = 35;
+  } else if (tile.type === 'station_alloy') {
+    points = 40;
   } else if (tile.type === 'tar_oil') {
     points = 50;
     ops.triggerTarBlindness(cx, cy, true);
+  } else if (tile.type === 'bile_acid') {
+    points = 50;
+    ops.triggerAcidHangover(cx, cy, true);
   } else if (tile.type === 'boulder') {
     points = 60;
     addFloatingText(s, cx, cy, 'BEDROCK CRUSHED!', '#fde047');
@@ -637,6 +647,24 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
       '#fde047'
     );
     ops.addGoldRushCharge(VAULT_CHEST_GOLD_RUSH_CHARGE);
+
+    const droppedBuff =
+      LOOT_ROOM_BUFF_TYPES[
+        Math.floor(Math.random() * LOOT_ROOM_BUFF_TYPES.length) % LOOT_ROOM_BUFF_TYPES.length
+      ];
+    const buffInfo = LOOT_ROOM_BUFF_INFO[droppedBuff];
+    s.fallingPickups.push({
+      type: droppedBuff,
+      x: cx,
+      y: cy,
+      vx: (Math.random() - 0.5) * 30,
+      vy: -115,
+      rot: 0,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * 3.5,
+      variant: 0,
+    });
+    spawnParticles(s, cx, cy, buffInfo.accent, 12);
+    addFloatingText(s, cx, cy - 30, `${buffInfo.title} DROPPED!`, buffInfo.accent);
   }
 
   const rushMult = s.goldRushTimer > 0 ? 2 : 1;

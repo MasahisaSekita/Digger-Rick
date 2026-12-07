@@ -141,6 +141,20 @@ export const EARTH_STYLE: Record<
     speck: '#f97316',
     priority: 1,
   },
+  flesh_mass: {
+    tones: ['#6b2030', '#5e1a29', '#772536', '#521523'],
+    rim: '#2b0711',
+    ring: '#5e1a29',
+    speck: '#c97685',
+    priority: 3,
+  },
+  station_alloy: {
+    tones: ['#4d6175', '#556a80', '#46596c', '#5b7187'],
+    rim: '#182430',
+    ring: '#4d6175',
+    speck: '#7dd3fc',
+    priority: 2,
+  },
 };
 
 export function earthToneFor(kind: EarthTileType, r: number, c: number, variant: number): string {
@@ -165,6 +179,8 @@ export function stratumEarthKind(r: number, rows: Tile[][], c: number): EarthTil
   if (stratum === 'ancient_ruins') return 'ruin_stone';
   if (stratum === 'hollow_earth') return 'moss_earth';
   if (stratum === 'infernal_core') return 'hellstone';
+  if (stratum === 'flesh_abyss') return 'flesh_mass';
+  if (stratum === 'alien_station') return 'station_alloy';
   return 'rock';
 }
 

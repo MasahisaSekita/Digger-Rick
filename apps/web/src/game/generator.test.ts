@@ -436,16 +436,18 @@ describe('WorldGenerator', () => {
     expect(rows[207].some((t) => t.type === 'steam_pipe')).toBe(true);
   });
 
-  it('cycles Buried Civilization, Hollow Earth, and Infernal Core periodically past 2400m', () => {
+  it('cycles Buried Civilization, Hollow Earth, Infernal Core, Flesh Abyss, and Alien Station periodically past 2800m', () => {
     const gen = new WorldGenerator(createSeededRng(99));
-    const rows = gen.generateRows(0, 2400);
+    const rows = gen.generateRows(0, 2800);
     const segments = gen.getZoneSegments();
     const deepSegs = segments.filter((s) => s.minDepth >= 460);
 
-    expect(deepSegs.length).toBeGreaterThanOrEqual(8);
+    expect(deepSegs.length).toBeGreaterThanOrEqual(10);
     expect(deepSegs.some((s) => s.id === 'ancient_ruins')).toBe(true);
     expect(deepSegs.some((s) => s.id === 'hollow_earth')).toBe(true);
     expect(deepSegs.some((s) => s.id === 'infernal_core')).toBe(true);
+    expect(deepSegs.some((s) => s.id === 'flesh_abyss')).toBe(true);
+    expect(deepSegs.some((s) => s.id === 'alien_station')).toBe(true);
     for (let i = 1; i < deepSegs.length; i++) {
       expect(deepSegs[i].id).not.toBe(deepSegs[i - 1].id);
     }
@@ -453,16 +455,31 @@ describe('WorldGenerator', () => {
     let ruinCount = 0;
     let mossCount = 0;
     let hellCount = 0;
+    let fleshCount = 0;
+    let alloyCount = 0;
+    let lizardStationCount = 0;
     for (let r = 460; r < rows.length; r++) {
       for (const tile of rows[r]) {
         if (tile.type === 'ruin_stone') ruinCount++;
         if (tile.type === 'moss_earth') mossCount++;
         if (tile.type === 'hellstone') hellCount++;
+        if (tile.type === 'flesh_mass') fleshCount++;
+        if (tile.type === 'station_alloy') alloyCount++;
+        if (
+          tile.decor === 'lizard_scientist' ||
+          tile.decor === 'lizard_security' ||
+          tile.decor === 'station_pod_bot'
+        ) {
+          lizardStationCount++;
+        }
       }
     }
     expect(ruinCount).toBeGreaterThan(0);
     expect(mossCount).toBeGreaterThan(0);
     expect(hellCount).toBeGreaterThan(0);
+    expect(fleshCount).toBeGreaterThan(0);
+    expect(alloyCount).toBeGreaterThan(0);
+    expect(lizardStationCount).toBeGreaterThan(0);
   });
 
   it('spawns rare moonshine pickups and toxic cave mushrooms in deeper strata', () => {
@@ -516,22 +533,39 @@ describe('WorldGenerator', () => {
     expect(isPassableOrBreakable('vault_brick')).toBe(true);
     expect(isPassableOrBreakable('vault_chest')).toBe(true);
 
-    // Hollow Earth bounce caps, Ancient Ruins geared shock relics & Infernal Core tar blocks spawn cleanly
+    // Hollow Earth bounce caps, Ancient Ruins geared shock relics, Infernal Core tar blocks, and Flesh Abyss bile acid / organs / eyes spawn cleanly
     let bounceCapCount = 0;
     let shockRelicCount = 0;
     let tarOilCount = 0;
+    let bileAcidCount = 0;
+    let fleshEyeCount = 0;
+    let organDecorCount = 0;
     for (let r = 460; r < rows.length; r++) {
       for (const tile of rows[r]) {
         if (tile.type === 'bounce_cap') bounceCapCount++;
         if (tile.type === 'shock_relic') shockRelicCount++;
         if (tile.type === 'tar_oil') tarOilCount++;
+        if (tile.type === 'bile_acid') bileAcidCount++;
+        if (tile.decor === 'flesh_eye') fleshEyeCount++;
+        if (
+          tile.decor === 'organ_heart_tl' ||
+          tile.decor === 'organ_stomach_wall' ||
+          tile.decor === 'organ_gut' ||
+          tile.decor === 'organ_lung'
+        ) {
+          organDecorCount++;
+        }
       }
     }
     expect(isPassableOrBreakable('bounce_cap')).toBe(true);
     expect(isPassableOrBreakable('tar_oil')).toBe(true);
+    expect(isPassableOrBreakable('bile_acid')).toBe(true);
     expect(bounceCapCount).toBeGreaterThan(0);
     expect(shockRelicCount).toBeGreaterThan(0);
     expect(tarOilCount).toBeGreaterThan(0);
+    expect(bileAcidCount).toBeGreaterThan(0);
+    expect(fleshEyeCount).toBeGreaterThan(0);
+    expect(organDecorCount).toBeGreaterThan(0);
   });
 
   it('uses active deep zoneSegments as fallback when reverting Gold Rush bonus tiles', () => {
@@ -545,6 +579,10 @@ describe('WorldGenerator', () => {
         ? 'moss_earth'
         : expectedStratum === 'infernal_core'
         ? 'hellstone'
+        : expectedStratum === 'flesh_abyss'
+        ? 'flesh_mass'
+        : expectedStratum === 'alien_station'
+        ? 'station_alloy'
         : 'ruin_stone';
 
     rows[targetRow][5] = {

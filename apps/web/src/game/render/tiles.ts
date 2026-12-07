@@ -95,7 +95,8 @@ export function drawTile(
   y: number,
   time: number,
   n: NeighborMask,
-  goldRushIntensity = 0
+  goldRushIntensity = 0,
+  lookTarget?: { x: number; y: number }
 ): void {
   const s = TILE_SIZE;
   const tl = !n.top && !n.left ? 14 : 0;
@@ -146,10 +147,14 @@ export function drawTile(
     case 'rock':
     case 'ruin_stone':
     case 'moss_earth':
-    case 'hellstone': {
+    case 'hellstone':
+    case 'flesh_mass':
+    case 'station_alloy': {
       const kind = tile.type;
       const hash = tileVisualHash(r, c, tile.variant);
       const baseColor = tile.decor === 'obsidian' ? '#150a22' : earthToneFor(kind, r, c, tile.variant);
+      const lookDx = lookTarget ? lookTarget.x - (x + s / 2) : 0;
+      const lookDy = lookTarget ? lookTarget.y - (y + s / 2) : 0;
 
       if (n.top && n.bottom && n.left && n.right) {
         // Fast path for flush interior blocks: zero clip() or rim curve work
@@ -160,7 +165,7 @@ export function drawTile(
         } else {
           drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
           if (tile.decor) {
-            drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip);
+            drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip, time, hash, lookDx, lookDy);
           }
         }
         drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
@@ -184,7 +189,7 @@ export function drawTile(
         }
         drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
         if (tile.decor) {
-          drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip);
+          drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip, time, hash, lookDx, lookDy);
         }
       }
       ctx.restore();
@@ -1217,6 +1222,80 @@ export function drawTile(
 
       if (tile.hp < tile.maxHp) {
         ctx.strokeStyle = 'rgba(251, 146, 60, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + 11, y + 11);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(x + 20, y + s - 10);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'bile_acid': {
+      // Glowing battery-acid green visceral pocket contained inside surrounding flesh/earth
+      const bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+
+      const traceAcidPocket = (expand: number) => {
+        const p = tile.variant % 2 === 0 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(x + 9 - expand, y + 12 - expand);
+        ctx.quadraticCurveTo(cx, y + 5 - expand + p * 1.5, x + s - 9 + expand, y + 11 - expand);
+        ctx.quadraticCurveTo(x + s - 5 + expand, cy + p * 2, x + s - 8 + expand, y + s - 10 + expand);
+        ctx.quadraticCurveTo(cx - p * 2, y + s - 6 + expand, x + 9 - expand, y + s - 10 + expand);
+        ctx.quadraticCurveTo(x + 5 - expand, cy - p * 2, x + 9 - expand, y + 12 - expand);
+        ctx.closePath();
+      };
+
+      // Corroded mucosal cavity rim
+      ctx.fillStyle = EARTH_STYLE[bgKind].rim;
+      traceAcidPocket(2.2);
+      ctx.fill();
+
+      // Radioactive battery-acid green pool
+      const acidGrad = ctx.createRadialGradient(cx, cy, 3, cx, cy, 20);
+      acidGrad.addColorStop(0, '#bef264');
+      acidGrad.addColorStop(0.55, '#84cc16');
+      acidGrad.addColorStop(1, '#3f6212');
+      ctx.fillStyle = acidGrad;
+      traceAcidPocket(0);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(217, 249, 157, 0.8)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Caustic neon highlight ripples
+      ctx.strokeStyle = 'rgba(236, 252, 203, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x + 13, y + 16 + (tile.variant % 2) * 2);
+      ctx.quadraticCurveTo(cx, y + 11, x + s - 13, y + 18);
+      ctx.stroke();
+
+      // Rising bubbling battery-acid blisters
+      for (let i = 0; i < 3; i++) {
+        const phase = (time * 1.25 + tile.variant * 0.27 + i * 0.34) % 1;
+        const bx = x + 15 + i * 9.5;
+        const by = y + s - 13 - phase * 19;
+        const br = 1.8 + Math.sin(phase * Math.PI) * 2.2;
+        ctx.fillStyle = '#d9f99d';
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#365314';
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+
+      // Dripping toxic lime ooze along the bottom rim
+      ctx.fillStyle = '#84cc16';
+      ctx.fillRect(x + 15, y + s - 11, 3.5, 5.5);
+      ctx.fillRect(x + s - 19, y + s - 11, 3, 4.5);
+
+      if (tile.hp < tile.maxHp) {
+        ctx.strokeStyle = '#ecfccb';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(x + 11, y + 11);

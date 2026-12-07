@@ -92,6 +92,8 @@ export const MUSHROOM_SPAWN_PRESETS: Record<'low' | 'high', Record<StratumId, nu
     ancient_ruins: 0.006, // 0.6%
     hollow_earth: 0.015, // 1.5%
     infernal_core: 0.004, // 0.4%
+    flesh_abyss: 0.007, // 0.7%
+    alien_station: 0.004, // 0.4%
   },
   high: {
     topsoil: 0.02, // 2.0% (depth >= 18m) — boosted 88b8962 / 4e7089c baseline
@@ -101,6 +103,8 @@ export const MUSHROOM_SPAWN_PRESETS: Record<'low' | 'high', Record<StratumId, nu
     ancient_ruins: 0.022, // 2.2%
     hollow_earth: 0.055, // 5.5%
     infernal_core: 0.015, // 1.5%
+    flesh_abyss: 0.024, // 2.4%
+    alien_station: 0.015, // 1.5%
   },
 };
 
@@ -289,12 +293,30 @@ export const STRATA_CONFIG: Record<
     wallColor: '#120505',
     ambientDarkness: 0.48,
   },
+  flesh_abyss: {
+    label: 'The Flesh Abyss',
+    minDepth: 460,
+    bgTop: '#1b070d',
+    bgBottom: '#2e0b16',
+    wallColor: '#13050a',
+    ambientDarkness: 0.4,
+  },
+  alien_station: {
+    label: 'Reptilian Xeno-Station',
+    minDepth: 460,
+    bgTop: '#07141c',
+    bgBottom: '#0d222e',
+    wallColor: '#050d13',
+    ambientDarkness: 0.24,
+  },
 };
 
 export const CYCLING_DEEP_STRATA: readonly StratumId[] = [
   'ancient_ruins',
   'hollow_earth',
   'infernal_core',
+  'flesh_abyss',
+  'alien_station',
 ];
 
 export const DEEP_CYCLE_START_DEPTH = 460;
@@ -314,6 +336,8 @@ export function getStratumForDepth(
       return zoneSegments[zoneSegments.length - 1].id;
     }
   }
+  if (depthMeters >= 1280) return 'alien_station';
+  if (depthMeters >= 1080) return 'flesh_abyss';
   if (depthMeters >= 880) return 'infernal_core';
   if (depthMeters >= 660) return 'hollow_earth';
   if (depthMeters >= 460) return 'ancient_ruins';

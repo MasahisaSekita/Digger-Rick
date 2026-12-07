@@ -52,6 +52,7 @@ import {
   detonateBoreBomb,
   detonateDynamite,
   releaseUnsupportedPickupsInRegion,
+  triggerAcidHangover,
   triggerTarBlindness,
   triggerUnsupportedGravelInRegion,
   updateWorldHazards,
@@ -133,6 +134,7 @@ export class DiggerGameEngine {
       triggerUnsupportedGravelInRegion: (minRow, maxRow, minCol, maxCol, fuseSeconds) =>
         triggerUnsupportedGravelInRegion(this.s, minRow, maxRow, minCol, maxCol, fuseSeconds),
       triggerTarBlindness: (x, y, immediate) => triggerTarBlindness(this.s, this.ops, x, y, immediate),
+      triggerAcidHangover: (x, y, immediate) => triggerAcidHangover(this.s, this.ops, x, y, immediate),
       armShockRelic: (tile, r, c) => armShockRelic(this.s, tile, r, c),
       detonateBoreBomb: (centerRow, centerCol, golden, chainDepth, dirRow, dirCol) =>
         detonateBoreBomb(this.s, this.ops, centerRow, centerCol, golden, chainDepth, dirRow, dirCol),
@@ -459,6 +461,7 @@ export class DiggerGameEngine {
     this.s.flinchTimer = 0;
     this.s.tarBlindTimer = 0;
     this.s.tarSplashCooldown = 0;
+    this.s.acidSplashCooldown = 0;
     this.s.shockTimer = 0;
     this.s.durationSeconds = 0;
     this.s.score = 0;
@@ -618,6 +621,9 @@ export class DiggerGameEngine {
     }
     if (this.s.tarSplashCooldown > 0) {
       this.s.tarSplashCooldown = Math.max(0, this.s.tarSplashCooldown - dt);
+    }
+    if (this.s.acidSplashCooldown > 0) {
+      this.s.acidSplashCooldown = Math.max(0, this.s.acidSplashCooldown - dt);
     }
     if (this.s.shockTimer > 0) {
       if (isEnlightenedActive(this.s) || this.s.goldRushTimer > 0) {

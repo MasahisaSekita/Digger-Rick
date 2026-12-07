@@ -37,6 +37,23 @@ const DECOR_HASH_MAP: Record<TileDecorKind, number> = {
   ribcage_vault_base: 34,
   kaiju_tail_bend: 35,
   kaiju_tail_tip: 36,
+  flesh_eye: 37,
+  organ_heart_tl: 38,
+  organ_heart_tr: 39,
+  organ_heart_bl: 40,
+  organ_heart_br: 41,
+  organ_stomach_wall: 42,
+  organ_gut: 43,
+  organ_lung: 44,
+  station_conduit: 45,
+  station_vent: 46,
+  station_pod_bot: 47,
+  station_pod_top: 48,
+  station_console: 49,
+  station_server: 50,
+  station_holo: 51,
+  lizard_scientist: 52,
+  lizard_security: 53,
 };
 
 export function hashTileDecor(decor: TileDecorKind | undefined, flip = false): number {
@@ -62,6 +79,9 @@ export function canRenderEmptyDecor(
   }
   if (decor === 'giant_shroom_cap') {
     return belowTile?.decor === 'giant_shroom_stem';
+  }
+  if (decor === 'station_pod_top') {
+    return belowTile?.decor === 'station_pod_bot';
   }
   return isSolidBelow;
 }
@@ -118,16 +138,20 @@ export function drawSolidEarthDecor(
   x: number,
   y: number,
   s: number,
-  flip = false
+  flip = false,
+  time = 0,
+  seed = 0,
+  lookDx = 0,
+  lookDy = 0
 ): void {
   if (!flip) {
-    drawSolidEarthDecorInner(ctx, decor, x, y, s);
+    drawSolidEarthDecorInner(ctx, decor, x, y, s, time, seed, lookDx, lookDy);
     return;
   }
   ctx.save();
   ctx.translate(x + s, y);
   ctx.scale(-1, 1);
-  drawSolidEarthDecorInner(ctx, decor, 0, 0, s);
+  drawSolidEarthDecorInner(ctx, decor, 0, 0, s, time, seed, -lookDx, lookDy);
   ctx.restore();
 }
 
@@ -136,7 +160,11 @@ function drawSolidEarthDecorInner(
   decor: TileDecorKind,
   x: number,
   y: number,
-  s: number
+  s: number,
+  time = 0,
+  seed = 0,
+  lookDx = 0,
+  lookDy = 0
 ): void {
   if (decor === 'ruins_mural_l' || decor === 'ruins_mural_r') {
     ctx.save();
@@ -686,6 +714,377 @@ function drawSolidEarthDecorInner(
       }
     }
     ctx.restore();
+    return;
+  }
+
+  if (decor === 'flesh_eye') {
+    // MeatCanyon-style grotesque bloodshot eye bulging from wrinkled meat folds
+    const cx = x + s / 2;
+    const cy = y + s / 2;
+    const h = Math.abs(seed | 0);
+    const rx = 14.5 + (h % 3);
+    const ry = 10.5 + ((h >> 2) % 2);
+
+    // Uncanny periodic blink + saccade + tracking toward Rick
+    const blinkCycle = (time * 0.24 + (h % 97) * 0.13) % 1;
+    const blinkAmt =
+      blinkCycle > 0.91 ? Math.sin(((blinkCycle - 0.91) / 0.09) * Math.PI) : 0;
+    const openScaleY = Math.max(0.08, 1 - blinkAmt * 0.95);
+
+    const gazePhase = (time * 0.72 + (h % 53) * 0.31) % 4;
+    let targetAngle = Math.atan2(lookDy, lookDx);
+    if (gazePhase > 2.4 && gazePhase < 3.25) {
+      // Abrupt uncanny darting glance away
+      targetAngle += ((h % 2 === 0 ? 1 : -1) * 1.45) + Math.floor(time * 3.5) * 0.4;
+    } else if (gazePhase >= 3.25) {
+      targetAngle = Math.sin(time * 2.1 + h) * 2.4;
+    }
+    const twitchX = Math.sin(time * 21 + h) * 0.65;
+    const twitchY = Math.cos(time * 17 + h * 1.7) * 0.5;
+    const maxOffsetX = rx * 0.36;
+    const maxOffsetY = ry * 0.34;
+    const dist = Math.hypot(lookDx, lookDy);
+    const pull = gazePhase <= 2.4 ? Math.min(1, dist / 95) : 0.85;
+    const pupilX = cx + Math.cos(targetAngle) * maxOffsetX * pull + twitchX;
+    const pupilY = cy + Math.sin(targetAngle) * maxOffsetY * pull + twitchY;
+
+    ctx.save();
+    // Fleshy wrinkled eyelid socket around eyeball
+    ctx.fillStyle = '#3b0714';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + 3.5, ry + 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crow's-feet wrinkles
+    ctx.strokeStyle = 'rgba(28, 4, 10, 0.8)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx - 4, cy - 3);
+    ctx.lineTo(cx - rx - 1, cy - 1);
+    ctx.moveTo(cx - rx - 4, cy + 3);
+    ctx.lineTo(cx - rx - 1, cy + 1);
+    ctx.moveTo(cx + rx + 4, cy - 3);
+    ctx.lineTo(cx + rx + 1, cy - 1);
+    ctx.moveTo(cx + rx + 4, cy + 3);
+    ctx.lineTo(cx + rx + 1, cy + 1);
+    ctx.stroke();
+
+    // Clip to blinking eyeball aperture
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, openScaleY);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Jaundiced off-white sclera + bloodshot inner rim
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+    const rimShade = ctx.createRadialGradient(0, 0, rx * 0.4, 0, 0, rx);
+    rimShade.addColorStop(0, 'rgba(220, 38, 38, 0)');
+    rimShade.addColorStop(1, 'rgba(153, 27, 27, 0.42)');
+    ctx.fillStyle = rimShade;
+    ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+    // Squiggly red bloodshot capillaries
+    ctx.strokeStyle = 'rgba(185, 28, 28, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-rx + 1, -2);
+    ctx.lineTo(-rx * 0.55, -1);
+    ctx.lineTo(-rx * 0.35, -4);
+    ctx.moveTo(rx - 1, 2);
+    ctx.lineTo(rx * 0.5, 1);
+    ctx.lineTo(rx * 0.3, 4);
+    ctx.moveTo(-2, -ry + 1);
+    ctx.lineTo(-1, -ry * 0.45);
+    ctx.stroke();
+
+    // Iris + dilating pupil
+    const pxRel = pupilX - cx;
+    const pyRel = pupilY - cy;
+    const irisR = 5.4;
+    ctx.fillStyle = h % 3 === 0 ? '#a16207' : '#991b1b';
+    ctx.beginPath();
+    ctx.arc(pxRel, pyRel, irisR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#450a0a';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    const dilate = 2.1 + Math.sin(time * 4.5 + h) * 0.55;
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.arc(pxRel, pyRel, dilate, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wet uncanny eyeball glint
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.beginPath();
+    ctx.arc(pxRel - 2, pyRel - 2, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Thick fleshy eyelid rims
+    ctx.strokeStyle = '#881337';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry * openScaleY, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (
+    decor === 'organ_heart_tl' ||
+    decor === 'organ_heart_tr' ||
+    decor === 'organ_heart_bl' ||
+    decor === 'organ_heart_br'
+  ) {
+    // 2x2 Colossal beating anatomical heart with aortic vessels & coronary arteries
+    const beat = Math.pow(Math.max(0, Math.sin(time * 4.4)), 6);
+    const pulseScale = 1 + beat * 0.055;
+    const ox = decor === 'organ_heart_tl' || decor === 'organ_heart_bl' ? x + s : x;
+    const oy = decor === 'organ_heart_tl' || decor === 'organ_heart_tr' ? y + s : y;
+
+    // Soft organic pericardial recess gradient centered on the heart (no square cutout!)
+    const recessGrad = ctx.createRadialGradient(ox, oy, s * 0.25, ox, oy, s * 0.96);
+    recessGrad.addColorStop(0, 'rgba(22, 4, 10, 0.78)');
+    recessGrad.addColorStop(0.68, 'rgba(28, 5, 12, 0.45)');
+    recessGrad.addColorStop(1, 'rgba(28, 5, 12, 0)');
+    ctx.save();
+    ctx.fillStyle = recessGrad;
+    ctx.fillRect(x, y, s, s);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(pulseScale, pulseScale);
+    ctx.translate(-ox, -oy);
+
+    if (decor === 'organ_heart_tl') {
+      // Superior vena cava & left pulmonary bulge curving smoothly into surrounding meat
+      ctx.fillStyle = '#4c1d95';
+      ctx.strokeStyle = '#2e1065';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x + 22, y + 2);
+      ctx.quadraticCurveTo(x + 25, y + 12, x + 23, y + 20);
+      ctx.lineTo(x + 35, y + 20);
+      ctx.quadraticCurveTo(x + 33, y + 10, x + 36, y + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#9f1239';
+      ctx.strokeStyle = '#3b0714';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + s, y + 14);
+      ctx.quadraticCurveTo(x + 12, y + 10, x + 10, y + s);
+      ctx.lineTo(x + s, y + s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (decor === 'organ_heart_tr') {
+      // Thick arched aorta & right atrium bulge
+      ctx.fillStyle = '#be123c';
+      ctx.strokeStyle = '#450a18';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + 22);
+      ctx.quadraticCurveTo(x + 12, y + 2, x + 28, y + 6);
+      ctx.lineTo(x + 24, y + 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.moveTo(x, y + 14);
+      ctx.quadraticCurveTo(x + s - 8, y + 12, x + s - 6, y + s);
+      ctx.lineTo(x, y + s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (decor === 'organ_heart_bl') {
+      ctx.fillStyle = '#9f1239';
+      ctx.strokeStyle = '#3b0714';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 10, y);
+      ctx.quadraticCurveTo(x + 14, y + s - 6, x + s, y + s - 4);
+      ctx.lineTo(x + s, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#881337';
+      ctx.strokeStyle = '#3b0714';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + s - 6, y);
+      ctx.quadraticCurveTo(x + s - 12, y + s - 8, x, y + s - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Coronary arteries crawling across heart tissue
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + s * 0.35, y + 8);
+    ctx.quadraticCurveTo(x + s * 0.55, y + s * 0.5, x + s * 0.4, y + s - 8);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (decor === 'organ_stomach_wall') {
+    // Thick muscular gastric lining with corrugated pink-rose rugae folds
+    ctx.save();
+    const gShade = ctx.createRadialGradient(x + s / 2, y + s / 2, 4, x + s / 2, y + s / 2, s * 0.6);
+    gShade.addColorStop(0, 'rgba(136, 19, 55, 0.45)');
+    gShade.addColorStop(1, 'rgba(136, 19, 55, 0)');
+    ctx.fillStyle = gShade;
+    ctx.fillRect(x, y, s, s);
+    ctx.strokeStyle = 'rgba(244, 114, 182, 0.42)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (let row = 0; row < 3; row++) {
+      const ry = y + 10 + row * 14;
+      ctx.beginPath();
+      ctx.moveTo(x + 3, ry);
+      ctx.quadraticCurveTo(x + s * 0.28, ry - 5, x + s * 0.5, ry);
+      ctx.quadraticCurveTo(x + s * 0.75, ry + 5, x + s - 3, ry);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (decor === 'organ_gut') {
+    // Glossy coiled pink-mauve intestinal loops embedded smoothly into surrounding flesh
+    ctx.save();
+    for (let i = 0; i < 2; i++) {
+      const cy = y + 13 + i * 22;
+      // Soft dark recessed crease behind each coil rather than a square box
+      ctx.fillStyle = 'rgba(43, 6, 16, 0.58)';
+      ctx.beginPath();
+      ctx.roundRect(x, cy - 11, s, 22, 11);
+      ctx.fill();
+
+      ctx.fillStyle = i % 2 === 0 ? '#be5a6c' : '#a84458';
+      ctx.strokeStyle = '#4c0519';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, cy - 9, s - 4, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Segmented haustra creases + wet mucus highlight
+      ctx.strokeStyle = 'rgba(76, 5, 25, 0.65)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x + 16, cy - 7);
+      ctx.quadraticCurveTo(x + 14, cy, x + 16, cy + 7);
+      ctx.moveTo(x + 32, cy - 7);
+      ctx.quadraticCurveTo(x + 34, cy, x + 32, cy + 7);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(254, 205, 211, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(x + s * 0.5, cy - 4, 13, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (decor === 'organ_lung') {
+    // Spongy marbled rose-plum bronchial lung lobe
+    ctx.save();
+    ctx.fillStyle = 'rgba(159, 18, 57, 0.45)';
+    ctx.beginPath();
+    ctx.roundRect(x + 4, y + 3, s - 8, s - 6, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#3b0714';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Pale branching bronchioles
+    ctx.strokeStyle = 'rgba(253, 164, 175, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + s - 4, y + 12);
+    ctx.lineTo(x + s * 0.45, y + s * 0.5);
+    ctx.lineTo(x + 12, y + 14);
+    ctx.moveTo(x + s * 0.45, y + s * 0.5);
+    ctx.lineTo(x + 14, y + s - 12);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (decor === 'station_conduit') {
+    // Sleek copper & cyan power conduit pipes bolted across brushed metallic bulkhead
+    ctx.save();
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(x + 4, y + 12, s - 8, 24);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x + 4, y + 12, s - 8, 24);
+
+    // Parallel power/coolant conduit tubes
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(x, y + 16, s, 5);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(x, y + 17, s, 1.8);
+
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(x, y + 26, s, 5);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(x, y + 27, s, 1.6);
+
+    // Central junction clamp & glowing telemetry node
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x + s / 2 - 6, y + 13, 12, 22);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeRect(x + s / 2 - 6, y + 13, 12, 22);
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.arc(x + s / 2, y + s / 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (decor === 'station_vent') {
+    // Precision stainless-steel air/sterilization vent grille with dim UV cyan backing
+    ctx.save();
+    ctx.fillStyle = '#091924';
+    ctx.fillRect(x + 7, y + 9, s - 14, s - 18);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 7, y + 9, s - 14, s - 18);
+
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.22)';
+    ctx.fillRect(x + 9, y + 11, s - 18, s - 22);
+
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    for (let ly = y + 14; ly <= y + s - 13; ly += 6) {
+      ctx.beginPath();
+      ctx.moveTo(x + 10, ly);
+      ctx.lineTo(x + s - 10, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
   }
 }
 
@@ -719,7 +1118,7 @@ function drawTileDecorInner(
   x: number,
   y: number,
   s: number,
-  _time: number,
+  time: number,
   cracked = false
 ): void {
   const floorY = y + s;
@@ -1173,6 +1572,248 @@ function drawTileDecorInner(
       break;
     }
 
+    case 'station_pod_bot': {
+      // Lower half of 2-tile tall glowing cyan Bio-Stasis Pod + Lizard Specimen legs/tail
+      const cx = x + s / 2;
+      const pulse = 0.65 + 0.35 * Math.sin(time * 3.2 + x * 0.1);
+      ctx.globalAlpha = 0.94;
+
+      // Brushed titanium cylinder backing & glowing stasis fluid
+      ctx.fillStyle = 'rgba(8, 51, 68, 0.85)';
+      ctx.fillRect(x + 9, y, s - 18, floorY - y - 6);
+      ctx.fillStyle = `rgba(34, 211, 238, ${(0.22 * pulse).toFixed(2)})`;
+      ctx.fillRect(x + 11, y, s - 22, floorY - y - 7);
+
+      // Suspended lizard-person lower body & scaly tail floating inside pod
+      const bob = Math.sin(time * 2.1 + x) * 1.6;
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 2, y + 18 + bob);
+      ctx.quadraticCurveTo(cx - 10, y + 28 + bob, cx - 5, y + 36 + bob);
+      ctx.stroke();
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(cx - 5, y + 2 + bob, 10, 17);
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(cx - 5, y + 19 + bob, 4, 11);
+      ctx.fillRect(cx + 1, y + 19 + bob, 4, 11);
+
+      // Rising micro-bubbles
+      const bY = floorY - 10 - ((time * 22 + x) % 34);
+      ctx.fillStyle = 'rgba(165, 243, 252, 0.8)';
+      ctx.beginPath();
+      ctx.arc(cx + 7, bY, 1.5, 0, Math.PI * 2);
+      ctx.arc(cx - 8, floorY - 12 - ((time * 18 + 14) % 30), 1.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Heavy clinical metallic floor plinth & glass side rails
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x + 9, y - 1, s - 18, floorY - y - 6);
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x + 5, floorY - 8, s - 10, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(cx - 6, floorY - 5, 12, 2);
+      break;
+    }
+
+    case 'station_pod_top': {
+      // Upper half of 2-tile tall Bio-Stasis Pod + suspended Lizard-Person head & chest
+      const cx = x + s / 2;
+      const pulse = 0.65 + 0.35 * Math.sin(time * 3.2 + x * 0.1);
+      ctx.globalAlpha = 0.94;
+
+      ctx.fillStyle = 'rgba(8, 51, 68, 0.85)';
+      ctx.fillRect(x + 9, y + 8, s - 18, s - 8);
+      ctx.fillStyle = `rgba(34, 211, 238, ${(0.22 * pulse).toFixed(2)})`;
+      ctx.fillRect(x + 11, y + 8, s - 22, s - 8);
+
+      // Lizard-person torso, snout head & closed/slit eyes floating inside fluid
+      const bob = Math.sin(time * 2.1 + x) * 1.6;
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(cx - 6, y + 34 + bob, 12, 14);
+      // Reptilian head + elongated snout
+      ctx.beginPath();
+      ctx.arc(cx - 1, y + 24 + bob, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.roundRect(cx + 1, y + 22 + bob, 8, 5.5, 2.5);
+      ctx.fill();
+      // Golden reptilian eye
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(cx + 3, y + 22.5 + bob, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      // Breathing tube connected to upper cap
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + 6, y + 25 + bob);
+      ctx.quadraticCurveTo(cx + 10, y + 16, cx + 4, y + 8);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x + 9, y + 8, s - 18, s - 6);
+
+      // Clinical upper metallic dome cap
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x + 6, y + 2, s - 12, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(cx - 5, y + 5, 10, 2);
+      break;
+    }
+
+    case 'station_console': {
+      // Sleek sterile laboratory console desk with glowing cyan waveform monitor
+      ctx.globalAlpha = 0.94;
+      // Angled steel base pedestal
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 9, floorY);
+      ctx.lineTo(x + 12, floorY - 19);
+      ctx.lineTo(x + s - 10, floorY - 19);
+      ctx.lineTo(x + s - 8, floorY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Desk top & keyboard LEDs
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(x + 8, floorY - 21, s - 16, 4);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(x + 12, floorY - 20, 6, 2);
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(x + 21, floorY - 20, 4, 2);
+
+      // Glowing monitor housing
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x + 10, floorY - 40, s - 20, 17, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Screen & animated ECG / radar waveform
+      ctx.fillStyle = '#082f49';
+      ctx.fillRect(x + 12.5, floorY - 37.5, s - 25, 12);
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.5;
+      const scan = (time * 26) % (s - 28);
+      ctx.beginPath();
+      ctx.moveTo(x + 14, floorY - 31.5);
+      ctx.lineTo(x + 14 + scan * 0.45, floorY - 31.5);
+      ctx.lineTo(x + 14 + scan * 0.65, floorY - 36);
+      ctx.lineTo(x + 14 + scan * 0.85, floorY - 27.5);
+      ctx.lineTo(x + s - 14, floorY - 31.5);
+      ctx.stroke();
+      break;
+    }
+
+    case 'station_server': {
+      // Sterile mainframe rack with blinking cyan/emerald/amber telemetry LEDs
+      ctx.globalAlpha = 0.94;
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(x + 9, y + 4, s - 18, floorY - y - 4, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Brushed-steel server blades & blinking LEDs
+      for (let b = 0; b < 4; b++) {
+        const by = y + 8 + b * 9;
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x + 12, by, s - 24, 6.5);
+        const blinkA = Math.sin(time * 5 + b * 1.7 + x) > 0;
+        const blinkB = Math.cos(time * 3.8 + b * 2.1) > 0.2;
+        ctx.fillStyle = blinkA ? '#22d3ee' : '#0e7490';
+        ctx.fillRect(x + 14, by + 2, 3, 2.5);
+        ctx.fillStyle = blinkB ? '#34d399' : '#065f46';
+        ctx.fillRect(x + 19, by + 2, 3, 2.5);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x + 25, by + 2.2, 9, 2);
+      }
+      break;
+    }
+
+    case 'station_holo': {
+      // Pedestal projecting a rotating cyan wireframe subterranean hologram
+      const cx = x + s / 2;
+      const cy = floorY - 28;
+      ctx.globalAlpha = 0.94;
+
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 11, floorY);
+      ctx.lineTo(x + 15, floorY - 14);
+      ctx.lineTo(x + s - 15, floorY - 14);
+      ctx.lineTo(x + s - 11, floorY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Emitter lens & projection cone
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(cx - 7, floorY - 16, 14, 3);
+      const coneGrad = ctx.createLinearGradient(cx, floorY - 16, cx, cy - 14);
+      coneGrad.addColorStop(0, 'rgba(34, 211, 238, 0.34)');
+      coneGrad.addColorStop(1, 'rgba(34, 211, 238, 0.04)');
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, floorY - 16);
+      ctx.lineTo(cx - 17, cy - 12);
+      ctx.lineTo(cx + 17, cy - 12);
+      ctx.lineTo(cx + 7, floorY - 16);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rotating cyan wireframe planet / subterranean ring
+      const spinRx = Math.max(2.5, Math.abs(Math.cos(time * 1.6)) * 12);
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, spinRx, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 12, 4, 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'lizard_scientist': {
+      ctx.globalAlpha = 0.96;
+      drawLizardScientistSprite(ctx, x + s / 2, floorY, time, x * 0.2);
+      break;
+    }
+
+    case 'lizard_security': {
+      ctx.globalAlpha = 0.96;
+      drawLizardSecuritySprite(ctx, x + s / 2, floorY, time, x * 0.17);
+      break;
+    }
+
     case 'obsidian':
     case 'ruins_mural_l':
     case 'ruins_mural_r':
@@ -1201,4 +1842,157 @@ function drawTileDecorInner(
   }
 
   ctx.restore();
+}
+
+export function drawLizardScientistSprite(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  floorY: number,
+  time: number,
+  seed: number,
+  walkPhase = 0
+): void {
+  const idleBob = Math.sin(time * 2.8 + seed) * 0.9;
+  const step = walkPhase ? Math.sin(walkPhase * 2.4) * 2.6 : 0;
+
+  // Scaly green reptilian tail curving behind lab coat
+  ctx.strokeStyle = '#15803d';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 4, floorY - 9);
+  ctx.quadraticCurveTo(cx - 16, floorY - 6, cx - 19, floorY - 14 + idleBob);
+  ctx.stroke();
+
+  // Legs & clinical boots (animated stride when patrolling)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(cx - 5 + step, floorY - 10, 4, 10);
+  ctx.fillRect(cx + 1 - step, floorY - 10, 4, 10);
+
+  // Crisp sterile white lab coat over teal scrubs
+  ctx.fillStyle = '#f1f5f9';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.roundRect(cx - 8, floorY - 28 + idleBob, 16, 20, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(cx - 2.5, floorY - 27 + idleBob, 5, 11);
+
+  // Lizard-person head, crest & elongated snout
+  ctx.fillStyle = '#22c55e';
+  ctx.strokeStyle = '#14532d';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(cx, floorY - 34 + idleBob, 6.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#4ade80';
+  ctx.beginPath();
+  ctx.roundRect(cx + 2, floorY - 36 + idleBob, 9.5, 5.5, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Blinking golden slit eye
+  const blink = ((time * 0.35 + seed * 0.25) % 1) > 0.93;
+  if (blink) {
+    ctx.strokeStyle = '#14532d';
+    ctx.beginPath();
+    ctx.moveTo(cx + 2.5, floorY - 35.5 + idleBob);
+    ctx.lineTo(cx + 6, floorY - 35.5 + idleBob);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(cx + 4, floorY - 35.5 + idleBob, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(cx + 3.7, floorY - 37 + idleBob, 0.9, 3);
+  }
+
+  // Occasional flicking forked pink tongue
+  const tongueCycle = (time * 0.5 + seed * 0.4) % 1;
+  if (tongueCycle > 0.88) {
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + 11.5, floorY - 33 + idleBob);
+    ctx.lineTo(cx + 16, floorY - 33 + idleBob);
+    ctx.lineTo(cx + 18, floorY - 35 + idleBob);
+    ctx.moveTo(cx + 16, floorY - 33 + idleBob);
+    ctx.lineTo(cx + 18, floorY - 31 + idleBob);
+    ctx.stroke();
+  }
+
+  // Glowing cyan datapad held in front
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(cx + 5, floorY - 24 + idleBob, 7, 9);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(cx + 6, floorY - 23 + idleBob, 5, 7);
+}
+
+export function drawLizardSecuritySprite(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  floorY: number,
+  time: number,
+  seed: number,
+  walkPhase = 0
+): void {
+  const idleBob = Math.sin(time * 2.5 + seed) * 0.8;
+  const step = walkPhase ? Math.sin(walkPhase * 2.6) * 2.8 : 0;
+
+  // Armored scaly tail
+  ctx.strokeStyle = '#166534';
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 4, floorY - 9);
+  ctx.quadraticCurveTo(cx - 17, floorY - 5, cx - 20, floorY - 13 + idleBob);
+  ctx.stroke();
+
+  // Sleek dark-slate tactical armor suit
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(cx - 5 + step, floorY - 10, 4, 10);
+  ctx.fillRect(cx + 1 - step, floorY - 10, 4, 10);
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(cx - 8, floorY - 28 + idleBob, 16, 19, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(cx - 2, floorY - 24 + idleBob, 4, 4);
+
+  // Lizard head & snout + glowing tactical cyan visor
+  ctx.fillStyle = '#16a34a';
+  ctx.strokeStyle = '#052e16';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(cx, floorY - 34 + idleBob, 6.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.roundRect(cx + 2, floorY - 36 + idleBob, 9.5, 5.5, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Glowing cyan visor strip
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(cx + 1, floorY - 37.2 + idleBob, 7.5, 3);
+  ctx.fillStyle = '#67e8f9';
+  ctx.fillRect(cx + 2, floorY - 36.6 + idleBob, 5.5, 1.5);
+
+  // Glowing cyan shock baton held upright
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(cx + 8, floorY - 16 + idleBob);
+  ctx.lineTo(cx + 10, floorY - 31 + idleBob);
+  ctx.stroke();
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(cx + 8.6, floorY - 35 + idleBob, 3, 6);
 }

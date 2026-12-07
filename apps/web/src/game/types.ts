@@ -16,7 +16,9 @@ export type StratumId =
   | 'bedrock'
   | 'ancient_ruins'
   | 'hollow_earth'
-  | 'infernal_core';
+  | 'infernal_core'
+  | 'flesh_abyss'
+  | 'alien_station';
 
 export interface ZoneSegment {
   minDepth: number;
@@ -30,7 +32,9 @@ export type EarthTileType =
   | 'rock'
   | 'ruin_stone'
   | 'moss_earth'
-  | 'hellstone';
+  | 'hellstone'
+  | 'flesh_mass'
+  | 'station_alloy';
 
 export type TileType =
   | 'empty'
@@ -54,6 +58,7 @@ export type TileType =
   | 'mushroom'
   | 'bounce_cap'
   | 'tar_oil'
+  | 'bile_acid'
   | 'shock_relic'
   | 'extra_life'
   | 'turbo_drill'
@@ -96,7 +101,24 @@ export type TileDecorKind =
   | 'kaiju_tail_tip'
   | 'ribcage_vault_top'
   | 'ribcage_vault_mid'
-  | 'ribcage_vault_base';
+  | 'ribcage_vault_base'
+  | 'flesh_eye'
+  | 'organ_heart_tl'
+  | 'organ_heart_tr'
+  | 'organ_heart_bl'
+  | 'organ_heart_br'
+  | 'organ_stomach_wall'
+  | 'organ_gut'
+  | 'organ_lung'
+  | 'station_conduit'
+  | 'station_vent'
+  | 'station_pod_bot'
+  | 'station_pod_top'
+  | 'station_console'
+  | 'station_server'
+  | 'station_holo'
+  | 'lizard_scientist'
+  | 'lizard_security';
 
 export interface Tile {
   type: TileType;
@@ -323,7 +345,11 @@ export type CritterKind =
   | 'rock_crab'
   | 'clockwork_bug'
   | 'glow_grub'
-  | 'magma_imp';
+  | 'magma_imp'
+  | 'flesh_maggot'
+  | 'lizard_drone'
+  | 'lizard_scientist'
+  | 'lizard_security';
 
 export interface Critter {
   x: number;

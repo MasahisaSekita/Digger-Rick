@@ -69,6 +69,33 @@ function FlareItemIcon({
   );
 }
 
+function HeartLifeIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      className={`hud-heart-icon ${filled ? 'is-filled' : 'is-empty'}`}
+      viewBox="0 0 20 18"
+      aria-hidden="true"
+    >
+      <path
+        d="M10 16.4S2.2 11.4 2.2 6.1C2.2 3.5 4.2 1.6 6.7 1.6c1.5 0 2.7.7 3.3 1.8.6-1.1 1.8-1.8 3.3-1.8 2.5 0 4.5 1.9 4.5 4.5 0 5.3-7.8 10.3-7.8 10.3z"
+        fill={filled ? '#ef4444' : 'rgba(15, 23, 42, 0.58)'}
+        stroke={filled ? '#991b1b' : 'rgba(248, 113, 113, 0.45)'}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {filled && (
+        <path
+          d="M5.4 4.6c.5-.8 1.4-1.1 2.2-.8"
+          fill="none"
+          stroke="#fecdd3"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+}
+
 interface FloatingHudBarProps {
   subscribe: HudSubscribe;
   getSnapshot: HudGetter;
@@ -312,6 +339,20 @@ export function FloatingHudBar({
         </div>
       )}
 
+      {hudActivePhase && hud.extraLives > 0 && (
+        <div
+          className="hud-hearts-anchor"
+          aria-label={`Extra Lives: ${hud.extraLives} of ${MAX_EXTRA_LIVES}`}
+          title={`Extra Lives: ${hud.extraLives}/${MAX_EXTRA_LIVES} (survive fatal hits)`}
+        >
+          <div className="hud-hearts-pill">
+            {Array.from({ length: MAX_EXTRA_LIVES }, (_, idx) => (
+              <HeartLifeIcon key={idx} filled={idx < hud.extraLives} />
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="hud-bar">
         <div className="hud-left-cluster">
           <div className="rick-status-unit">
@@ -384,14 +425,6 @@ export function FloatingHudBar({
             <div className="hud-pill">
               <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
               <span className="hud-pill-stratum">{hud.stratumLabel}</span>
-              {hud.extraLives > 0 && (
-                <span
-                  className="hud-lives-badge"
-                  title={`Extra Lives: ${hud.extraLives}/${MAX_EXTRA_LIVES} (survive fatal hits)`}
-                >
-                  1-UP {hud.extraLives}/{MAX_EXTRA_LIVES}
-                </span>
-              )}
             </div>
           </div>
         </div>

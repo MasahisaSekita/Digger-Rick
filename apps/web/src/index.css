@@ -645,7 +645,7 @@ body.mobile-play-locked {
 
 .style-rank-anchor {
   position: absolute;
-  top: 8px;
+  top: 52px;
   left: 42px;
   right: 0;
   display: flex;
@@ -1655,6 +1655,21 @@ kbd {
     padding: 0 6px;
   }
 
+  .hud-hearts-anchor {
+    top: 48px;
+    right: 8px;
+  }
+
+  .hud-hearts-pill {
+    padding: 3px 6px;
+    gap: 4px;
+  }
+
+  .hud-heart-icon {
+    width: 14px;
+    height: 13px;
+  }
+
   .touch-hint {
     font-size: 10.5px;
   }
@@ -2019,18 +2034,36 @@ kbd {
   color: #fbbf24;
 }
 
-.hud-lives-badge {
+.hud-hearts-anchor {
+  position: absolute;
+  top: 52px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.hud-hearts-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.2);
-  border: 1px solid rgba(52, 211, 153, 0.55);
-  color: #6ee7b7;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
+  background: rgba(9, 13, 22, 0.82);
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.hud-heart-icon {
+  display: block;
+  width: 17px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.hud-heart-icon.is-filled {
+  filter: drop-shadow(0 1px 4px rgba(239, 68, 68, 0.55));
 }
 
 @keyframes auth-progress-slide {

@@ -91,15 +91,26 @@ export function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: Rende
       bark = '"Hey... he\'s goin\' too deep!"';
       barkColor = '#f87171';
     }
-    const bx = Math.max(DEPTH_BAR_WIDTH + 96, Math.min(CANVAS_WIDTH - 96, leftMobX + 7));
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.font = 'bold 11.5px "Segoe UI", system-ui, sans-serif';
+    const boxW = Math.max(
+      184,
+      Math.min(CANVAS_WIDTH - DEPTH_BAR_WIDTH - 16, ctx.measureText(bark).width + 24)
+    );
+    const halfW = boxW / 2;
+    const bx = Math.max(
+      DEPTH_BAR_WIDTH + halfW + 8,
+      Math.min(CANVAS_WIDTH - halfW - 8, leftMobX + 7)
+    );
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.95)';
     ctx.beginPath();
-    ctx.roundRect(bx - 92, surfaceY - 82, 184, 22, 6);
+    ctx.roundRect(bx - halfW, surfaceY - 86, boxW, 25, 7);
     ctx.fill();
-    ctx.fillStyle = barkColor;
-    ctx.font = 'bold 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.strokeStyle = barkColor;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
     ctx.textAlign = 'center';
-    ctx.fillText(bark, bx, surfaceY - 67);
+    ctx.fillText(bark, bx, surfaceY - 69);
   }
 
   // Light noir rain streaks

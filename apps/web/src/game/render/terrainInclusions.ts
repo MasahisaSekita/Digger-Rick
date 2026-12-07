@@ -34,7 +34,12 @@ export function drawTerrainInclusion(
 ): void {
   const roll = (hash >>> 5) % 100;
   const threshold =
-    type === 'rock' || type === 'ruin_stone' || type === 'moss_earth' || type === 'hellstone'
+    type === 'rock' ||
+    type === 'ruin_stone' ||
+    type === 'moss_earth' ||
+    type === 'hellstone' ||
+    type === 'flesh_mass' ||
+    type === 'station_alloy'
       ? 26
       : type === 'clay'
       ? 22
@@ -458,6 +463,94 @@ export function drawTerrainInclusion(
       ctx.lineTo(6, 3);
       ctx.stroke();
     }
+  } else if (type === 'flesh_mass') {
+    const kind = (hash >>> 8) % 5;
+    if (kind === 0) {
+      // Embedded crooked human molar cluster poking through raw meat
+      ctx.fillStyle = '#e7e5e4';
+      ctx.strokeStyle = '#3f0b17';
+      ctx.lineWidth = 1;
+      for (const [tx, ty, w, h] of [[-5, -2, 3.6, 5], [-0.5, -3, 4, 5.8], [4, -1.5, 3.5, 4.8]]) {
+        ctx.beginPath();
+        ctx.roundRect(tx, ty, w, h, 1.2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(136, 19, 55, 0.72)';
+      ctx.fillRect(-6, 1.5, 14, 3);
+    } else if (kind === 1) {
+      // Knotted pale tendon / ligament sinew bundle
+      ctx.strokeStyle = '#e2a3ad';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-7, -3);
+      ctx.quadraticCurveTo(0, 2, 7, -2);
+      ctx.moveTo(-6, 3);
+      ctx.quadraticCurveTo(1, -2, 7, 3);
+      ctx.stroke();
+    } else if (kind === 2) {
+      // Dark coagulated venous knot / blood vessel fork
+      ctx.strokeStyle = '#3b0714';
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(6, -5);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(6, 5);
+      ctx.stroke();
+    } else if (kind === 3) {
+      // Pale cartilage ring / rib fragment embedded in tissue
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0.2, Math.PI * 1.45);
+      ctx.stroke();
+    } else {
+      // Glistening adipose fat globules in crimson meat
+      ctx.fillStyle = 'rgba(253, 224, 171, 0.55)';
+      ctx.beginPath();
+      ctx.arc(-3, -1, 3.2, 0, Math.PI * 2);
+      ctx.arc(3.5, 2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (type === 'station_alloy') {
+    const kind = (hash >>> 8) % 4;
+    if (kind === 0) {
+      // Recessed clinical bio-coolant vial plate
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-5, -6, 10, 12);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(-2.5, -4, 5, 8);
+    } else if (kind === 1) {
+      // Precision horizontal cable conduit bracket
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-7, -2);
+      ctx.lineTo(7, -2);
+      ctx.moveTo(-7, 2);
+      ctx.lineTo(7, 2);
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-1.5, -3.5, 3, 7);
+    } else if (kind === 2) {
+      // Sterile biometric scanner / keypad emblem
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-5, -4.5, 10, 9);
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(-3.5, -2.5, 4, 2);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(1.5, -2.5, 2, 5);
+    } else {
+      // Recessed hex-bolt access hatch
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-5, -5, 10, 10);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-3, -3, 2, 2);
+      ctx.fillRect(1, 1, 2, 2);
+    }
   } else {
     // Rock & deeper ancient strata relics / fossils
     const deepZone = r >= 150;
@@ -759,6 +852,87 @@ export function drawEarthSurfacePattern(
     ctx.fillRect(x + 14 + (hash % 16), y + 18, 3, 2);
     if (includeRelics) {
       drawTerrainInclusion(ctx, 'hellstone', r, hash, x, y, s);
+    }
+    return;
+  }
+
+  if (type === 'flesh_mass') {
+    // Striated muscle fibers, glistening fat marbling, and dark capillary veins
+    ctx.strokeStyle = 'rgba(209, 108, 128, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    if (style % 2 === 0) {
+      ctx.moveTo(x + 4, y + 12);
+      ctx.quadraticCurveTo(x + s * 0.5, y + 7, x + s - 4, y + 15);
+      ctx.moveTo(x + 5, y + 32);
+      ctx.quadraticCurveTo(x + s * 0.5, y + 27, x + s - 5, y + 35);
+    } else {
+      ctx.moveTo(x + 6, y + 19);
+      ctx.quadraticCurveTo(x + s * 0.5, y + 25, x + s - 5, y + 17);
+      ctx.moveTo(x + 4, y + 38);
+      ctx.quadraticCurveTo(x + s * 0.5, y + 43, x + s - 4, y + 36);
+    }
+    ctx.stroke();
+
+    // Dark branching veins
+    ctx.strokeStyle = 'rgba(43, 7, 17, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x + 10 + (hash % 12), y + 6);
+    ctx.lineTo(x + 22, y + 23);
+    ctx.lineTo(x + 16 + ((hash >>> 3) % 16), y + s - 7);
+    ctx.moveTo(x + 22, y + 23);
+    ctx.lineTo(x + s - 8, y + 20);
+    ctx.stroke();
+
+    // Wet pink/amber marbling highlight specks
+    ctx.fillStyle = 'rgba(244, 175, 188, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x + 14 + (hash % 18), y + 15 + ((hash >>> 4) % 16), 4.5, 2.2, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'flesh_mass', r, hash, x, y, s);
+    }
+    return;
+  }
+
+  if (type === 'station_alloy') {
+    // Crisp clinical metallic bulkhead panel seams, brushed steel highlight & LED indicator
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x + 3.5, y + 3.5, s - 7, s - 7);
+
+    // Subtle top/left surgical-steel bevel sheen
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+    ctx.fillRect(x + 4, y + 4, s - 8, 3);
+    ctx.fillRect(x + 4, y + 4, 2.5, s - 8);
+
+    // Modular panel seam split & corner rivets
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (style % 2 === 0) {
+      ctx.moveTo(x + 4, y + s * 0.5);
+      ctx.lineTo(x + s - 4, y + s * 0.5);
+    } else {
+      ctx.moveTo(x + s * 0.5, y + 4);
+      ctx.lineTo(x + s * 0.5, y + s - 4);
+    }
+    ctx.stroke();
+
+    // Corner hex bolts
+    ctx.fillStyle = '#94a3b8';
+    for (const [bx, by] of [[7, 7], [s - 9, 7], [7, s - 9], [s - 9, s - 9]]) {
+      ctx.fillRect(x + bx, y + by, 2, 2);
+    }
+
+    // Tiny clinical cyan/mint LED status pip
+    ctx.fillStyle = (hash >>> 3) % 4 === 0 ? '#34d399' : '#38bdf8';
+    ctx.fillRect(x + s - 12, y + 7, 3, 2);
+
+    if (includeRelics) {
+      drawTerrainInclusion(ctx, 'station_alloy', r, hash, x, y, s);
     }
     return;
   }

@@ -18,6 +18,7 @@ import {
   isSubCellSolid,
 } from '../generator';
 import type { PlayerState, RenderState, Tile } from '../types';
+import { drawLizardScientistSprite, drawLizardSecuritySprite } from '../tileDecor';
 import { getViewHeight } from './canvasUtils';
 import {
   drawBoreChargeSprite,
@@ -702,18 +703,26 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
     ctx.translate(sx, sy);
 
     if (cr.squishedTimer !== undefined) {
-      // Comic flattened bug splat on the tunnel floor
+      // Comic flattened bug / lizard splat on the tunnel floor
       const fade = Math.min(1, cr.squishedTimer / 0.22);
+      const isHumanoid = cr.kind === 'lizard_scientist' || cr.kind === 'lizard_security';
       ctx.globalAlpha = fade;
       ctx.fillStyle = cr.squishColor;
       ctx.beginPath();
-      ctx.ellipse(0, -2.2, 13.5, 3.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -2.2, isHumanoid ? 17 : 13.5, isHumanoid ? 3.8 : 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
       ctx.beginPath();
       ctx.ellipse(-6, -2.5, 2.2, 1.1, 0, 0, Math.PI * 2);
       ctx.ellipse(7, -1.8, 2.6, 1.2, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (cr.kind === 'lizard_scientist') {
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(-7, -4.5, 9, 2.2);
+      } else if (cr.kind === 'lizard_security') {
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(4, -4.5, 6, 2);
+      }
       ctx.restore();
       continue;
     }
@@ -969,6 +978,91 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
         ctx.fillStyle = '#f97316';
         ctx.fillRect(-5, -2, 2.5, 2.2);
         ctx.fillRect(3, -2, 2.5, 2.2);
+        break;
+      }
+
+      case 'flesh_maggot': {
+        // Grotesque segmented Flesh Abyss maggot with tiny bloodshot eye dot
+        const wiggle = Math.sin(cr.phase * 3.8) * 1.4;
+        const segments = [
+          { ox: -7.5, oy: -3.8 + wiggle * 0.4, rad: 3.4, col: '#9f1239' },
+          { ox: -2.2, oy: -5.2 - wiggle * 0.4, rad: 4.3, col: '#e11d48' },
+          { ox: 3.6, oy: -4.8 + wiggle * 0.3, rad: 4.8, col: '#fda4af' },
+          { ox: 8.2, oy: -4.2, rad: 3.6, col: '#fecdd3' },
+        ];
+        for (const seg of segments) {
+          ctx.fillStyle = seg.col;
+          ctx.strokeStyle = '#4c0519';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(seg.ox, seg.oy, seg.rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        // Wet specular sheen & tiny eerie eye dot
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.beginPath();
+        ctx.arc(3, -6.8 + wiggle * 0.3, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.arc(9.4, -4.8, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'lizard_drone': {
+        // Scurrying sleek mini-reptilian / gecko lab runner with cyan telemetry collar
+        const tailSway = Math.sin(cr.phase * 4.2) * 2.2;
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-7, -4);
+        ctx.quadraticCurveTo(-13, -7 + tailSway, -18, -3 - tailSway * 0.5);
+        ctx.stroke();
+
+        // Scurrying lizard legs
+        const legStep = Math.sin(cr.phase * 5) * 1.8;
+        ctx.strokeStyle = '#166534';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-4, -3);
+        ctx.lineTo(-4 + legStep, 0);
+        ctx.moveTo(4, -3);
+        ctx.lineTo(4 - legStep, 0);
+        ctx.stroke();
+
+        // Sleek green body + cyan lab collar
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = '#052e16';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(0, -4.8, 8.5, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(3.5, -7.8, 2.2, 6);
+
+        // Snout & glowing amber eye
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.ellipse(8.5, -5.2, 4.2, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(8.8, -6, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'lizard_scientist': {
+        drawLizardScientistSprite(ctx, 0, 0, t, cr.phase, cr.phase);
+        break;
+      }
+
+      case 'lizard_security': {
+        drawLizardSecuritySprite(ctx, 0, 0, t, cr.phase, cr.phase);
         break;
       }
     }

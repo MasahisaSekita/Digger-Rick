@@ -41,6 +41,9 @@ const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   flare_pack: 29,
   vault_brick: 30,
   vault_chest: 31,
+  flesh_mass: 32,
+  bile_acid: 33,
+  station_alloy: 34,
 };
 
 interface TerrainChunkEntry {
@@ -61,12 +64,22 @@ let terrainChunkFrame = 0;
 export function isStaticTerrainTile(tile: Tile): boolean {
   switch (tile.type) {
     case 'empty':
+      return (
+        tile.decor !== 'station_pod_bot' &&
+        tile.decor !== 'station_pod_top' &&
+        tile.decor !== 'station_console' &&
+        tile.decor !== 'station_server' &&
+        tile.decor !== 'station_holo' &&
+        tile.decor !== 'lizard_scientist' &&
+        tile.decor !== 'lizard_security'
+      );
     case 'dirt':
     case 'clay':
     case 'rock':
     case 'ruin_stone':
     case 'moss_earth':
     case 'hellstone':
+    case 'station_alloy':
     case 'boulder':
     case 'root':
     case 'coffin':
@@ -74,6 +87,15 @@ export function isStaticTerrainTile(tile: Tile): boolean {
     case 'pipe':
     case 'escape_hatch':
       return true;
+    case 'flesh_mass':
+      // Uncanny eyes and beating heart chambers animate live every frame
+      return (
+        tile.decor !== 'flesh_eye' &&
+        tile.decor !== 'organ_heart_tl' &&
+        tile.decor !== 'organ_heart_tr' &&
+        tile.decor !== 'organ_heart_bl' &&
+        tile.decor !== 'organ_heart_br'
+      );
     case 'gravel':
     case 'dynamite':
       return tile.fuseTimer === undefined;
