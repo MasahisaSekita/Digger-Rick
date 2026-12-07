@@ -434,7 +434,7 @@ export function getSteamJetReachPx(
   let openSteps = 0;
 
   for (let step = 1; step <= maxSubSteps; step++) {
-    let blocked = false;
+    let blocked: boolean;
     if (dir === 'up') {
       const sr = baseSr - step;
       blocked = isSubCellSolid(rows, sr, baseSc + 1) && isSubCellSolid(rows, sr, baseSc + 2);

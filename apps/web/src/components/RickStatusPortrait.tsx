@@ -901,6 +901,9 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
   const needsContinuousAnim =
     (mood !== 'normal' && mood !== 'dead') || isGold || hasTarFade;
 
+  const isFlinching = props.flinchTimer > 0;
+  const hasSharpEdge = props.sharpEdgeTimer > 0;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -955,8 +958,8 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
     hasTarFade,
     props.enlightenedChain,
     props.moonshineGrace,
-    props.flinchTimer > 0,
-    props.sharpEdgeTimer > 0,
+    isFlinching,
+    hasSharpEdge,
   ]);
 
   return (
