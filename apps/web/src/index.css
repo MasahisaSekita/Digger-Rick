@@ -1655,19 +1655,14 @@ kbd {
     padding: 0 6px;
   }
 
-  .hud-hearts-anchor {
-    top: 48px;
-    right: 8px;
-  }
-
   .hud-hearts-pill {
     padding: 3px 6px;
     gap: 4px;
   }
 
   .hud-heart-icon {
-    width: 14px;
-    height: 13px;
+    width: 13px;
+    height: 12px;
   }
 
   .touch-hint {
@@ -2034,31 +2029,23 @@ kbd {
   color: #fbbf24;
 }
 
-.hud-hearts-anchor {
-  position: absolute;
-  top: 52px;
-  right: 10px;
-  display: flex;
-  align-items: center;
-  pointer-events: none;
-  z-index: 4;
-}
-
 .hud-hearts-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  align-self: center;
   gap: 5px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(9, 13, 22, 0.82);
+  background: rgba(9, 13, 22, 0.88);
   border: 1px solid rgba(244, 63, 94, 0.45);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
 .hud-heart-icon {
   display: block;
-  width: 17px;
-  height: 15px;
+  width: 15px;
+  height: 14px;
   flex-shrink: 0;
 }
 

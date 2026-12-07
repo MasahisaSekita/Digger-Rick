@@ -339,23 +339,20 @@ export function FloatingHudBar({
         </div>
       )}
 
-      {hudActivePhase && hud.extraLives > 0 && (
-        <div
-          className="hud-hearts-anchor"
-          aria-label={`Extra Lives: ${hud.extraLives} of ${MAX_EXTRA_LIVES}`}
-          title={`Extra Lives: ${hud.extraLives}/${MAX_EXTRA_LIVES} (survive fatal hits)`}
-        >
-          <div className="hud-hearts-pill">
-            {Array.from({ length: MAX_EXTRA_LIVES }, (_, idx) => (
-              <HeartLifeIcon key={idx} filled={idx < hud.extraLives} />
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="hud-bar">
         <div className="hud-left-cluster">
           <div className="rick-status-unit">
+            {hudActivePhase && hud.extraLives > 0 && (
+              <div
+                className="hud-hearts-pill"
+                aria-label={`Extra Lives: ${hud.extraLives} of ${MAX_EXTRA_LIVES}`}
+                title={`Extra Lives: ${hud.extraLives}/${MAX_EXTRA_LIVES} (survive fatal hits)`}
+              >
+                {Array.from({ length: MAX_EXTRA_LIVES }, (_, idx) => (
+                  <HeartLifeIcon key={idx} filled={idx < hud.extraLives} />
+                ))}
+              </div>
+            )}
             <RickStatusPortrait
               phase={hud.phase}
               moonshineTimer={hud.moonshineTimer}
