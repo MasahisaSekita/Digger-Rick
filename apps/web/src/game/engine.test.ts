@@ -15,6 +15,7 @@ import {
   VAULT_BRICK_HP,
   VAULT_CHEST_GOLD_RUSH_CHARGE,
 } from './constants';
+import { soundFx } from './audio';
 import { createTile } from './generator';
 import { clearGuestProfile } from './storage';
 import type { HudSnapshot, RunStats } from './types';
@@ -378,5 +379,145 @@ describe('DiggerGameEngine', () => {
 
     expect(target.squishedTimer).toBeGreaterThan(0);
     expect(state.score).toBeGreaterThanOrEqual(scoreBefore + 60);
+  });
+
+  it('recovers audio and resumes suspended/interrupted AudioContext across pause and resume', () => {
+    const makeParam = (initial = 1) => ({
+      value: initial,
+      cancelScheduledValues: vi.fn(),
+      setValueAtTime: vi.fn((v: number) => {
+        paramObj.value = v;
+      }),
+      setTargetAtTime: vi.fn((v: number) => {
+        paramObj.value = v;
+      }),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    });
+    let paramObj: ReturnType<typeof makeParam>;
+    const createGainNode = () => {
+      paramObj = makeParam(1);
+      const gain = {
+        ...paramObj,
+      };
+      gain.setValueAtTime = vi.fn((v: number) => {
+        gain.value = v;
+      });
+      gain.setTargetAtTime = vi.fn((v: number) => {
+        gain.value = v;
+      });
+      return { gain, connect: vi.fn() };
+    };
+
+    const mockCtx = {
+      state: 'running' as string,
+      currentTime: 10,
+      sampleRate: 44100,
+      destination: {},
+      resume: vi.fn(async () => {
+        mockCtx.state = 'running';
+      }),
+      createGain: vi.fn(() => createGainNode()),
+      createOscillator: vi.fn(() => ({
+        type: 'sine',
+        frequency: makeParam(440),
+        detune: makeParam(0),
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+      })),
+      createBiquadFilter: vi.fn(() => ({
+        type: 'lowpass',
+        frequency: makeParam(1000),
+        Q: makeParam(1),
+        connect: vi.fn(),
+      })),
+      createDynamicsCompressor: vi.fn(() => ({
+        threshold: makeParam(-14),
+        knee: makeParam(12),
+        ratio: makeParam(5),
+        attack: makeParam(0.005),
+        release: makeParam(0.14),
+        connect: vi.fn(),
+      })),
+      createBuffer: vi.fn(() => ({
+        getChannelData: () => new Float32Array(128),
+      })),
+      createBufferSource: vi.fn(() => ({
+        buffer: null,
+        connect: vi.fn(),
+        start: vi.fn(),
+      })),
+    };
+
+    interface AudioInternals {
+      ctx: unknown;
+      masterBus: unknown;
+      sfxBus: unknown;
+      musicMasterBus: unknown;
+      musicBus: { gain: { value: number } } | null;
+      choirRig: { master: { gain: { value: number } } } | null;
+      musicActive: boolean;
+      lastChoirLevel: number;
+    }
+    const prevInternal = soundFx as unknown as AudioInternals;
+    const resetAudioInternals = () => {
+      prevInternal.ctx = null;
+      prevInternal.masterBus = null;
+      prevInternal.sfxBus = null;
+      prevInternal.musicMasterBus = null;
+      prevInternal.musicBus = null;
+      prevInternal.choirRig = null;
+      prevInternal.musicActive = false;
+      prevInternal.lastChoirLevel = 0;
+    };
+    resetAudioInternals();
+
+    const winRecord = window as unknown as { AudioContext?: unknown };
+    const prevAudioCtx = winRecord.AudioContext;
+    winRecord.AudioContext = vi.fn(() => mockCtx);
+
+    try {
+      const engine = new DiggerGameEngine(
+        () => {},
+        () => {}
+      );
+      engine.skipIntroToPlay();
+      const internal = engine as unknown as { s: EngineState };
+      internal.s.moonshineTimer = 10;
+      internal.s.nauseaTimer = 10;
+      internal.s.enlightenedActive = true;
+      internal.s.enlightenedChain = 2;
+
+      const getMusicGain = () => (soundFx as unknown as AudioInternals).musicBus?.gain.value ?? 0;
+      const getChoirGain = () =>
+        (soundFx as unknown as AudioInternals).choirRig?.master.gain.value ?? 0;
+
+      // Playing frame starts music & choir cleanly
+      engine.step(1 / 60);
+      expect(getMusicGain()).toBeGreaterThan(0.1);
+      expect(getChoirGain()).toBeGreaterThan(0.01);
+
+      // Pause fades music & choir down; simulate Safari/browser interrupting context while paused
+      engine.togglePause();
+      expect(getMusicGain()).toBeLessThan(0.001);
+      expect(getChoirGain()).toBeLessThan(0.001);
+      mockCtx.state = 'interrupted';
+
+      // Resuming synchronously calls ctx.resume(), and music/choir return once running
+      engine.togglePause();
+      expect(mockCtx.resume).toHaveBeenCalled();
+      mockCtx.currentTime = 12;
+      engine.step(1 / 60);
+      expect(getMusicGain()).toBeGreaterThan(0.1);
+      expect(getChoirGain()).toBeGreaterThan(0.01);
+    } finally {
+      resetAudioInternals();
+      if (prevAudioCtx === undefined) {
+        delete winRecord.AudioContext;
+      } else {
+        winRecord.AudioContext = prevAudioCtx;
+      }
+    }
   });
 });

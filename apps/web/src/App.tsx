@@ -581,6 +581,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const engine = engineRef.current;
       if (!engine) return;
+      soundFx.unlock();
 
       const key = e.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
@@ -654,20 +655,28 @@ export default function App() {
     };
 
     const onBlur = () => engineRef.current?.resetControls();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        soundFx.unlock();
+      }
+    };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [hud.phase]);
 
   const bindTouch = (control: 'left' | 'right' | 'down' | 'up' | 'powerDig' | 'escape') => ({
     onPointerDown: (e: React.PointerEvent) => {
       e.preventDefault();
+      soundFx.unlock();
       engineRef.current?.setControl(control, true);
     },
     onPointerUp: () => engineRef.current?.setControl(control, false),
@@ -741,6 +750,7 @@ export default function App() {
             }`}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
+              soundFx.unlock();
               if (hud.phase !== 'playing') return;
               const { x, y } = toCanvasCoords(e);
               if (e.pointerType === 'touch') {

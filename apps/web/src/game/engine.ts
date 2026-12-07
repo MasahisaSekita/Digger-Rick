@@ -210,12 +210,14 @@ export class DiggerGameEngine {
   }
 
   startIntro(): void {
+    soundFx.unlock();
     this.resetWorld('intro');
     this.s.introBeat = 0;
     this.emitHud();
   }
 
   advanceIntroOrStart(): void {
+    soundFx.unlock();
     if (this.s.phase === 'title') {
       this.startIntro();
       return;
@@ -245,6 +247,7 @@ export class DiggerGameEngine {
   }
 
   skipIntroToPlay(): void {
+    soundFx.unlock();
     this.resetWorld('playing');
     this.emitHud();
   }
@@ -263,6 +266,7 @@ export class DiggerGameEngine {
       soundFx.updateStreakChoir(0);
       this.emitHud();
     } else if (this.s.phase === 'paused') {
+      soundFx.unlock();
       this.s.phase = 'playing';
       this.lastTimestamp = performance.now();
       this.emitHud();
@@ -308,6 +312,7 @@ export class DiggerGameEngine {
 
   triggerFlare(): boolean {
     if (this.s.phase !== 'playing') return false;
+    soundFx.unlock();
     const originX = this.s.player.x + PLAYER_WIDTH / 2;
     const originY = this.s.player.y + 8;
     if (this.s.storedFlares <= 0) {

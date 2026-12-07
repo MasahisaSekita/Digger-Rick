@@ -645,6 +645,9 @@ class SoundFX {
     saveAudioSettings(this.settings);
     this.syncBusGains();
     this.syncMusicMute();
+    if (!this.muted) {
+      this.unlock();
+    }
   }
 
   toggleMute(): boolean {
@@ -657,6 +660,7 @@ class SoundFX {
     this.settings = { ...this.settings, masterVolume: clamped };
     saveAudioSettings(this.settings);
     this.syncBusGains();
+    this.unlock();
     return this.getSettings();
   }
 
@@ -665,6 +669,7 @@ class SoundFX {
     this.settings = { ...this.settings, musicVolume: clamped };
     saveAudioSettings(this.settings);
     this.syncBusGains();
+    this.unlock();
     return this.getSettings();
   }
 
@@ -673,7 +678,18 @@ class SoundFX {
     this.settings = { ...this.settings, sfxVolume: clamped };
     saveAudioSettings(this.settings);
     this.syncBusGains();
+    this.unlock();
     return this.getSettings();
+  }
+
+  /**
+   * Synchronously wakes or recreates the Web Audio context from a user gesture
+   * (or tab resume) so suspended/interrupted browsers recover cleanly after pause.
+   */
+  unlock(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.syncBusGains();
   }
 
   private ensureBuses(ctx: AudioContext): void {
@@ -704,27 +720,45 @@ class SoundFX {
     return this.musicMasterBus ?? ctx.destination;
   }
 
+  private rampParam(param: AudioParam, target: number, now: number, timeConstant: number): void {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+    param.setTargetAtTime(target, now, timeConstant);
+  }
+
+  private resetAudioGraph(): void {
+    this.ctx = null;
+    this.masterBus = null;
+    this.sfxBus = null;
+    this.musicMasterBus = null;
+    this.musicBus = null;
+    this.choirRig = null;
+    this.musicActive = false;
+    this.lastChoirLevel = 0;
+  }
+
   private syncBusGains(): void {
-    if (!this.ctx) return;
+    if (!this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     if (this.masterBus) {
-      this.masterBus.gain.setTargetAtTime(this.muted ? 0 : this.settings.masterVolume, now, 0.02);
+      this.rampParam(this.masterBus.gain, this.muted ? 0 : this.settings.masterVolume, now, 0.02);
     }
     if (this.sfxBus) {
-      this.sfxBus.gain.setTargetAtTime(this.settings.sfxVolume, now, 0.02);
+      this.rampParam(this.sfxBus.gain, this.settings.sfxVolume, now, 0.02);
     }
     if (this.musicMasterBus) {
-      this.musicMasterBus.gain.setTargetAtTime(this.settings.musicVolume, now, 0.02);
+      this.rampParam(this.musicMasterBus.gain, this.settings.musicVolume, now, 0.02);
     }
   }
 
   private syncMusicMute(): void {
-    if (this.muted && this.ctx) {
+    if (this.muted && this.ctx && this.ctx.state !== 'closed') {
+      const now = this.ctx.currentTime;
       if (this.musicBus) {
-        this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.03);
+        this.rampParam(this.musicBus.gain, 0.0001, now, 0.03);
       }
       if (this.choirRig) {
-        this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
+        this.rampParam(this.choirRig.master.gain, 0.0001, now, 0.04);
       }
       this.musicActive = false;
       this.lastChoirLevel = 0;
@@ -733,13 +767,19 @@ class SoundFX {
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.resetAudioGraph();
+    }
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    // Resume both 'suspended' and Safari/iOS 'interrupted' contexts
+    if ((this.ctx.state as string) !== 'running') {
+      void this.ctx.resume().catch(() => {
+        // Browsers may block resume() outside a user gesture; next gesture will retry via unlock()
+      });
     }
     return this.ctx;
   }
@@ -1496,14 +1536,14 @@ class SoundFX {
 
     if (level <= 0) {
       this.lastChoirLevel = 0;
-      if (this.choirRig && this.ctx) {
-        this.choirRig.master.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.16);
+      if (this.choirRig && this.ctx && this.ctx.state !== 'closed') {
+        this.rampParam(this.choirRig.master.gain, 0.0001, this.ctx.currentTime, 0.16);
       }
       return;
     }
 
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') return;
 
     const rig = this.ensureChoirRig(ctx);
     const now = ctx.currentTime;
@@ -1532,7 +1572,7 @@ class SoundFX {
       5: 0.275,
     };
     const targetVol = volumeByLevel[level] ?? 0.045;
-    rig.master.gain.setTargetAtTime(targetVol, now, 0.14);
+    this.rampParam(rig.master.gain, targetVol, now, 0.14);
   }
 
   private scheduleChoirStep(ctx: AudioContext, globalStep: number, t: number): void {
@@ -1973,15 +2013,19 @@ class SoundFX {
       (layers.moonshine || layers.mushroom || layers.goldRush);
 
     if (!anyActive || !layers) {
-      if (this.musicActive && this.musicBus && this.ctx) {
-        this.musicBus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.06);
+      if (this.musicActive && this.musicBus && this.ctx && this.ctx.state !== 'closed') {
+        this.rampParam(this.musicBus.gain, 0.0001, this.ctx.currentTime, 0.06);
       }
       this.musicActive = false;
       return;
     }
 
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') {
+      // Wait until AudioContext is actively running so currentTime isn't frozen
+      this.musicActive = false;
+      return;
+    }
 
     const bus = this.ensureMusicBus(ctx);
     const now = ctx.currentTime;
@@ -2006,7 +2050,7 @@ class SoundFX {
       : activeCount === 2
       ? 0.52
       : 0.44;
-    bus.gain.setTargetAtTime(targetGain, now, 0.08);
+    this.rampParam(bus.gain, targetGain, now, 0.08);
 
     const scheduleAhead = now + 0.12;
     while (this.nextStepTime < scheduleAhead) {
