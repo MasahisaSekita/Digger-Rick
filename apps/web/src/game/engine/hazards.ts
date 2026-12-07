@@ -1,6 +1,7 @@
 import { soundFx } from '../audio';
 import {
   GRID_COLS,
+  HANGOVER_DURATION,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
@@ -84,6 +85,7 @@ export function releaseUnsupportedPickupsInRegion(s: EngineState, minRow: number
         variant: tile.variant,
         goldRushBonus: tile.goldRushBonus,
         goldRushOriginalType: tile.goldRushOriginalType,
+        checkpointRoom: tile.checkpointRoom,
       });
     }
   }
@@ -201,7 +203,11 @@ export function checkTileOverlaps(s: EngineState, ops: EngineOps): void {
         tile.playerDug = true;
       }
 
-      if (tile.type === 'escape_hatch') {
+      if (
+        tile.type === 'escape_hatch' &&
+        !tile.triggered &&
+        (tile.checkpointRoom === undefined || !s.sealedCheckpointRooms.has(tile.checkpointRoom))
+      ) {
         touchingHatch = true;
         continue;
       }
@@ -231,6 +237,7 @@ export function checkTileOverlaps(s: EngineState, ops: EngineOps): void {
 
       if (isPickupTileType(tile.type)) {
         const type = tile.type;
+        const checkpointRoom = tile.checkpointRoom;
         const isGolden = Boolean(tile.goldRushBonus) || s.goldRushTimer > 0;
         row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
         ops.collectPickup(
@@ -239,7 +246,8 @@ export function checkTileOverlaps(s: EngineState, ops: EngineOps): void {
           r * TILE_SIZE + TILE_SIZE / 2,
           r,
           c,
-          isGolden
+          isGolden,
+          checkpointRoom
         );
       }
     }
@@ -271,6 +279,8 @@ export function checkAdjacentTileHazards(s: EngineState, ops: EngineOps): void {
 
       if (tile.type === 'tar_oil') {
         triggerTarBlindness(s, ops, tileCx, tileCy, false);
+      } else if (tile.type === 'bile_acid') {
+        triggerAcidHangover(s, ops, tileCx, tileCy, false);
       } else if (tile.type === 'shock_relic') {
         armShockRelic(s, tile, r, c);
       }
@@ -331,6 +341,34 @@ export function triggerTarBlindness(s: EngineState, _ops: EngineOps, x: number, 
   spawnParticles(s, x, y, '#09090b', 10);
   spawnParticles(s, x, y, '#7c2d12', 5);
   addFloatingText(s, x, y - 16, 'TAR SPLATTER!', '#fb923c');
+}
+
+export function triggerAcidHangover(
+  s: EngineState,
+  ops: EngineOps,
+  x: number,
+  y: number,
+  immediate: boolean
+): void {
+  if (isEnlightenedActive(s) || s.goldRushTimer > 0) {
+    if (!immediate && s.acidSplashCooldown > 0) return;
+    s.acidSplashCooldown = 0.85;
+    spawnParticles(s, x, y, '#a3e635', 6);
+    spawnParticles(s, x, y, '#fde047', 6);
+    if (immediate) {
+      addFloatingText(s, x, y - 16, 'ACID IGNORED!', '#bef264');
+    }
+    return;
+  }
+  if (!immediate && s.acidSplashCooldown > 0) return;
+  s.acidSplashCooldown = 0.85;
+  s.hangoverTimer = Math.max(s.hangoverTimer, HANGOVER_DURATION);
+  s.moonshineGrace = false;
+  soundFx.playAcidSplash();
+  spawnParticles(s, x, y, '#84cc16', 12);
+  spawnParticles(s, x, y, '#bef264', 6);
+  addFloatingText(s, x, y - 16, `MYSTERY ACID! HANGOVER (${HANGOVER_DURATION}s)`, '#a3e635');
+  ops.emitHud();
 }
 
 export function armShockRelic(s: EngineState, tile: Tile, r: number, c: number): void {
@@ -475,6 +513,7 @@ export function updateWorldHazards(s: EngineState, ops: EngineOps, dt: number): 
               settled: false,
               goldRushBonus: tile.goldRushBonus,
               goldRushOriginalType: tile.goldRushOriginalType,
+              checkpointRoom: tile.checkpointRoom,
             });
             continue;
           }
@@ -713,7 +752,7 @@ export function updateWorldHazards(s: EngineState, ops: EngineOps, dt: number): 
           const gridRow = Math.max(0, Math.min(s.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
           const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
           const isGolden = Boolean(p.goldRushBonus) || s.goldRushTimer > 0;
-          ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden);
+          ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden, p.checkpointRoom);
           continue;
         }
         const pullSpeed = 540;
@@ -848,7 +887,7 @@ export function updateWorldHazards(s: EngineState, ops: EngineOps, dt: number): 
       const gridRow = Math.max(0, Math.min(s.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
       const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
       const isGolden = Boolean(p.goldRushBonus) || s.goldRushTimer > 0;
-      ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden);
+      ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden, p.checkpointRoom);
     }
   }
 }
@@ -898,7 +937,7 @@ export function igniteChainedDynamite(s: EngineState, row: number,
   }
 }
 
-export function detonateBoreBomb(s: EngineState, _ops: EngineOps, centerRow: number,
+export function detonateBoreBomb(s: EngineState, ops: EngineOps, centerRow: number,
   centerCol: number,
   golden: boolean,
   chainDepth = 0,
@@ -990,13 +1029,7 @@ export function detonateBoreBomb(s: EngineState, _ops: EngineOps, centerRow: num
 
     const t = s.rows[rr]?.[cc];
     if (!t) continue;
-    if (
-      t.type === 'loot' ||
-      t.type === 'sharp_edge' ||
-      t.type === 'lantern_flare' ||
-      t.type === 'moonshine' ||
-      t.type === 'mushroom'
-    ) {
+    if (isPickupTileType(t.type) && t.type !== 'bore_bomb') {
       // Blown free in the blast — render unburied and drop intact to crater bottom
       t.playerDug = true;
       continue;
@@ -1037,6 +1070,12 @@ export function detonateBoreBomb(s: EngineState, _ops: EngineOps, centerRow: num
         '#38bdf8',
         7
       );
+      continue;
+    }
+
+    if (t.type === 'vault_chest') {
+      ops.breakTile(rr, cc, t);
+      cleared++;
       continue;
     }
 
@@ -1145,12 +1184,28 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
 
       if (
         tileDist <= blastRadiusTiles &&
-        (t.type === 'loot' ||
-          t.type === 'sharp_edge' ||
-          t.type === 'lantern_flare' ||
-          t.type === 'moonshine')
+        isPickupTileType(t.type) &&
+        t.type !== 'bore_bomb' &&
+        (t.type !== 'mushroom' ||
+          s.rows[rr]?.[cc - 1]?.type === 'vault_chest' ||
+          s.rows[rr]?.[cc + 1]?.type === 'vault_chest')
       ) {
         t.playerDug = true;
+        continue;
+      }
+
+      if (tileDist <= blastRadiusTiles && t.type === 'vault_chest') {
+        ops.breakTile(rr, cc, t);
+        continue;
+      }
+
+      if (tileDist <= blastRadiusTiles && t.type === 'vault_brick') {
+        t.hp -= 4;
+        if (t.hp <= 0) {
+          ops.breakTile(rr, cc, t);
+        } else {
+          spawnParticles(s, cc * TILE_SIZE + TILE_SIZE / 2, rr * TILE_SIZE + TILE_SIZE / 2, '#d97706', 6);
+        }
         continue;
       }
 
@@ -1209,6 +1264,27 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
           rr * TILE_SIZE + TILE_SIZE / 2,
           '#f97316',
           8
+        );
+        continue;
+      }
+
+      if (tileDist <= blastRadiusTiles && t.type === 'bile_acid') {
+        s.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
+        s.obstaclesCleared++;
+        s.score += 30;
+        spawnParticles(
+          s,
+          cc * TILE_SIZE + TILE_SIZE / 2,
+          rr * TILE_SIZE + TILE_SIZE / 2,
+          '#84cc16',
+          10
+        );
+        spawnParticles(
+          s,
+          cc * TILE_SIZE + TILE_SIZE / 2,
+          rr * TILE_SIZE + TILE_SIZE / 2,
+          '#bef264',
+          6
         );
         continue;
       }

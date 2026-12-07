@@ -67,6 +67,8 @@ const ALL_ZONES: readonly StratumId[] = [
   'ancient_ruins',
   'hollow_earth',
   'infernal_core',
+  'flesh_abyss',
+  'alien_station',
 ];
 
 export const DEATH_CAUSE_META: ReadonlyArray<{
@@ -97,6 +99,8 @@ export const ZONE_META: ReadonlyArray<{
   { zone: 'ancient_ruins', label: 'Buried Civilization', rangeLabel: 'Cycle 460m+', color: '#eab308' },
   { zone: 'hollow_earth', label: 'Hollow Earth', rangeLabel: 'Cycle 460m+', color: '#2dd4bf' },
   { zone: 'infernal_core', label: 'Infernal Core', rangeLabel: 'Cycle 460m+', color: '#f87171' },
+  { zone: 'flesh_abyss', label: 'The Flesh Abyss', rangeLabel: 'Cycle 460m+', color: '#fb7185' },
+  { zone: 'alien_station', label: 'Reptilian Xeno-Station', rangeLabel: 'Cycle 460m+', color: '#38bdf8' },
 ];
 
 export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
@@ -121,6 +125,8 @@ export function createEmptyZoneMap(): Record<StratumId, number> {
     ancient_ruins: 0,
     hollow_earth: 0,
     infernal_core: 0,
+    flesh_abyss: 0,
+    alien_station: 0,
   };
 }
 

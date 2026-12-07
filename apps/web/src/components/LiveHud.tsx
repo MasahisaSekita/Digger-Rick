@@ -4,6 +4,8 @@ import {
   FLARE_BLIND_DURATION,
   GOLD_RUSH_DURATION,
   HANGOVER_DURATION,
+  LOOT_ROOM_TURBO_DURATION,
+  MAX_EXTRA_LIVES,
   MAX_STORED_FLARES,
   MOONSHINE_DURATION,
   NAUSEA_DURATION,
@@ -63,6 +65,33 @@ function FlareItemIcon({
       />
       {/* Lit yellow core spark */}
       {active && <circle cx="7" cy="11.5" r="3" fill="#fef08a" />}
+    </svg>
+  );
+}
+
+function HeartLifeIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      className={`hud-heart-icon ${filled ? 'is-filled' : 'is-empty'}`}
+      viewBox="0 0 20 18"
+      aria-hidden="true"
+    >
+      <path
+        d="M10 16.4S2.2 11.4 2.2 6.1C2.2 3.5 4.2 1.6 6.7 1.6c1.5 0 2.7.7 3.3 1.8.6-1.1 1.8-1.8 3.3-1.8 2.5 0 4.5 1.9 4.5 4.5 0 5.3-7.8 10.3-7.8 10.3z"
+        fill={filled ? '#ef4444' : 'rgba(15, 23, 42, 0.58)'}
+        stroke={filled ? '#991b1b' : 'rgba(248, 113, 113, 0.45)'}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {filled && (
+        <path
+          d="M5.4 4.6c.5-.8 1.4-1.1 2.2-.8"
+          fill="none"
+          stroke="#fecdd3"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      )}
     </svg>
   );
 }
@@ -165,7 +194,16 @@ function buildActiveEffectBars(
     }
   }
 
-  if (hud.sharpEdgeTimer > 0) {
+  if (hud.turboDigTimer > 0) {
+    bars.push({
+      id: 'turbo_drill',
+      label: 'TURBO AUGER',
+      timeText: `${hud.turboDigTimer.toFixed(1)}s`,
+      pct: clampPct(hud.turboDigTimer, LOOT_ROOM_TURBO_DURATION),
+      color: '#bae6fd',
+      fill: '#0284c7',
+    });
+  } else if (hud.sharpEdgeTimer > 0) {
     const sharpMax = hud.goldRushTimer > 0 ? GOLD_RUSH_DURATION : SHARP_EDGE_DURATION;
     bars.push({
       id: 'sharp_edge',
@@ -301,6 +339,20 @@ export function FloatingHudBar({
         </div>
       )}
 
+      {hudActivePhase && hud.extraLives > 0 && (
+        <div
+          className="hud-hearts-anchor"
+          aria-label={`Extra Lives: ${hud.extraLives} of ${MAX_EXTRA_LIVES}`}
+          title={`Extra Lives: ${hud.extraLives}/${MAX_EXTRA_LIVES} (survive fatal hits)`}
+        >
+          <div className="hud-hearts-pill">
+            {Array.from({ length: MAX_EXTRA_LIVES }, (_, idx) => (
+              <HeartLifeIcon key={idx} filled={idx < hud.extraLives} />
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="hud-bar">
         <div className="hud-left-cluster">
           <div className="rick-status-unit">
@@ -385,7 +437,7 @@ export function FloatingHudBar({
                 style={{ background: '#059669', color: '#ecfdf5', borderColor: '#34d399' }}
                 onClick={onEscape}
               >
-                {isMobile ? 'Escape' : 'Escape [E]'}
+                {isMobile ? 'Escape (1.25x)' : 'Escape [E] (1.25x)'}
               </button>
             )}
             {!isMobile && (

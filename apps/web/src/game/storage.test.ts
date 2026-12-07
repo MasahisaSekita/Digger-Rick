@@ -330,6 +330,8 @@ describe('Guest storage', () => {
         bedrock: 1,
         infernal_core: 0,
         hollow_earth: 0,
+        flesh_abyss: 0,
+        alien_station: 0,
       },
       recentRuns: [
         {

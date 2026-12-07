@@ -119,9 +119,11 @@ export function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: 
   }
 
   if (state.mobBark && state.phase === 'playing') {
-    drawMobSpeechBubble(ctx, state.mobBark, beamX, originScreenY);
+    const hasComboCard =
+      state.enlightenedActive || (state.moonshineTimer > 0 && state.nauseaTimer > 0);
+    drawMobSpeechBubble(ctx, state.mobBark, beamX, originScreenY, hasComboCard);
   } else if (blinded) {
-    const gy = Math.max(18, originScreenY + 12);
+    const gy = Math.max(16, originScreenY + 12);
     const gx1 = Math.max(DEPTH_BAR_WIDTH + 32, Math.min(CANVAS_WIDTH - 32, beamX));
     ctx.fillStyle = '#fb923c';
     ctx.font = 'bold 11px sans-serif';
@@ -134,41 +136,55 @@ export function drawMobSpeechBubble(
   ctx: CanvasRenderingContext2D,
   bark: MobBark,
   beamX: number,
-  originScreenY: number
+  originScreenY: number,
+  hasComboCard = false
 ): void {
   const alpha = Math.min(1, bark.timer * 2.5, (bark.maxTimer - bark.timer) * 6 + 0.25);
   if (alpha <= 0.02) return;
 
   const accent =
     bark.tone === 'blinded' ? '#fb923c' : bark.tone === 'alert' ? '#ef4444' : '#fbbf24';
+  const textColor =
+    bark.tone === 'blinded' ? '#ffedd5' : bark.tone === 'alert' ? '#fee2e2' : '#fef3c7';
 
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.font = 'bold 11px "Segoe UI", system-ui, sans-serif';
+  ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
   const textWidth = ctx.measureText(bark.text).width;
-  const boxW = Math.min(CANVAS_WIDTH - DEPTH_BAR_WIDTH - 16, textWidth + 22);
-  const boxH = 26;
+  const boxW = Math.min(CANVAS_WIDTH - DEPTH_BAR_WIDTH - 16, textWidth + 26);
+  const boxH = 28;
   const halfW = boxW / 2;
 
   const bubbleX = Math.max(
     DEPTH_BAR_WIDTH + halfW + 8,
     Math.min(CANVAS_WIDTH - halfW - 8, beamX)
   );
-  const bubbleY = Math.max(46, Math.min(180, originScreenY + 26));
+  // Keep speech pinned cleanly in the unobstructed top strip above the lowered combo bar
+  // when gangsters are above the viewport, and dodge the combo card if rappelling nearby.
+  let bubbleY = originScreenY <= 18 ? 10 : Math.min(180, originScreenY + 24);
+  if (hasComboCard && bubbleY > 20 && bubbleY < 114) {
+    bubbleY = originScreenY < 62 ? 10 : 114;
+  }
   const tailTipX = Math.max(bubbleX - halfW + 14, Math.min(bubbleX + halfW - 14, beamX));
 
-  // Speech bubble box
-  ctx.fillStyle = 'rgba(11, 15, 24, 0.92)';
+  // Speech bubble box with crisp drop shadow so it stands out over sky & spotlight
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = 'rgba(7, 10, 18, 0.96)';
   ctx.beginPath();
-  ctx.roundRect(bubbleX - halfW, bubbleY, boxW, boxH, 7);
+  ctx.roundRect(bubbleX - halfW, bubbleY, boxW, boxH, 8);
   ctx.fill();
 
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Comic pointer tail toward the light above
-  ctx.fillStyle = 'rgba(11, 15, 24, 0.92)';
+  // Comic pointer tail toward the gangsters above
+  ctx.fillStyle = 'rgba(7, 10, 18, 0.96)';
   ctx.beginPath();
   ctx.moveTo(tailTipX - 6, bubbleY + 1);
   ctx.lineTo(tailTipX, bubbleY - 8);
@@ -177,15 +193,16 @@ export function drawMobSpeechBubble(
   ctx.fill();
 
   ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(tailTipX - 6, bubbleY);
   ctx.lineTo(tailTipX, bubbleY - 8);
   ctx.lineTo(tailTipX + 6, bubbleY);
   ctx.stroke();
 
-  ctx.fillStyle = accent;
+  ctx.fillStyle = textColor;
   ctx.textAlign = 'center';
-  ctx.fillText(bark.text, bubbleX, bubbleY + 17);
+  ctx.fillText(bark.text, bubbleX, bubbleY + 18);
   ctx.restore();
 }
 

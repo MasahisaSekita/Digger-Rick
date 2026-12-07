@@ -122,6 +122,12 @@ function drawSingleLayerVista(
     case 'infernal_core':
       drawInfernalCoreVista(ctx, cameraX, cameraY, time);
       break;
+    case 'flesh_abyss':
+      drawFleshAbyssVista(ctx, cameraX, cameraY, time);
+      break;
+    case 'alien_station':
+      drawAlienStationVista(ctx, cameraX, cameraY, time);
+      break;
   }
 
   ctx.restore();
@@ -521,6 +527,176 @@ function drawInfernalCoreVista(
     const rise = (time * 26 + x) % 140;
     ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
     ctx.fillRect(x + 112 + Math.sin(time * 2 + y) * 6, y + 290 - rise, 3, 3);
+  });
+}
+
+function drawFleshAbyssVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number,
+  time: number
+): void {
+  // Far: dim visceral membrane ridges, organ silhouettes & pulsing blood-vessel haze
+  const farTile = getOrBakeVistaTile('flesh_far', 340, 410, (vctx) => {
+    const haze = vctx.createLinearGradient(0, 180, 0, 410);
+    haze.addColorStop(0, 'rgba(136, 19, 55, 0)');
+    haze.addColorStop(1, 'rgba(136, 19, 55, 0.22)');
+    vctx.fillStyle = haze;
+    vctx.fillRect(0, 180, 340, 230);
+
+    // Bulbous organic lobes & deep mucosal arches
+    vctx.fillStyle = 'rgba(69, 10, 26, 0.56)';
+    vctx.beginPath();
+    vctx.moveTo(0, 410);
+    vctx.lineTo(0, 235);
+    vctx.quadraticCurveTo(65, 165, 132, 238);
+    vctx.quadraticCurveTo(205, 145, 275, 232);
+    vctx.quadraticCurveTo(312, 195, 340, 240);
+    vctx.lineTo(340, 410);
+    vctx.closePath();
+    vctx.fill();
+
+    // Distant hanging tendon cords
+    vctx.strokeStyle = 'rgba(92, 21, 41, 0.45)';
+    vctx.lineWidth = 4;
+    vctx.beginPath();
+    vctx.moveTo(78, 0);
+    vctx.quadraticCurveTo(88, 95, 72, 195);
+    vctx.moveTo(238, 0);
+    vctx.quadraticCurveTo(222, 110, 244, 210);
+    vctx.stroke();
+  });
+  iterateParallaxBands(cameraX, cameraY, 0.15, 0.14, 340, 410, 173, (x, y) => {
+    if (farTile) ctx.drawImage(farTile, x, y);
+  });
+
+  // Mid: dark muscular pillars + uncanny disembodied eyes peering & darting in the gloom
+  const midTile = getOrBakeVistaTile('flesh_mid', 280, 350, (vctx) => {
+    vctx.fillStyle = 'rgba(38, 6, 16, 0.62)';
+    vctx.beginPath();
+    vctx.moveTo(24, 0);
+    vctx.quadraticCurveTo(44, 175, 22, 350);
+    vctx.lineTo(54, 350);
+    vctx.quadraticCurveTo(38, 175, 56, 0);
+    vctx.closePath();
+    vctx.fill();
+
+    vctx.beginPath();
+    vctx.moveTo(192, 0);
+    vctx.quadraticCurveTo(178, 175, 196, 350);
+    vctx.lineTo(220, 350);
+    vctx.quadraticCurveTo(206, 175, 218, 0);
+    vctx.closePath();
+    vctx.fill();
+  });
+
+  iterateParallaxBands(cameraX, cameraY, 0.3, 0.25, 280, 350, 113, (x, y) => {
+    if (midTile) ctx.drawImage(midTile, x, y);
+
+    // Draw 2 uncanny watching background eyes per cell that dart & blink asynchronously
+    const eyeSpecs = [
+      { ox: 120, oy: 118, rx: 12, ry: 7.5, phase: 0.7 },
+      { ox: 248, oy: 245, rx: 9.5, ry: 6, phase: 2.9 },
+    ];
+    for (const es of eyeSpecs) {
+      const ex = x + es.ox;
+      const ey = y + es.oy;
+      const blinkWave = (time * 0.22 + es.phase + (x + y) * 0.001) % 1;
+      const blink = blinkWave > 0.9 ? Math.sin(((blinkWave - 0.9) / 0.1) * Math.PI) : 0;
+      const openY = Math.max(0.06, 1 - blink * 0.94);
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.scale(1, openY);
+      ctx.fillStyle = 'rgba(254, 240, 199, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, es.rx, es.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const lookAngle =
+        Math.floor(time * 0.85 + es.phase) % 3 === 0
+          ? Math.sin(time * 3.1 + es.phase) * 0.8
+          : Math.sin(time * 0.9 + es.phase) * 2.3;
+      const px = Math.cos(lookAngle) * es.rx * 0.38;
+      const py = Math.sin(lookAngle) * es.ry * 0.32;
+      ctx.fillStyle = 'rgba(153, 27, 27, 0.45)';
+      ctx.beginPath();
+      ctx.arc(px, py, es.ry * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(10, 5, 8, 0.72)';
+      ctx.beginPath();
+      ctx.arc(px, py, es.ry * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  });
+}
+
+function drawAlienStationVista(
+  ctx: CanvasRenderingContext2D,
+  cameraX: number,
+  cameraY: number,
+  time: number
+): void {
+  // Far: sterile clinical lab grid bulkheads, vertical elevator shafts & lit cyan observation windows
+  const farTile = getOrBakeVistaTile('alien_far', 340, 400, (vctx) => {
+    vctx.fillStyle = 'rgba(14, 38, 52, 0.36)';
+    vctx.fillRect(24, 35, 118, 330);
+    vctx.fillRect(190, 60, 122, 305);
+
+    // Sterile horizontal bulkhead seams
+    vctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    vctx.lineWidth = 1.4;
+    for (let y = 50; y < 380; y += 55) {
+      vctx.beginPath();
+      vctx.moveTo(0, y);
+      vctx.lineTo(340, y);
+      vctx.stroke();
+    }
+
+    // Lit observation windows in far sector
+    vctx.fillStyle = 'rgba(34, 211, 238, 0.13)';
+    vctx.fillRect(46, 95, 74, 34);
+    vctx.fillRect(212, 195, 78, 34);
+
+    // Faint shadowy lizard-person silhouette standing in far window
+    vctx.fillStyle = 'rgba(8, 22, 31, 0.55)';
+    vctx.fillRect(76, 108, 10, 21);
+    vctx.beginPath();
+    vctx.arc(81, 105, 4.5, 0, Math.PI * 2);
+    vctx.fill();
+  });
+  iterateParallaxBands(cameraX, cameraY, 0.14, 0.12, 340, 400, 167, (x, y) => {
+    if (farTile) ctx.drawImage(farTile, x, y);
+
+    // Subtle pulsing clinical cryo-beacon light
+    const pulse = 0.12 + 0.08 * Math.sin(time * 2.5 + x * 0.03);
+    ctx.fillStyle = `rgba(56, 189, 248, ${pulse.toFixed(3)})`;
+    ctx.fillRect(x + 158, y + 145, 4, 4);
+  });
+
+  // Mid: sleek metallic support trusses & bundled vertical/horizontal conduit pipes
+  const midTile = getOrBakeVistaTile('alien_mid', 280, 350, (vctx) => {
+    vctx.fillStyle = 'rgba(15, 29, 41, 0.58)';
+    vctx.fillRect(34, 0, 16, 350);
+    vctx.fillRect(196, 0, 14, 350);
+    vctx.fillRect(0, 128, 280, 10);
+    vctx.fillRect(0, 258, 280, 8);
+
+    // Bundled vertical conduit pipes
+    vctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    vctx.fillRect(58, 0, 4, 350);
+    vctx.fillRect(66, 0, 4, 350);
+    vctx.fillStyle = 'rgba(148, 163, 184, 0.2)';
+    vctx.fillRect(216, 0, 5, 350);
+  });
+  iterateParallaxBands(cameraX, cameraY, 0.3, 0.25, 280, 350, 109, (x, y) => {
+    if (midTile) ctx.drawImage(midTile, x, y);
+
+    // Animated telemetry status pip on mid-truss
+    const scan = ((time * 42 + x) % 180) + 70;
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.26)';
+    ctx.fillRect(x + 59, y + scan, 2, 10);
   });
 }
 

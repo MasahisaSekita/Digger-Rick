@@ -10,7 +10,9 @@ public enum StratumId {
   BEDROCK("bedrock"),
   ANCIENT_RUINS("ancient_ruins"),
   HOLLOW_EARTH("hollow_earth"),
-  INFERNAL_CORE("infernal_core");
+  INFERNAL_CORE("infernal_core"),
+  FLESH_ABYSS("flesh_abyss"),
+  ALIEN_STATION("alien_station");
 
   private final String wireValue;
 
@@ -43,9 +45,11 @@ public enum StratumId {
     if (depthMeters < 300) return CRYPTS;
     if (depthMeters < 460) return BEDROCK;
     int deepOffset = depthMeters - 460;
-    int cyclePos = Math.floorMod(deepOffset, 420);
+    int cyclePos = Math.floorMod(deepOffset, 700);
     if (cyclePos < 140) return ANCIENT_RUINS;
     if (cyclePos < 280) return HOLLOW_EARTH;
-    return INFERNAL_CORE;
+    if (cyclePos < 420) return INFERNAL_CORE;
+    if (cyclePos < 560) return FLESH_ABYSS;
+    return ALIEN_STATION;
   }
 }

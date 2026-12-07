@@ -21,6 +21,53 @@ export const METERS_PER_ROW = 1;
 export const SURFACE_GROUND_ROW = 3;
 export const MOB_ALERT_DEPTH_METERS = 7;
 export const CHECKPOINT_INTERVAL_ROWS = 200; // 200m, 400m, 600m...
+export const ESCAPE_SCORE_MULTIPLIER = 1.25;
+export const MAX_EXTRA_LIVES = 2;
+export const LOOT_ROOM_TURBO_DURATION = 18;
+export const LOOT_ROOM_ENLIGHTENED_DURATION = 15;
+
+export type LootRoomBuffType = 'extra_life' | 'turbo_drill' | 'astral_flask' | 'flare_pack';
+
+export const LOOT_ROOM_BUFF_TYPES: readonly LootRoomBuffType[] = [
+  'extra_life',
+  'turbo_drill',
+  'astral_flask',
+  'flare_pack',
+];
+
+export const LOOT_ROOM_BUFF_INFO: Record<
+  LootRoomBuffType,
+  { title: string; summary: string; accent: string; auraRgb: string; sparkle: string }
+> = {
+  extra_life: {
+    title: 'SPARE LIFE',
+    summary: 'Survive 1 fatal hit (max 2)',
+    accent: '#34d399',
+    auraRgb: '52, 211, 153',
+    sparkle: '#d1fae5',
+  },
+  turbo_drill: {
+    title: 'TURBO AUGER',
+    summary: 'Super dig speed for 18s',
+    accent: '#38bdf8',
+    auraRgb: '56, 189, 248',
+    sparkle: '#e0f2fe',
+  },
+  astral_flask: {
+    title: 'TRANCE BREW',
+    summary: '15s Enlightened surge',
+    accent: '#e879f9',
+    auraRgb: '232, 121, 249',
+    sparkle: '#fae8ff',
+  },
+  flare_pack: {
+    title: 'FLARE CACHE',
+    summary: 'Max flares + Full Gold bar',
+    accent: '#fbbf24',
+    auraRgb: '251, 191, 36',
+    sparkle: '#fef9c3',
+  },
+};
 
 export const PLAYER_WIDTH = 28;
 export const PLAYER_HEIGHT = 36;
@@ -45,6 +92,8 @@ export const MUSHROOM_SPAWN_PRESETS: Record<'low' | 'high', Record<StratumId, nu
     ancient_ruins: 0.006, // 0.6%
     hollow_earth: 0.015, // 1.5%
     infernal_core: 0.004, // 0.4%
+    flesh_abyss: 0.007, // 0.7%
+    alien_station: 0.004, // 0.4%
   },
   high: {
     topsoil: 0.02, // 2.0% (depth >= 18m) — boosted 88b8962 / 4e7089c baseline
@@ -54,6 +103,8 @@ export const MUSHROOM_SPAWN_PRESETS: Record<'low' | 'high', Record<StratumId, nu
     ancient_ruins: 0.022, // 2.2%
     hollow_earth: 0.055, // 5.5%
     infernal_core: 0.015, // 1.5%
+    flesh_abyss: 0.024, // 2.4%
+    alien_station: 0.015, // 1.5%
   },
 };
 
@@ -164,6 +215,10 @@ export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
 export const GOLD_RUSH_LOOT_CHARGE = 4;
 export const GOLD_RUSH_GOLD_TEETH_CHARGE = 2;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;
+export const VAULT_BRICK_HP = 8;
+export const VAULT_CHEST_HP = 2;
+export const VAULT_CHEST_GOLD_RUSH_CHARGE = 50;
+export const VAULT_CHEST_SCORE = 1200;
 
 export const STALL_GRACE_SECONDS = 2.75;
 export const STALL_CREEP_BASE_SPEED = 36;
@@ -238,12 +293,30 @@ export const STRATA_CONFIG: Record<
     wallColor: '#120505',
     ambientDarkness: 0.48,
   },
+  flesh_abyss: {
+    label: 'The Flesh Abyss',
+    minDepth: 460,
+    bgTop: '#1b070d',
+    bgBottom: '#2e0b16',
+    wallColor: '#13050a',
+    ambientDarkness: 0.4,
+  },
+  alien_station: {
+    label: 'Reptilian Xeno-Station',
+    minDepth: 460,
+    bgTop: '#07141c',
+    bgBottom: '#0d222e',
+    wallColor: '#050d13',
+    ambientDarkness: 0.24,
+  },
 };
 
 export const CYCLING_DEEP_STRATA: readonly StratumId[] = [
   'ancient_ruins',
   'hollow_earth',
   'infernal_core',
+  'flesh_abyss',
+  'alien_station',
 ];
 
 export const DEEP_CYCLE_START_DEPTH = 460;
@@ -263,6 +336,8 @@ export function getStratumForDepth(
       return zoneSegments[zoneSegments.length - 1].id;
     }
   }
+  if (depthMeters >= 1280) return 'alien_station';
+  if (depthMeters >= 1080) return 'flesh_abyss';
   if (depthMeters >= 880) return 'infernal_core';
   if (depthMeters >= 660) return 'hollow_earth';
   if (depthMeters >= 460) return 'ancient_ruins';

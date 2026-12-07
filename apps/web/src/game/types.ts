@@ -16,7 +16,9 @@ export type StratumId =
   | 'bedrock'
   | 'ancient_ruins'
   | 'hollow_earth'
-  | 'infernal_core';
+  | 'infernal_core'
+  | 'flesh_abyss'
+  | 'alien_station';
 
 export interface ZoneSegment {
   minDepth: number;
@@ -30,7 +32,9 @@ export type EarthTileType =
   | 'rock'
   | 'ruin_stone'
   | 'moss_earth'
-  | 'hellstone';
+  | 'hellstone'
+  | 'flesh_mass'
+  | 'station_alloy';
 
 export type TileType =
   | 'empty'
@@ -42,6 +46,8 @@ export type TileType =
   | 'boulder'
   | 'gravel'
   | 'crypt_brick'
+  | 'vault_brick'
+  | 'vault_chest'
   | 'dynamite'
   | 'escape_hatch'
   | 'loot'
@@ -52,7 +58,12 @@ export type TileType =
   | 'mushroom'
   | 'bounce_cap'
   | 'tar_oil'
-  | 'shock_relic';
+  | 'bile_acid'
+  | 'shock_relic'
+  | 'extra_life'
+  | 'turbo_drill'
+  | 'astral_flask'
+  | 'flare_pack';
 
 export type TileDecorKind =
   | 'saddam_head'
@@ -90,7 +101,24 @@ export type TileDecorKind =
   | 'kaiju_tail_tip'
   | 'ribcage_vault_top'
   | 'ribcage_vault_mid'
-  | 'ribcage_vault_base';
+  | 'ribcage_vault_base'
+  | 'flesh_eye'
+  | 'organ_heart_tl'
+  | 'organ_heart_tr'
+  | 'organ_heart_bl'
+  | 'organ_heart_br'
+  | 'organ_stomach_wall'
+  | 'organ_gut'
+  | 'organ_lung'
+  | 'station_conduit'
+  | 'station_vent'
+  | 'station_pod_bot'
+  | 'station_pod_top'
+  | 'station_console'
+  | 'station_server'
+  | 'station_holo'
+  | 'lizard_scientist'
+  | 'lizard_security';
 
 export interface Tile {
   type: TileType;
@@ -122,6 +150,8 @@ export interface Tile {
   goldRushBonus?: boolean;
   /** Original earth tile replaced by a Gold Rush bonus pickup so it reverts cleanly */
   goldRushOriginalType?: EarthTileType;
+  /** Depth marker linking a 200m checkpoint room's item & escape hatch (pick one) */
+  checkpointRoom?: number;
   /** Chain detonation hop depth when lit by another blast */
   chainDepth?: number;
 }
@@ -202,6 +232,8 @@ export interface HudSnapshot {
   goldRushTimer: number; // >0 when active
   moonshineTimer: number; // >0 when Moonshine fast dig is active
   moonshineGrace: boolean; // true while Moonshine 1-hit shield is intact
+  extraLives: number; // banked 1-Up rescues from Loot Rooms (0..2)
+  turboDigTimer: number; // >0 when Turbo Auger overdrive digging is active
   nauseaTimer: number; // >0 when dizzy from mushrooms
   enlightenedStreakSeconds: number; // active continuous Moonshine + Mushroom streak
   longestEnlightenedSeconds: number; // longest Enlightened streak in this run
@@ -250,7 +282,11 @@ export type PickupTileType =
   | 'bore_bomb'
   | 'moonshine'
   | 'mushroom'
-  | 'bounce_cap';
+  | 'bounce_cap'
+  | 'extra_life'
+  | 'turbo_drill'
+  | 'astral_flask'
+  | 'flare_pack';
 
 export interface FallingPickup {
   type: PickupTileType;
@@ -264,6 +300,7 @@ export interface FallingPickup {
   settled?: boolean;
   goldRushBonus?: boolean;
   goldRushOriginalType?: EarthTileType;
+  checkpointRoom?: number;
 }
 
 export interface FallingRubble {
@@ -308,7 +345,11 @@ export type CritterKind =
   | 'rock_crab'
   | 'clockwork_bug'
   | 'glow_grub'
-  | 'magma_imp';
+  | 'magma_imp'
+  | 'flesh_maggot'
+  | 'lizard_drone'
+  | 'lizard_scientist'
+  | 'lizard_security';
 
 export interface Critter {
   x: number;
@@ -433,6 +474,8 @@ export interface RenderState {
   goldRushTimer: number;
   moonshineTimer: number;
   moonshineGrace: boolean;
+  extraLives: number;
+  turboDigTimer: number;
   graceInvulnTimer: number;
   nauseaTimer: number;
   enlightenedActive: boolean;

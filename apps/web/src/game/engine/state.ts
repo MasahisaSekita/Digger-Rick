@@ -123,6 +123,8 @@ export interface EngineState {
   goldRushTimer: number;
   moonshineTimer: number;
   moonshineGrace: boolean;
+  extraLives: number;
+  turboDigTimer: number;
   graceInvulnTimer: number;
   nauseaTimer: number;
   currentEnlightenedSeconds: number;
@@ -137,6 +139,7 @@ export interface EngineState {
   flinchTimer: number;
   tarBlindTimer: number;
   tarSplashCooldown: number;
+  acidSplashCooldown: number;
   shockTimer: number;
 
   score: number;
@@ -153,6 +156,7 @@ export interface EngineState {
   coffinsSmashed: number;
   checkpointsReached: number;
   lastCheckpointDepth: number;
+  sealedCheckpointRooms: Set<number>;
 
   digCooldown: number;
   coyoteTimer: number;
@@ -205,7 +209,8 @@ export interface EngineOps {
     worldY: number,
     row: number,
     col: number,
-    isGolden: boolean
+    isGolden: boolean,
+    checkpointRoom?: number
   ) => void;
   handleEnlightenedFusionOrChain: (
     worldX: number,
@@ -238,6 +243,7 @@ export interface EngineOps {
     fuseSeconds?: number
   ) => void;
   triggerTarBlindness: (x: number, y: number, immediate: boolean) => void;
+  triggerAcidHangover: (x: number, y: number, immediate: boolean) => void;
   armShockRelic: (tile: Tile, r: number, c: number) => void;
   detonateBoreBomb: (
     centerRow: number,
@@ -268,7 +274,11 @@ export function isPickupTileType(type: Tile['type']): type is PickupTileType {
     type === 'lantern_flare' ||
     type === 'bore_bomb' ||
     type === 'moonshine' ||
-    type === 'mushroom'
+    type === 'mushroom' ||
+    type === 'extra_life' ||
+    type === 'turbo_drill' ||
+    type === 'astral_flask' ||
+    type === 'flare_pack'
   );
 }
 
@@ -334,6 +344,8 @@ export function createInitialEngineState(): EngineState {
     goldRushTimer: 0,
     moonshineTimer: 0,
     moonshineGrace: false,
+    extraLives: 0,
+    turboDigTimer: 0,
     graceInvulnTimer: 0,
     nauseaTimer: 0,
     currentEnlightenedSeconds: 0,
@@ -348,6 +360,7 @@ export function createInitialEngineState(): EngineState {
     flinchTimer: 0,
     tarBlindTimer: 0,
     tarSplashCooldown: 0,
+    acidSplashCooldown: 0,
     shockTimer: 0,
     score: 0,
     combo: 1,
@@ -363,6 +376,7 @@ export function createInitialEngineState(): EngineState {
     coffinsSmashed: 0,
     checkpointsReached: 0,
     lastCheckpointDepth: 0,
+    sealedCheckpointRooms: new Set(),
     digCooldown: 0,
     coyoteTimer: 0,
     jumpQueued: false,
@@ -516,8 +530,16 @@ export function addFloatingText(
 
 export function materialForTile(type: Tile['type']): DigMaterial {
   if (type === 'root') return 'root';
-  if (type === 'coffin') return 'wood';
-  if (type === 'rock' || type === 'ruin_stone' || type === 'hellstone') return 'stone';
+  if (type === 'coffin' || type === 'vault_chest') return 'wood';
+  if (
+    type === 'rock' ||
+    type === 'ruin_stone' ||
+    type === 'hellstone' ||
+    type === 'vault_brick' ||
+    type === 'station_alloy'
+  ) {
+    return 'stone';
+  }
   return 'dirt';
 }
 
@@ -535,8 +557,14 @@ export function colorForTile(type: Tile['type']): string {
       return '#3b82f6';
     case 'hellstone':
       return '#dc2626';
+    case 'flesh_mass':
+      return '#9f1239';
+    case 'station_alloy':
+      return '#64748b';
     case 'tar_oil':
       return '#1c1917';
+    case 'bile_acid':
+      return '#84cc16';
     case 'shock_relic':
       return '#d97706';
     case 'root':
@@ -552,6 +580,10 @@ export function colorForTile(type: Tile['type']): string {
       return '#94a3b8';
     case 'crypt_brick':
       return '#334155';
+    case 'vault_brick':
+      return '#b45309';
+    case 'vault_chest':
+      return '#fbbf24';
     default:
       return '#6b4c35';
   }
@@ -582,6 +614,8 @@ export function buildHudSnapshot(s: EngineState): HudSnapshot {
     goldRushTimer: s.goldRushTimer,
     moonshineTimer: s.moonshineTimer,
     moonshineGrace: s.moonshineGrace,
+    extraLives: s.extraLives,
+    turboDigTimer: s.turboDigTimer,
     nauseaTimer: s.nauseaTimer,
     enlightenedStreakSeconds: s.currentEnlightenedSeconds,
     longestEnlightenedSeconds: s.longestEnlightenedSeconds,

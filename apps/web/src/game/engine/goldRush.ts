@@ -85,7 +85,12 @@ export function boostRowsForGoldRush(s: EngineState): void {
     let skipRow = false;
     for (let c = 0; c < GRID_COLS; c++) {
       const t = row[c].type;
-      if (t === 'escape_hatch' || (t === 'crypt_brick' && c > 0 && c < GRID_COLS - 1)) {
+      if (
+        t === 'escape_hatch' ||
+        t === 'vault_brick' ||
+        t === 'vault_chest' ||
+        (t === 'crypt_brick' && c > 0 && c < GRID_COLS - 1)
+      ) {
         skipRow = true;
         break;
       }

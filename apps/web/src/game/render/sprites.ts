@@ -736,3 +736,146 @@ export function drawMushroomSprite(
   ctx.restore();
 }
 
+export function drawLootBuffSprite(
+  ctx: CanvasRenderingContext2D,
+  type: 'extra_life' | 'turbo_drill' | 'astral_flask' | 'flare_pack',
+  cx: number,
+  cy: number,
+  time: number,
+  seed: number
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  if (type === 'extra_life') {
+    // Gleaming emerald-and-gold 1-UP miner helmet crest with glowing heart core
+    const pulse = 0.8 + 0.2 * Math.sin(time * 5 + seed);
+    ctx.fillStyle = '#065f46';
+    ctx.beginPath();
+    ctx.arc(0, 1, 13, Math.PI, 0);
+    ctx.lineTo(15, 4);
+    ctx.lineTo(-15, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Rim & headlamp crest
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.roundRect(-15, 2.5, 30, 3.6, 1.8);
+    ctx.fill();
+    ctx.fillStyle = `rgba(110, 231, 183, ${pulse.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(0, -6.5, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#064e3b';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // "+1" badge underneath brim
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 8.5px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('1-UP', 0, 10.5);
+  } else if (type === 'turbo_drill') {
+    // High-speed cobalt & gold spiral auger drill
+    ctx.rotate(-0.35);
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.roundRect(-11, -7, 13, 14, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Brass speed coil
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-7, -8.5, 5, 17);
+
+    // Spinning helical auger tip
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(2, -6);
+    ctx.lineTo(15, 0);
+    ctx.lineTo(2, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.3;
+    const stripeShift = ((time * 18) % 5) - 2.5;
+    ctx.beginPath();
+    ctx.moveTo(4 + stripeShift * 0.4, -4.5);
+    ctx.lineTo(7 + stripeShift * 0.4, 4);
+    ctx.moveTo(8 + stripeShift * 0.4, -3);
+    ctx.lineTo(10.5 + stripeShift * 0.4, 2.5);
+    ctx.stroke();
+  } else if (type === 'astral_flask') {
+    // Swirling cosmic violet & gold elixir bottle
+    const swirl = Math.sin(time * 5 + seed);
+    ctx.fillStyle = '#701a75';
+    ctx.beginPath();
+    ctx.moveTo(-4, -12);
+    ctx.lineTo(4, -12);
+    ctx.lineTo(5, -6);
+    ctx.lineTo(11, 2);
+    ctx.quadraticCurveTo(12, 11, 0, 12);
+    ctx.quadraticCurveTo(-12, 11, -11, 2);
+    ctx.lineTo(-5, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#f0abfc';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Glowing cosmic core
+    ctx.fillStyle = '#e879f9';
+    ctx.beginPath();
+    ctx.ellipse(swirl * 1.4, 4, 6.5, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(0, -13, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(-3, 2, 1.5, 0, Math.PI * 2);
+    ctx.arc(3.5, 5, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (type === 'flare_pack') {
+    // Brass-strapped supply crate packed with crimson/amber flares & gold coin glint
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.roundRect(-12, -5, 24, 15, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 3 glowing flares poking out the top
+    const flareOffsets = [-6.5, 0, 6.5];
+    for (const ox of flareOffsets) {
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.roundRect(ox - 2.6, -12, 5.2, 10, 1.5);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(ox, -12.5, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Center brass buckle clasp
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-12, 1, 24, 2.6);
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.roundRect(-3.5, -0.5, 7, 5.5, 1);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+

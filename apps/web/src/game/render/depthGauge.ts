@@ -120,6 +120,30 @@ const DEPTH_GAUGE_THEMES: Record<
     minorTick: 'rgba(248, 113, 113, 0.42)',
     seamColor: '#f97316',
   },
+  flesh_abyss: {
+    bgLeft: 'rgba(31, 7, 15, 0.96)',
+    bgRight: 'rgba(61, 13, 27, 0.9)',
+    accent: '#e11d48',
+    accentSoft: 'rgba(251, 113, 133, 0.36)',
+    headerBg: 'rgba(40, 8, 18, 0.97)',
+    headerText: '#fda4af',
+    majorTick: '#f43f5e',
+    majorText: '#fecdd3',
+    minorTick: 'rgba(253, 164, 175, 0.42)',
+    seamColor: '#a3e635',
+  },
+  alien_station: {
+    bgLeft: 'rgba(6, 20, 29, 0.96)',
+    bgRight: 'rgba(12, 36, 51, 0.9)',
+    accent: '#0ea5e9',
+    accentSoft: 'rgba(56, 189, 248, 0.34)',
+    headerBg: 'rgba(8, 25, 36, 0.97)',
+    headerText: '#7dd3fc',
+    majorTick: '#38bdf8',
+    majorText: '#bae6fd',
+    minorTick: 'rgba(125, 211, 252, 0.42)',
+    seamColor: '#22d3ee',
+  },
 };
 
 const FALLBACK_DEPTH_SEGMENTS: readonly ZoneSegment[] = [
@@ -129,7 +153,9 @@ const FALLBACK_DEPTH_SEGMENTS: readonly ZoneSegment[] = [
   { id: 'bedrock', minDepth: 300, maxDepth: 460 },
   { id: 'ancient_ruins', minDepth: 460, maxDepth: 660 },
   { id: 'hollow_earth', minDepth: 660, maxDepth: 880 },
-  { id: 'infernal_core', minDepth: 880, maxDepth: 100000 },
+  { id: 'infernal_core', minDepth: 880, maxDepth: 1080 },
+  { id: 'flesh_abyss', minDepth: 1080, maxDepth: 1280 },
+  { id: 'alien_station', minDepth: 1280, maxDepth: 100000 },
 ];
 
 const DEPTH_GAUGE_GRAD_CACHE = new WeakMap<
@@ -267,6 +293,22 @@ export function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: Rend
         const py = depthToY(m) + 7;
         if (py < topY || py > botY) continue;
         ctx.fillRect(0.5, py, 3.5, 1.6);
+      }
+    } else if (band.id === 'flesh_abyss') {
+      // Neon-lime bile droplets & fleshy tendon notches along the abyss rail
+      ctx.fillStyle = 'rgba(163, 230, 53, 0.72)';
+      for (let m = patternStartM; m <= patternEndM; m += 3) {
+        const py = depthToY(m) + 9;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(4 + ((m * 5) % 8), py, 2, 2);
+      }
+    } else if (band.id === 'alien_station') {
+      // Crisp cyan diagnostic LED ticks along the sterile station rail
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.78)';
+      for (let m = patternStartM; m <= patternEndM; m += 2) {
+        const py = depthToY(m) + 6;
+        if (py < topY || py > botY) continue;
+        ctx.fillRect(0.5, py, 3.5, 1.5);
       }
     }
 

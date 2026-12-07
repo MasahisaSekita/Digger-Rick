@@ -1650,6 +1650,25 @@ class SoundFX {
     osc.stop(now + 0.25);
   }
 
+  playAcidSplash(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Bubbly battery-acid hiss + wet caustic squelch
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.26);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(this.getSfxOut(ctx));
+    osc.start(now);
+    osc.stop(now + 0.29);
+  }
+
   playShockWindup(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

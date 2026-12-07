@@ -1,4 +1,10 @@
-import { GRID_COLS, SHOCK_RADIUS_PX, SUB_FULL_MASK, TILE_SIZE } from '../constants';
+import {
+  GRID_COLS,
+  LOOT_ROOM_BUFF_INFO,
+  SHOCK_RADIUS_PX,
+  SUB_FULL_MASK,
+  TILE_SIZE,
+} from '../constants';
 import {
   isBuriedInStratum,
   isEarthTileType,
@@ -27,6 +33,7 @@ import {
   drawGoldSparkle,
   drawGoldVisionGlow,
   drawJackhammerSprite,
+  drawLootBuffSprite,
   drawMoonshineSprite,
   drawMushroomSprite,
   drawPositiveItemGlint,
@@ -88,7 +95,8 @@ export function drawTile(
   y: number,
   time: number,
   n: NeighborMask,
-  goldRushIntensity = 0
+  goldRushIntensity = 0,
+  lookTarget?: { x: number; y: number }
 ): void {
   const s = TILE_SIZE;
   const tl = !n.top && !n.left ? 14 : 0;
@@ -139,10 +147,14 @@ export function drawTile(
     case 'rock':
     case 'ruin_stone':
     case 'moss_earth':
-    case 'hellstone': {
+    case 'hellstone':
+    case 'flesh_mass':
+    case 'station_alloy': {
       const kind = tile.type;
       const hash = tileVisualHash(r, c, tile.variant);
       const baseColor = tile.decor === 'obsidian' ? '#150a22' : earthToneFor(kind, r, c, tile.variant);
+      const lookDx = lookTarget ? lookTarget.x - (x + s / 2) : 0;
+      const lookDy = lookTarget ? lookTarget.y - (y + s / 2) : 0;
 
       if (n.top && n.bottom && n.left && n.right) {
         // Fast path for flush interior blocks: zero clip() or rim curve work
@@ -153,7 +165,7 @@ export function drawTile(
         } else {
           drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
           if (tile.decor) {
-            drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip);
+            drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip, time, hash, lookDx, lookDy);
           }
         }
         drawMaterialBlendSeam(ctx, rows, r, c, tile, x, y, s);
@@ -177,7 +189,7 @@ export function drawTile(
         }
         drawEarthSurfacePattern(ctx, kind, tile.variant, r, c, x, y, s);
         if (tile.decor) {
-          drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip);
+          drawSolidEarthDecor(ctx, tile.decor, x, y, s, tile.decorFlip, time, hash, lookDx, lookDy);
         }
       }
       ctx.restore();
@@ -771,6 +783,91 @@ export function drawTile(
       break;
     }
 
+    case 'vault_brick': {
+      // Reinforced breakable treasure vault masonry (bronze-slate bricks + brass corner rivets)
+      ctx.fillStyle = '#1f1610';
+      ctx.fillRect(x, y, s, s);
+      const bHash = tileVisualHash(r, c, tile.variant);
+      ctx.fillStyle = bHash % 2 === 0 ? '#473628' : '#3d2e22';
+      ctx.fillRect(x + 2, y + 2, s - 4, s / 2 - 3);
+      ctx.fillRect(x + 2, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+      ctx.fillRect(x + s / 2 + 1, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+
+      // Subtle beveled top bronze rim & amber vault seam
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+      ctx.fillRect(x + 2, y + 2, s - 4, 2);
+      ctx.fillRect(x + 2, y + s / 2 + 1, s - 4, 1.5);
+
+      // Brass reinforcement rivets at the four corners
+      ctx.fillStyle = '#fbbf24';
+      const rivetOffsets = [
+        [6, 6],
+        [s - 6, 6],
+        [6, s - 6],
+        [s - 6, s - 6],
+      ];
+      for (const [rx, ry] of rivetOffsets) {
+        ctx.beginPath();
+        ctx.arc(x + rx, y + ry, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'vault_chest': {
+      const cx = x + s / 2;
+      const cy = y + s / 2 + 3;
+      const shimmer = 0.72 + 0.28 * Math.sin(time * 5 + x * 0.4);
+      ctx.save();
+      drawPositiveItemGlint(ctx, cx, cy - 2, time, x + y, '251, 191, 36', '#fef08a', 22);
+
+      // Heavy oak chest base
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.roundRect(x + 9, y + 22, s - 18, 22, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Domed brass-trimmed chest lid
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.moveTo(x + 8, y + 23);
+      ctx.quadraticCurveTo(cx, y + 9, x + s - 8, y + 23);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Vertical gold-brass iron straps
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(x + 14, y + 17, 4, 27);
+      ctx.fillRect(x + s - 18, y + 17, 4, 27);
+
+      // Central brass clasp & glowing keyhole
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.roundRect(cx - 4.5, y + 20, 9, 9, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.arc(cx, y + 24.5, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Lid sparkle showing it's packed with gold
+      ctx.fillStyle = `rgba(254, 240, 138, ${shimmer.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(cx - 8, y + 13, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
     case 'pipe':
     case 'steam_pipe': {
       const buried = isBuriedInStratum(rows, r, c);
@@ -1018,23 +1115,42 @@ export function drawTile(
     }
 
     case 'escape_hatch': {
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+      const sealed = Boolean(tile.triggered);
+      ctx.fillStyle = sealed ? 'rgba(30, 41, 59, 0.25)' : 'rgba(16, 185, 129, 0.14)';
       ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = '#065f46';
+      ctx.fillStyle = sealed ? '#1e293b' : '#065f46';
       ctx.beginPath();
       ctx.roundRect(x + 6, y + 4, s - 12, s - 4, [14, 14, 0, 0]);
       ctx.fill();
-      ctx.strokeStyle = '#34d399';
+      ctx.strokeStyle = sealed ? '#475569' : '#34d399';
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      ctx.fillStyle = '#ecfdf5';
-      ctx.font = 'bold 9px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('EXIT', x + s / 2, y + 24);
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(x + s - 14, y + s / 2 + 4, 3, 0, Math.PI * 2);
-      ctx.fill();
+      if (sealed) {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 10, y + 14);
+        ctx.lineTo(x + s - 10, y + 14);
+        ctx.moveTo(x + 10, y + s - 10);
+        ctx.lineTo(x + s - 10, y + s - 10);
+        ctx.stroke();
+        ctx.fillStyle = '#f87171';
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('SEALED', x + s / 2, y + 31);
+      } else {
+        ctx.fillStyle = '#ecfdf5';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('EXIT', x + s / 2, y + 22);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.fillText('1.25x', x + s / 2, y + 34);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x + s - 14, y + s / 2 + 4, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 
@@ -1106,6 +1222,80 @@ export function drawTile(
 
       if (tile.hp < tile.maxHp) {
         ctx.strokeStyle = 'rgba(251, 146, 60, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + 11, y + 11);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(x + 20, y + s - 10);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'bile_acid': {
+      // Glowing battery-acid green visceral pocket contained inside surrounding flesh/earth
+      const bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
+      const cx = x + s / 2;
+      const cy = y + s / 2;
+
+      const traceAcidPocket = (expand: number) => {
+        const p = tile.variant % 2 === 0 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(x + 9 - expand, y + 12 - expand);
+        ctx.quadraticCurveTo(cx, y + 5 - expand + p * 1.5, x + s - 9 + expand, y + 11 - expand);
+        ctx.quadraticCurveTo(x + s - 5 + expand, cy + p * 2, x + s - 8 + expand, y + s - 10 + expand);
+        ctx.quadraticCurveTo(cx - p * 2, y + s - 6 + expand, x + 9 - expand, y + s - 10 + expand);
+        ctx.quadraticCurveTo(x + 5 - expand, cy - p * 2, x + 9 - expand, y + 12 - expand);
+        ctx.closePath();
+      };
+
+      // Corroded mucosal cavity rim
+      ctx.fillStyle = EARTH_STYLE[bgKind].rim;
+      traceAcidPocket(2.2);
+      ctx.fill();
+
+      // Radioactive battery-acid green pool
+      const acidGrad = ctx.createRadialGradient(cx, cy, 3, cx, cy, 20);
+      acidGrad.addColorStop(0, '#bef264');
+      acidGrad.addColorStop(0.55, '#84cc16');
+      acidGrad.addColorStop(1, '#3f6212');
+      ctx.fillStyle = acidGrad;
+      traceAcidPocket(0);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(217, 249, 157, 0.8)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Caustic neon highlight ripples
+      ctx.strokeStyle = 'rgba(236, 252, 203, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x + 13, y + 16 + (tile.variant % 2) * 2);
+      ctx.quadraticCurveTo(cx, y + 11, x + s - 13, y + 18);
+      ctx.stroke();
+
+      // Rising bubbling battery-acid blisters
+      for (let i = 0; i < 3; i++) {
+        const phase = (time * 1.25 + tile.variant * 0.27 + i * 0.34) % 1;
+        const bx = x + 15 + i * 9.5;
+        const by = y + s - 13 - phase * 19;
+        const br = 1.8 + Math.sin(phase * Math.PI) * 2.2;
+        ctx.fillStyle = '#d9f99d';
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#365314';
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+
+      // Dripping toxic lime ooze along the bottom rim
+      ctx.fillStyle = '#84cc16';
+      ctx.fillRect(x + 15, y + s - 11, 3.5, 5.5);
+      ctx.fillRect(x + s - 19, y + s - 11, 3, 4.5);
+
+      if (tile.hp < tile.maxHp) {
+        ctx.strokeStyle = '#ecfccb';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(x + 11, y + 11);
@@ -1572,6 +1762,43 @@ export function drawTile(
       ctx.restore();
       break;
     }
+
+    case 'extra_life':
+    case 'turbo_drill':
+    case 'astral_flask':
+    case 'flare_pack': {
+      const info = LOOT_ROOM_BUFF_INFO[tile.type];
+      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
+      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const bob = Math.sin(time * 4.5 + x) * 2.5;
+      const cx = x + s / 2;
+      const cy = y + s / 2 + bob - 3;
+
+      ctx.save();
+      if (isGolden) {
+        drawGoldVisionGlow(ctx, cx, cy, time, x + y, glowScale);
+      } else {
+        drawPositiveItemGlint(ctx, cx, cy, time, x + y, info.auraRgb, info.sparkle, 22);
+      }
+      drawLootBuffSprite(ctx, tile.type, cx, cy, time, x + y);
+      ctx.restore();
+      break;
+    }
+  }
+
+  // Stone choice altar pedestal under 200m+ Loot Room buff items (plaque renders post-lighting in renderer.ts)
+  if (tile.checkpointRoom !== undefined && tile.type !== 'escape_hatch') {
+    ctx.save();
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(x + 7, y + s - 9, s - 14, 8, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(x + 12, y + s - 7, s - 24, 1.5);
+    ctx.restore();
   }
 
   // Damage cracks on partially damaged blocks
@@ -1586,6 +1813,11 @@ export function drawTile(
       ctx.moveTo(x + s - 11, y + 14);
       ctx.lineTo(x + s * 0.52, y + s * 0.5);
       ctx.lineTo(x + s * 0.72, y + s * 0.84);
+    }
+    if (tile.maxHp >= 6 && tile.hp <= Math.ceil(tile.maxHp * 0.4)) {
+      ctx.moveTo(x + 8, y + s * 0.52);
+      ctx.lineTo(x + s * 0.46, y + s * 0.56);
+      ctx.lineTo(x + s - 9, y + s * 0.44);
     }
     ctx.stroke();
   }

@@ -5,10 +5,16 @@ import {
   GOLD_RUSH_CLUTCH_EXTEND,
   GOLD_RUSH_CLUTCH_WINDOW,
   GOLD_RUSH_COFFIN_CHARGE,
+  GOLD_RUSH_DURATION,
   GOLD_RUSH_GOLD_TEETH_CHARGE,
   GOLD_RUSH_LOOT_CHARGE,
   GRID_COLS,
+  LOOT_ROOM_BUFF_INFO,
+  LOOT_ROOM_BUFF_TYPES,
+  LOOT_ROOM_ENLIGHTENED_DURATION,
+  LOOT_ROOM_TURBO_DURATION,
   MAX_ENLIGHTENED_CHAIN,
+  MAX_EXTRA_LIVES,
   MAX_STORED_FLARES,
   MOONSHINE_DURATION,
   NAUSEA_DURATION,
@@ -22,6 +28,8 @@ import {
   SUB_RES,
   SUB_SIZE,
   TILE_SIZE,
+  VAULT_CHEST_GOLD_RUSH_CHARGE,
+  VAULT_CHEST_SCORE,
   getEnlightenedChainTier,
 } from '../constants';
 import {
@@ -182,8 +190,9 @@ export function handleDigging(s: EngineState, ops: EngineOps, _dt: number): void
 
   const isSuperTrip = isEnlightenedActive(s);
   const hasMoonshineSpeed = s.moonshineTimer > 0;
-  const damage = s.sharpEdgeTimer > 0 ? 3 : 2;
-  const baseCooldown = s.sharpEdgeTimer > 0 ? 0.09 : DIG_COOLDOWN;
+  const hasTurbo = s.turboDigTimer > 0;
+  const damage = hasTurbo ? 4 : s.sharpEdgeTimer > 0 ? 3 : 2;
+  const baseCooldown = hasTurbo ? 0.055 : s.sharpEdgeTimer > 0 ? 0.09 : DIG_COOLDOWN;
   const cooldown = isSuperTrip
     ? baseCooldown * 0.6
     : hasMoonshineSpeed
@@ -558,6 +567,8 @@ export function swingAtTile(s: EngineState, ops: EngineOps, row: number,
 
   if (tile.hp <= 0) {
     breakTile(s, ops, row, col, tile);
+  } else if (tile.type === 'bile_acid') {
+    ops.triggerAcidHangover(cx, cy, true);
   }
 }
 
@@ -602,9 +613,16 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
     points = 35;
   } else if (tile.type === 'hellstone') {
     points = 45;
+  } else if (tile.type === 'flesh_mass') {
+    points = 35;
+  } else if (tile.type === 'station_alloy') {
+    points = 40;
   } else if (tile.type === 'tar_oil') {
     points = 50;
     ops.triggerTarBlindness(cx, cy, true);
+  } else if (tile.type === 'bile_acid') {
+    points = 50;
+    ops.triggerAcidHangover(cx, cy, true);
   } else if (tile.type === 'boulder') {
     points = 60;
     addFloatingText(s, cx, cy, 'BEDROCK CRUSHED!', '#fde047');
@@ -613,6 +631,40 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
     addFloatingText(s, cx, cy, 'PIPE SHREDDED!', '#fde047');
   } else if (tile.type === 'crypt_brick') {
     points = 40;
+  } else if (tile.type === 'vault_brick') {
+    points = 80;
+  } else if (tile.type === 'vault_chest') {
+    points = VAULT_CHEST_SCORE;
+    soundFx.playPickup('loot');
+    spawnParticles(s, cx, cy, '#fbbf24', 18);
+    spawnParticles(s, cx, cy, '#fef08a', 12);
+    s.shakeAmount = Math.max(s.shakeAmount, 5);
+    addFloatingText(
+      s,
+      cx,
+      cy - 10,
+      `VAULT JACKPOT! +${(VAULT_CHEST_SCORE * s.combo * (s.goldRushTimer > 0 ? 2 : 1)).toLocaleString()} • +50% GOLD!`,
+      '#fde047'
+    );
+    ops.addGoldRushCharge(VAULT_CHEST_GOLD_RUSH_CHARGE);
+
+    const droppedBuff =
+      LOOT_ROOM_BUFF_TYPES[
+        Math.floor(Math.random() * LOOT_ROOM_BUFF_TYPES.length) % LOOT_ROOM_BUFF_TYPES.length
+      ];
+    const buffInfo = LOOT_ROOM_BUFF_INFO[droppedBuff];
+    s.fallingPickups.push({
+      type: droppedBuff,
+      x: cx,
+      y: cy,
+      vx: (Math.random() - 0.5) * 30,
+      vy: -115,
+      rot: 0,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * 3.5,
+      variant: 0,
+    });
+    spawnParticles(s, cx, cy, buffInfo.accent, 12);
+    addFloatingText(s, cx, cy - 30, `${buffInfo.title} DROPPED!`, buffInfo.accent);
   }
 
   const rushMult = s.goldRushTimer > 0 ? 2 : 1;
@@ -635,12 +687,42 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
   ops.collapseFloatingCoffinsInRegion(row - 1, row + 1, col - 1, col + 1);
 }
 
+function sealCheckpointRoom(
+  s: EngineState,
+  checkpointRoom: number,
+  pickupX: number,
+  pickupY: number
+): void {
+  if (s.sealedCheckpointRooms.has(checkpointRoom)) return;
+  s.sealedCheckpointRooms.add(checkpointRoom);
+  for (let r = 0; r < s.rows.length; r++) {
+    const row = s.rows[r];
+    if (!row) continue;
+    for (let c = 0; c < row.length; c++) {
+      const t = row[c];
+      if (t && t.type === 'escape_hatch' && t.checkpointRoom === checkpointRoom && !t.triggered) {
+        t.triggered = true;
+        const hx = c * TILE_SIZE + TILE_SIZE / 2;
+        const hy = r * TILE_SIZE + TILE_SIZE / 2;
+        spawnParticles(s, hx, hy, '#64748b', 10);
+        addFloatingText(s, hx, hy - 14, 'EXIT SEALED!', '#f87171');
+      }
+    }
+  }
+  s.nearEscapeHatch = false;
+  addFloatingText(s, pickupX, pickupY - 30, 'HATCH LOCKED — KEEP DIGGING!', '#fbbf24');
+}
+
 export function collectPickup(s: EngineState, ops: EngineOps, type: PickupTileType,
   worldX: number,
   worldY: number,
   gridRow: number,
   gridCol: number,
-  isGolden: boolean): void {
+  isGolden: boolean,
+  checkpointRoom?: number): void {
+  if (checkpointRoom !== undefined) {
+    sealCheckpointRoom(s, checkpointRoom, worldX, worldY);
+  }
   if (type === 'loot') {
     const rushMult = s.goldRushTimer > 0 ? 2 : 1;
     const gain = 100 * s.combo * rushMult;
@@ -745,6 +827,72 @@ export function collectPickup(s: EngineState, ops: EngineOps, type: PickupTileTy
         '#a3e635'
       );
     }
+  } else if (type === 'extra_life') {
+    const info = LOOT_ROOM_BUFF_INFO.extra_life;
+    soundFx.playCheckpoint();
+    spawnParticles(s, worldX, worldY, info.accent, 16);
+    if (s.extraLives < MAX_EXTRA_LIVES) {
+      s.extraLives += 1;
+      addFloatingText(
+        s,
+        worldX,
+        worldY - 14,
+        `+1 EXTRA LIFE! (${s.extraLives}/${MAX_EXTRA_LIVES})`,
+        info.accent
+      );
+    } else {
+      s.score += 2500;
+      if (s.storedFlares < MAX_STORED_FLARES) {
+        s.storedFlares += 1;
+      }
+      addFloatingText(s, worldX, worldY - 14, 'MAX 2 LIVES! +2,500 GOLD RESERVE!', '#fde047');
+    }
+    ops.emitHud();
+  } else if (type === 'turbo_drill') {
+    const info = LOOT_ROOM_BUFF_INFO.turbo_drill;
+    s.turboDigTimer = Math.max(s.turboDigTimer, LOOT_ROOM_TURBO_DURATION);
+    s.sharpEdgeTimer = Math.max(s.sharpEdgeTimer, LOOT_ROOM_TURBO_DURATION);
+    soundFx.playPickup('buff');
+    spawnParticles(s, worldX, worldY, info.accent, 16);
+    addFloatingText(s, worldX, worldY - 14, `${info.title}! ${LOOT_ROOM_TURBO_DURATION}s`, info.accent);
+    ops.emitHud();
+  } else if (type === 'astral_flask') {
+    const info = LOOT_ROOM_BUFF_INFO.astral_flask;
+    const wasEnlightened = isEnlightenedActive(s);
+    s.hangoverTimer = 0;
+    s.suspicion = 0;
+    const nextDuration = Math.max(
+      s.moonshineTimer,
+      s.nauseaTimer,
+      LOOT_ROOM_ENLIGHTENED_DURATION
+    );
+    s.moonshineTimer = nextDuration;
+    s.nauseaTimer = nextDuration;
+    s.enlightenedActive = true;
+    soundFx.playMoonshine();
+    spawnParticles(s, worldX, worldY, info.accent, 16);
+    handleEnlightenedFusionOrChain(s, ops, worldX, worldY, 'moonshine', wasEnlightened);
+    ops.emitHud();
+  } else if (type === 'flare_pack') {
+    const info = LOOT_ROOM_BUFF_INFO.flare_pack;
+    const prevFlares = s.storedFlares;
+    s.storedFlares = MAX_STORED_FLARES;
+    if (prevFlares >= MAX_STORED_FLARES) {
+      s.score += 1000;
+    }
+    soundFx.playPickup('flare');
+    spawnParticles(s, worldX, worldY, info.accent, 16);
+    if (s.goldRushTimer > 0) {
+      s.goldRushTimer = Math.max(s.goldRushTimer, GOLD_RUSH_DURATION);
+      addFloatingText(s, worldX, worldY - 14, 'MAX FLARES + GOLD RUSH REFRESHED!', info.accent);
+    } else if (s.goldRushCharge >= 100) {
+      s.score += 1500;
+      addFloatingText(s, worldX, worldY - 14, 'MAX FLARES + 1,500 GOLD!', info.accent);
+    } else {
+      addFloatingText(s, worldX, worldY - 14, 'MAX FLARES + GOLD BAR FULL!', info.accent);
+      ops.addGoldRushCharge(100);
+    }
+    ops.emitHud();
   }
 }
 
