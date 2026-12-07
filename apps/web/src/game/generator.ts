@@ -1541,31 +1541,41 @@ export class WorldGenerator {
     return createTile('rock', this.rng);
   }
 
-  private buildCheckpointChamber(_depthRow: number): Tile[][] {
+  private buildCheckpointChamber(depthRow: number): Tile[][] {
     const mid = Math.floor(GRID_COLS / 2);
     const leftHatchCol = Math.max(2, Math.floor(GRID_COLS * 0.22));
-    const rightHatchCol = Math.min(GRID_COLS - 3, GRID_COLS - 1 - leftHatchCol);
+    const rightItemCol = Math.min(GRID_COLS - 3, GRID_COLS - 1 - leftHatchCol);
     for (const state of this.laneStates) {
       state.rowsSinceFlare = 0;
     }
 
+    const itemRoll = this.rng();
+    const chamberItem: TileType =
+      itemRoll < 0.4 ? 'moonshine' : itemRoll < 0.75 ? 'sharp_edge' : 'lantern_flare';
+
     const r0 = Array.from({ length: GRID_COLS }, (_, col) => {
-      if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+      // Protective brick awning above the item pedestal so Rick never lands on it blind
+      if (col === 0 || col === GRID_COLS - 1 || col === rightItemCol) {
+        return createTile('crypt_brick', this.rng);
+      }
       return createTile('empty', this.rng);
     });
 
     const r1 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col === leftHatchCol || col === rightHatchCol) return createTile('escape_hatch', this.rng);
-      if (col === mid - 3 || col === mid + 3) return createTile('lantern_flare', this.rng);
-      if (col === mid) return createTile('loot', this.rng);
+      if (col === leftHatchCol) {
+        return { ...createTile('escape_hatch', this.rng), checkpointRoom: depthRow };
+      }
+      if (col === rightItemCol) {
+        return { ...createTile(chamberItem, this.rng), checkpointRoom: depthRow };
+      }
       return createTile('empty', this.rng);
     });
 
     const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
-      const inLeftDrop = col >= leftHatchCol - 1 && col <= leftHatchCol + 1;
+      const inLeftDrop = col >= leftHatchCol + 2 && col <= leftHatchCol + 3;
       const inMidDrop = col >= mid - 1 && col <= mid + 1;
-      const inRightDrop = col >= rightHatchCol - 1 && col <= rightHatchCol + 1;
+      const inRightDrop = (col >= rightItemCol - 3 && col <= rightItemCol - 2) || col === rightItemCol + 1;
       if (inLeftDrop || inMidDrop || inRightDrop) return createTile('dirt', this.rng);
       return createTile('crypt_brick', this.rng);
     });

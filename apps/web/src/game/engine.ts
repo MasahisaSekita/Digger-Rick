@@ -2,6 +2,7 @@ import { soundFx } from './audio';
 import {
   CANVAS_HEIGHT,
   ENLIGHTENED_DURATION,
+  ESCAPE_SCORE_MULTIPLIER,
   HANGOVER_DURATION,
   MAX_FALL_SPEED,
   MAX_MOBILE_CANVAS_HEIGHT,
@@ -117,8 +118,8 @@ export class DiggerGameEngine {
       updateKeyboardAimAngle: () => updateKeyboardAimAngle(this.s),
       computeAimTarget: () => computeAimTarget(this.s),
       breakTile: (row, col, tile) => breakTile(this.s, this.ops, row, col, tile),
-      collectPickup: (type, worldX, worldY, row, col, isGolden) =>
-        collectPickup(this.s, this.ops, type, worldX, worldY, row, col, isGolden),
+      collectPickup: (type, worldX, worldY, row, col, isGolden, checkpointRoom) =>
+        collectPickup(this.s, this.ops, type, worldX, worldY, row, col, isGolden, checkpointRoom),
       handleEnlightenedFusionOrChain: (worldX, worldY, source, alreadyCombined) =>
         handleEnlightenedFusionOrChain(this.s, this.ops, worldX, worldY, source, alreadyCombined),
       addGoldRushCharge: (amount) => addGoldRushCharge(this.s, this.ops, amount),
@@ -470,6 +471,7 @@ export class DiggerGameEngine {
     this.s.coffinsSmashed = 0;
     this.s.checkpointsReached = 0;
     this.s.lastCheckpointDepth = 0;
+    this.s.sealedCheckpointRooms.clear();
     this.s.digCooldown = 0;
     this.s.coyoteTimer = 0;
     this.s.jumpQueued = false;
@@ -824,8 +826,13 @@ export class DiggerGameEngine {
     this.s.phase = 'dying';
 
     const escaped = cause === 'escaped';
+    let escapeGain = 0;
     if (escaped) {
-      this.s.score += 500 + this.s.checkpointsReached * 200;
+      const preEscapeScore = Math.round(this.s.score);
+      const baseWithExitBonus = this.s.score + 500 + this.s.checkpointsReached * 200;
+      const boostedScore = Math.round(baseWithExitBonus * ESCAPE_SCORE_MULTIPLIER);
+      escapeGain = Math.max(0, boostedScore - preEscapeScore);
+      this.s.score = boostedScore;
     }
 
     const depthMeters = getDepthMeters(this.s);
@@ -926,7 +933,13 @@ export class DiggerGameEngine {
       addFloatingText(this.s, px, py - 28, 'RAT-A-TAT!!', '#fb7185');
     } else if (cause === 'escaped') {
       spawnParticles(this.s, px, py, '#34d399', 22);
-      addFloatingText(this.s, px, py - 24, 'SEE YA!', '#34d399');
+      addFloatingText(
+        this.s,
+        px,
+        py - 24,
+        `ESCAPED! ${ESCAPE_SCORE_MULTIPLIER}x (+${escapeGain.toLocaleString()})`,
+        '#34d399'
+      );
     }
 
     this.emitHud();

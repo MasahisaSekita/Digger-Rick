@@ -21,6 +21,7 @@ export const METERS_PER_ROW = 1;
 export const SURFACE_GROUND_ROW = 3;
 export const MOB_ALERT_DEPTH_METERS = 7;
 export const CHECKPOINT_INTERVAL_ROWS = 200; // 200m, 400m, 600m...
+export const ESCAPE_SCORE_MULTIPLIER = 1.25;
 
 export const PLAYER_WIDTH = 28;
 export const PLAYER_HEIGHT = 36;

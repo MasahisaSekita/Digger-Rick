@@ -893,7 +893,7 @@ export default function App() {
                         }
                   }
                 >
-                  {hud.lastRun.escaped ? 'Escaped Alive' : 'Run Ended'}
+                  {hud.lastRun.escaped ? 'Escaped Alive • 1.25x Score' : 'Run Ended'}
                 </span>
                 <DeathIllustration cause={hud.lastRun.causeOfEnd} />
                 <h2 className="noir-title noir-gameover-title">{endMeta.title}</h2>
@@ -958,7 +958,7 @@ export default function App() {
                     engineRef.current?.triggerEscape();
                   }}
                 >
-                  Escape
+                  Escape (1.25x)
                 </button>
               )}
               <button className="touch-btn" {...bindTouch('up')}>
@@ -1022,7 +1022,7 @@ export default function App() {
                   <span>
                     <kbd>Escape</kbd>
                   </span>
-                  <span>Exit at Escape Hatch (200m, 400m...)</span>
+                  <span>200m+ Room: Escape (1.25x Score) OR take Item</span>
                 </div>
               </>
             ) : (
@@ -1077,7 +1077,7 @@ export default function App() {
                   <span>
                     <kbd>E</kbd>
                   </span>
-                  <span>Take Escape Hatch (at 200m, 400m...)</span>
+                  <span>200m+ Room: Escape (1.25x Score) OR take Item</span>
 
                   <span>
                     <kbd>P</kbd> / <kbd>M</kbd>

@@ -635,12 +635,42 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
   ops.collapseFloatingCoffinsInRegion(row - 1, row + 1, col - 1, col + 1);
 }
 
+function sealCheckpointRoom(
+  s: EngineState,
+  checkpointRoom: number,
+  pickupX: number,
+  pickupY: number
+): void {
+  if (s.sealedCheckpointRooms.has(checkpointRoom)) return;
+  s.sealedCheckpointRooms.add(checkpointRoom);
+  for (let r = 0; r < s.rows.length; r++) {
+    const row = s.rows[r];
+    if (!row) continue;
+    for (let c = 0; c < row.length; c++) {
+      const t = row[c];
+      if (t && t.type === 'escape_hatch' && t.checkpointRoom === checkpointRoom && !t.triggered) {
+        t.triggered = true;
+        const hx = c * TILE_SIZE + TILE_SIZE / 2;
+        const hy = r * TILE_SIZE + TILE_SIZE / 2;
+        spawnParticles(s, hx, hy, '#64748b', 10);
+        addFloatingText(s, hx, hy - 14, 'EXIT SEALED!', '#f87171');
+      }
+    }
+  }
+  s.nearEscapeHatch = false;
+  addFloatingText(s, pickupX, pickupY - 30, 'HATCH LOCKED — KEEP DIGGING!', '#fbbf24');
+}
+
 export function collectPickup(s: EngineState, ops: EngineOps, type: PickupTileType,
   worldX: number,
   worldY: number,
   gridRow: number,
   gridCol: number,
-  isGolden: boolean): void {
+  isGolden: boolean,
+  checkpointRoom?: number): void {
+  if (checkpointRoom !== undefined) {
+    sealCheckpointRoom(s, checkpointRoom, worldX, worldY);
+  }
   if (type === 'loot') {
     const rushMult = s.goldRushTimer > 0 ? 2 : 1;
     const gain = 100 * s.combo * rushMult;

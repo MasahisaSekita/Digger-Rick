@@ -122,6 +122,8 @@ export interface Tile {
   goldRushBonus?: boolean;
   /** Original earth tile replaced by a Gold Rush bonus pickup so it reverts cleanly */
   goldRushOriginalType?: EarthTileType;
+  /** Depth marker linking a 200m checkpoint room's item & escape hatch (pick one) */
+  checkpointRoom?: number;
   /** Chain detonation hop depth when lit by another blast */
   chainDepth?: number;
 }
@@ -264,6 +266,7 @@ export interface FallingPickup {
   settled?: boolean;
   goldRushBonus?: boolean;
   goldRushOriginalType?: EarthTileType;
+  checkpointRoom?: number;
 }
 
 export interface FallingRubble {

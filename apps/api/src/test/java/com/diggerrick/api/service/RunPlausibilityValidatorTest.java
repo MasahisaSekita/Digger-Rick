@@ -268,4 +268,35 @@ class RunPlausibilityValidatorTest {
     assertTrue(ex.getReasons().stream().anyMatch(r -> r.contains("200m escape hatch")));
     assertTrue(ex.getReasons().stream().anyMatch(r -> r.contains("longestEnlightenedSeconds")));
   }
+
+  @Test
+  void acceptsEscapedRunWith125xFinalScoreMultiplier() {
+    Instant now = Instant.now();
+    Instant startedAt = now.minusSeconds(130);
+    String token = tokenService.issueRunToken("run-esc-125x", "usr_1", startedAt);
+
+    // Base score ceiling for 400m/600 clears/20 coffins/110s = 421,600; 1.25x = 527,000
+    RunSubmissionRequest escapedBoosted =
+        new RunSubmissionRequest(
+            "run-esc-125x",
+            400,
+            110.0,
+            600,
+            20,
+            515_000,
+            12,
+            true,
+            2,
+            25.0,
+            10.0,
+            50.0,
+            StratumId.BEDROCK,
+            CauseOfEnd.ESCAPED,
+            null,
+            now.minusSeconds(1).toString(),
+            "2026-12-07",
+            token);
+
+    assertDoesNotThrow(() -> validator.validateOrThrow(escapedBoosted, "usr_1", now));
+  }
 }

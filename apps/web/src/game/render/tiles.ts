@@ -1018,23 +1018,42 @@ export function drawTile(
     }
 
     case 'escape_hatch': {
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+      const sealed = Boolean(tile.triggered);
+      ctx.fillStyle = sealed ? 'rgba(30, 41, 59, 0.25)' : 'rgba(16, 185, 129, 0.14)';
       ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = '#065f46';
+      ctx.fillStyle = sealed ? '#1e293b' : '#065f46';
       ctx.beginPath();
       ctx.roundRect(x + 6, y + 4, s - 12, s - 4, [14, 14, 0, 0]);
       ctx.fill();
-      ctx.strokeStyle = '#34d399';
+      ctx.strokeStyle = sealed ? '#475569' : '#34d399';
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      ctx.fillStyle = '#ecfdf5';
-      ctx.font = 'bold 9px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('EXIT', x + s / 2, y + 24);
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(x + s - 14, y + s / 2 + 4, 3, 0, Math.PI * 2);
-      ctx.fill();
+      if (sealed) {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 10, y + 14);
+        ctx.lineTo(x + s - 10, y + 14);
+        ctx.moveTo(x + 10, y + s - 10);
+        ctx.lineTo(x + s - 10, y + s - 10);
+        ctx.stroke();
+        ctx.fillStyle = '#f87171';
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('SEALED', x + s / 2, y + 31);
+      } else {
+        ctx.fillStyle = '#ecfdf5';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('EXIT', x + s / 2, y + 22);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.fillText('1.25x', x + s / 2, y + 34);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x + s - 14, y + s / 2 + 4, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 
@@ -1572,6 +1591,23 @@ export function drawTile(
       ctx.restore();
       break;
     }
+  }
+
+  // Stone choice pedestal under 200m+ checkpoint chamber items (claim OR escape)
+  if (tile.checkpointRoom !== undefined && tile.type !== 'escape_hatch') {
+    ctx.save();
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(x + 11, y + s - 8, s - 22, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 7px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('OR ITEM', x + s / 2, y + 9);
+    ctx.restore();
   }
 
   // Damage cracks on partially damaged blocks

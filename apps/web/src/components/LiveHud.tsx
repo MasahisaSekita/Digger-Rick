@@ -385,7 +385,7 @@ export function FloatingHudBar({
                 style={{ background: '#059669', color: '#ecfdf5', borderColor: '#34d399' }}
                 onClick={onEscape}
               >
-                {isMobile ? 'Escape' : 'Escape [E]'}
+                {isMobile ? 'Escape (1.25x)' : 'Escape [E] (1.25x)'}
               </button>
             )}
             {!isMobile && (

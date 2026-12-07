@@ -103,13 +103,15 @@ public class RunPlausibilityValidator {
       violations.add("maxCombo exceeds run progression bounds");
     }
 
-    long maxPlausibleScore =
+    long basePlausibleScore =
         req.depthMeters() * 180L
             + req.obstaclesCleared() * 500L
             + req.coffinsSmashed() * 450L
             + Math.round(req.durationSeconds() * 320.0)
             + (req.escaped() ? 3000L + req.checkpointsReached() * 400L : 0L)
             + 5000L;
+    long maxPlausibleScore =
+        req.escaped() ? Math.round(basePlausibleScore * 1.25) : basePlausibleScore;
     if (req.score() > maxPlausibleScore) {
       violations.add("score exceeds plausible bounds for reported depth, clears, and duration");
     }

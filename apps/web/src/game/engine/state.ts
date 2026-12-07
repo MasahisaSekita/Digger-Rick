@@ -153,6 +153,7 @@ export interface EngineState {
   coffinsSmashed: number;
   checkpointsReached: number;
   lastCheckpointDepth: number;
+  sealedCheckpointRooms: Set<number>;
 
   digCooldown: number;
   coyoteTimer: number;
@@ -205,7 +206,8 @@ export interface EngineOps {
     worldY: number,
     row: number,
     col: number,
-    isGolden: boolean
+    isGolden: boolean,
+    checkpointRoom?: number
   ) => void;
   handleEnlightenedFusionOrChain: (
     worldX: number,
@@ -363,6 +365,7 @@ export function createInitialEngineState(): EngineState {
     coffinsSmashed: 0,
     checkpointsReached: 0,
     lastCheckpointDepth: 0,
+    sealedCheckpointRooms: new Set(),
     digCooldown: 0,
     coyoteTimer: 0,
     jumpQueued: false,

@@ -84,6 +84,7 @@ export function releaseUnsupportedPickupsInRegion(s: EngineState, minRow: number
         variant: tile.variant,
         goldRushBonus: tile.goldRushBonus,
         goldRushOriginalType: tile.goldRushOriginalType,
+        checkpointRoom: tile.checkpointRoom,
       });
     }
   }
@@ -201,7 +202,11 @@ export function checkTileOverlaps(s: EngineState, ops: EngineOps): void {
         tile.playerDug = true;
       }
 
-      if (tile.type === 'escape_hatch') {
+      if (
+        tile.type === 'escape_hatch' &&
+        !tile.triggered &&
+        (tile.checkpointRoom === undefined || !s.sealedCheckpointRooms.has(tile.checkpointRoom))
+      ) {
         touchingHatch = true;
         continue;
       }
@@ -231,6 +236,7 @@ export function checkTileOverlaps(s: EngineState, ops: EngineOps): void {
 
       if (isPickupTileType(tile.type)) {
         const type = tile.type;
+        const checkpointRoom = tile.checkpointRoom;
         const isGolden = Boolean(tile.goldRushBonus) || s.goldRushTimer > 0;
         row[c] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
         ops.collectPickup(
@@ -239,7 +245,8 @@ export function checkTileOverlaps(s: EngineState, ops: EngineOps): void {
           r * TILE_SIZE + TILE_SIZE / 2,
           r,
           c,
-          isGolden
+          isGolden,
+          checkpointRoom
         );
       }
     }
@@ -475,6 +482,7 @@ export function updateWorldHazards(s: EngineState, ops: EngineOps, dt: number): 
               settled: false,
               goldRushBonus: tile.goldRushBonus,
               goldRushOriginalType: tile.goldRushOriginalType,
+              checkpointRoom: tile.checkpointRoom,
             });
             continue;
           }
@@ -713,7 +721,7 @@ export function updateWorldHazards(s: EngineState, ops: EngineOps, dt: number): 
           const gridRow = Math.max(0, Math.min(s.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
           const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
           const isGolden = Boolean(p.goldRushBonus) || s.goldRushTimer > 0;
-          ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden);
+          ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden, p.checkpointRoom);
           continue;
         }
         const pullSpeed = 540;
@@ -848,7 +856,7 @@ export function updateWorldHazards(s: EngineState, ops: EngineOps, dt: number): 
       const gridRow = Math.max(0, Math.min(s.rows.length - 1, Math.floor(p.y / TILE_SIZE)));
       const gridCol = Math.max(0, Math.min(GRID_COLS - 1, Math.floor(p.x / TILE_SIZE)));
       const isGolden = Boolean(p.goldRushBonus) || s.goldRushTimer > 0;
-      ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden);
+      ops.collectPickup(p.type, p.x, p.y, gridRow, gridCol, isGolden, p.checkpointRoom);
     }
   }
 }

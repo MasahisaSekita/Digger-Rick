@@ -608,12 +608,12 @@ function renderWorldScene(
     const px = state.player.x + PLAYER_WIDTH / 2 - state.cameraX;
     const py = state.player.y - state.cameraY - 22;
     ctx.beginPath();
-    ctx.roundRect(px - 86, py - 18, 172, 26, 6);
+    ctx.roundRect(px - 118, py - 18, 236, 26, 6);
     ctx.fill();
     ctx.fillStyle = '#06281e';
     ctx.font = 'bold 12px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('PRESS [E] TO ESCAPE!', px, py - 1);
+    ctx.fillText('PRESS [E] TO ESCAPE (1.25x SCORE!)', px, py - 1);
     ctx.restore();
   }
 }

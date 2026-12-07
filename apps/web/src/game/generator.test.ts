@@ -71,6 +71,18 @@ describe('WorldGenerator', () => {
       row.some((tile) => tile.type === 'escape_hatch')
     );
     expect(hasSecondHatch).toBe(true);
+
+    const chamberItems = firstCheckpointWindow
+      .flat()
+      .filter((tile) => tile.checkpointRoom === CHECKPOINT_INTERVAL_ROWS && tile.type !== 'escape_hatch');
+    expect(chamberItems).toHaveLength(1);
+    expect(['moonshine', 'sharp_edge', 'lantern_flare']).toContain(chamberItems[0]?.type);
+
+    const itemCol = firstCheckpointWindow[1]?.findIndex(
+      (tile) => tile.checkpointRoom === CHECKPOINT_INTERVAL_ROWS && tile.type !== 'escape_hatch'
+    );
+    expect(itemCol).toBeGreaterThan(0);
+    expect(firstCheckpointWindow[0]?.[itemCol!]?.type).toBe('crypt_brick');
   });
 
   it('carves diagonal/circular sub-cells cleanly while preserving untouched corners', () => {

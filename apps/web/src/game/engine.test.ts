@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiggerGameEngine } from './engine';
-import { SURFACE_LOITER_LIMIT_SECONDS } from './constants';
+import { checkTileOverlaps } from './engine/hazards';
+import type { EngineOps, EngineState } from './engine/state';
+import { ESCAPE_SCORE_MULTIPLIER, SURFACE_LOITER_LIMIT_SECONDS, TILE_SIZE } from './constants';
+import { createTile } from './generator';
 import { clearGuestProfile } from './storage';
 import type { HudSnapshot, RunStats } from './types';
 
@@ -150,5 +153,70 @@ describe('DiggerGameEngine', () => {
     expect(engine.triggerFlare()).toBe(false);
     engine.triggerEscape();
     expect(engine.getHudSnapshot().phase).toBe('playing');
+  });
+
+  it('seals the checkpoint escape hatch once the chamber item is claimed', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as {
+      s: EngineState;
+      ops: EngineOps;
+    };
+    const state = internal.s;
+    const row = state.rows[5];
+    row[6] = { ...createTile('escape_hatch'), checkpointRoom: 200 };
+    row[24] = { ...createTile('moonshine'), checkpointRoom: 200 };
+
+    // Standing on the hatch initially enables escape
+    state.player.x = 6 * TILE_SIZE + 8;
+    state.player.y = 5 * TILE_SIZE + 8;
+    checkTileOverlaps(state, internal.ops);
+    expect(state.nearEscapeHatch).toBe(true);
+
+    // Walking onto the chamber item claims it and locks that room's escape hatch
+    state.player.x = 24 * TILE_SIZE + 8;
+    state.player.y = 5 * TILE_SIZE + 8;
+    checkTileOverlaps(state, internal.ops);
+    expect(state.sealedCheckpointRooms.has(200)).toBe(true);
+    expect(row[6].triggered).toBe(true);
+    expect(state.nearEscapeHatch).toBe(false);
+
+    // Returning to the sealed hatch no longer allows escaping
+    state.player.x = 6 * TILE_SIZE + 8;
+    state.player.y = 5 * TILE_SIZE + 8;
+    checkTileOverlaps(state, internal.ops);
+    expect(state.nearEscapeHatch).toBe(false);
+    engine.triggerEscape();
+    expect(engine.getHudSnapshot().phase).toBe('playing');
+  });
+
+  it('applies the 1.25x final score multiplier only when escaping', () => {
+    const completed: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => completed.push(run)
+    );
+    engine.skipIntroToPlay();
+    engine.setControl('down', true);
+    stepFrames(engine, 90, 1 / 60);
+
+    const internal = engine as unknown as {
+      s: EngineState;
+    };
+    const preScore = 10_000;
+    internal.s.score = preScore;
+    internal.s.checkpointsReached = 1;
+    internal.s.nearEscapeHatch = true;
+
+    engine.triggerEscape();
+    stepFrames(engine, 60, 1 / 60);
+
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.escaped).toBe(true);
+    expect(completed[0]?.score).toBe(Math.round((preScore + 500 + 200) * ESCAPE_SCORE_MULTIPLIER));
   });
 });
