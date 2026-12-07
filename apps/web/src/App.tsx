@@ -21,6 +21,7 @@ import {
   CANVAS_WIDTH,
   CAUSE_LABELS,
   MAX_MOBILE_CANVAS_HEIGHT,
+  getStratumForDepth,
 } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
 import {
@@ -43,7 +44,10 @@ import type {
   DeathLogEntry,
   GuestProfile,
   HudSnapshot,
+  RunStats,
 } from './game/types';
+
+type RunBreakdownEntry = Omit<DeathLogEntry, 'cause'> & { cause: CauseOfEnd };
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -161,7 +165,7 @@ export default function App() {
   const [expandedStatKey, setExpandedStatKey] = useState<string | null>(null);
   const [selectedDeath, setSelectedDeath] = useState<{
     rowKey: string;
-    entry: DeathLogEntry;
+    entry: RunBreakdownEntry;
     chipId: string;
   } | null>(null);
   const isMobileTouch = useIsMobileTouch();
@@ -348,13 +352,26 @@ export default function App() {
     };
   }, [activeRecord, activeDateFilter]);
 
-  const toggleDeathSelection = (rowKey: string, entry: DeathLogEntry, chipId: string) => {
+  const toggleDeathSelection = (rowKey: string, entry: RunBreakdownEntry, chipId: string) => {
     setSelectedDeath((prev) =>
       prev && prev.rowKey === rowKey && prev.chipId === chipId
         ? null
         : { rowKey, entry, chipId }
     );
   };
+
+  const runStatsToDetailEntry = (run: RunStats): RunBreakdownEntry => ({
+    depthMeters: run.depthMeters,
+    cause: run.causeOfEnd,
+    stratum: run.endStratum ?? getStratumForDepth(run.depthMeters),
+    playedAt: run.playedAt,
+    dateTag: run.dateTag || toLocalDateTag(run.playedAt),
+    durationSeconds: run.durationSeconds,
+    longestGoldRushSeconds: run.longestGoldRushSeconds,
+    longestEnlightenedSeconds: run.longestEnlightenedSeconds,
+    soberSeconds: run.soberSeconds,
+    score: run.score,
+  });
 
   const renderDeathDetail = (rowKey: string) => {
     if (!selectedDeath || selectedDeath.rowKey !== rowKey) return null;
@@ -374,7 +391,7 @@ export default function App() {
           <button
             type="button"
             className="death-detail-close"
-            aria-label="Close death details"
+            aria-label="Close breakdown details"
             onClick={() => setSelectedDeath(null)}
           >
             ×
@@ -422,7 +439,10 @@ export default function App() {
               {formatSecsCompact(entry.longestEnlightenedSeconds)}
             </span>
           </div>
-          <div className="death-detail-item" style={{ gridColumn: '1 / -1' }}>
+          <div
+            className="death-detail-item"
+            style={entry.score === undefined ? { gridColumn: '1 / -1' } : undefined}
+          >
             <span className="death-detail-label">Time Sober</span>
             <span className="death-detail-val" style={{ color: '#94a3b8' }}>
               <span>{formatSecsCompact(entry.soberSeconds)}</span>
@@ -433,6 +453,14 @@ export default function App() {
               )}
             </span>
           </div>
+          {entry.score !== undefined && (
+            <div className="death-detail-item">
+              <span className="death-detail-label">Score</span>
+              <span className="death-detail-val" style={{ color: '#e2e8f0' }}>
+                {entry.score.toLocaleString()} pts
+              </span>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1344,20 +1372,38 @@ export default function App() {
             )}
 
             {activeRecord.recentRuns.length > 0 ? (
-              <div className="below-grid-list">
-                {activeRecord.recentRuns.slice(0, 6).map((run) => {
-                  const tag = shortCauseTag(run.causeOfEnd);
-                  return (
-                    <div key={run.id} className="run-row">
-                      <span>
-                        <strong>{run.depthMeters}m</strong>{' '}
-                        <span style={{ color: tag.color, fontSize: 11 }}>• {tag.label}</span>
-                      </span>
-                      <span style={{ color: '#cbd5e1' }}>{run.score.toLocaleString()} pts</span>
-                    </div>
-                  );
-                })}
-              </div>
+              <>
+                <div className="below-grid-list">
+                  {activeRecord.recentRuns.slice(0, 6).map((run) => {
+                    const tag = shortCauseTag(run.causeOfEnd);
+                    const isSelected =
+                      selectedDeath?.rowKey === 'recent_runs' && selectedDeath.chipId === run.id;
+                    return (
+                      <button
+                        key={run.id}
+                        type="button"
+                        className={`run-row is-clickable ${isSelected ? 'is-selected' : ''}`}
+                        title="Click for run breakdown"
+                        aria-pressed={isSelected}
+                        onClick={() =>
+                          toggleDeathSelection(
+                            'recent_runs',
+                            runStatsToDetailEntry(run),
+                            run.id
+                          )
+                        }
+                      >
+                        <span>
+                          <strong>{run.depthMeters}m</strong>{' '}
+                          <span style={{ color: tag.color, fontSize: 11 }}>• {tag.label}</span>
+                        </span>
+                        <span style={{ color: '#cbd5e1' }}>{run.score.toLocaleString()} pts</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {renderDeathDetail('recent_runs')}
+              </>
             ) : (
               <p className="guest-note" style={{ marginTop: 0 }}>
                 No runs recorded yet. Grab your shovel and dive in!
