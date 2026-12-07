@@ -110,3 +110,11 @@ terraform validate
 
 ## Design Notes
 See [DESIGN_NOTES.md](./DESIGN_NOTES.md) for pacing, hazard balance, and mechanic design notes.
+
+---
+
+## License & Copyright
+
+Copyright © 2026 Masahisa Sekita. **All Rights Reserved.**
+
+This repository is publicly viewable for portfolio and demonstration purposes only. You may not copy, modify, redistribute, host, or use any part of this codebase, artwork, audio, or game assets without explicit written permission from the author.
