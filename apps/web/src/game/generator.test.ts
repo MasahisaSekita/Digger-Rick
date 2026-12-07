@@ -493,23 +493,28 @@ describe('WorldGenerator', () => {
       expect(navCols).toBeGreaterThanOrEqual(2);
     }
 
-    // Treasure vault at depth 160..299 (e.g. depthRow 226 -> 226 % 53 === 14) places moonshine/loot/flare inside brick walls
+    // Rare breakable brick vault (e.g. depthRow 190 -> 190 % 113 === 77) seals Moonshine + Vault Chest + Mushroom inside vault_brick walls
     let foundVaultInterior = false;
-    for (let r = SURFACE_GROUND_ROW + 185; r < SURFACE_GROUND_ROW + 295; r++) {
+    for (let r = SURFACE_GROUND_ROW + 185; r < SURFACE_GROUND_ROW + 350; r++) {
       const row = rows[r];
       for (let c = 2; c < GRID_COLS - 4; c++) {
+        const hasComboLeft =
+          row[c].type === 'moonshine' && row[c + 2].type === 'mushroom';
+        const hasComboRight =
+          row[c].type === 'mushroom' && row[c + 2].type === 'moonshine';
         if (
-          row[c - 1].type === 'crypt_brick' &&
-          row[c].type === 'moonshine' &&
-          row[c + 1].type === 'loot' &&
-          row[c + 2].type === 'lantern_flare' &&
-          row[c + 3].type === 'crypt_brick'
+          row[c - 1].type === 'vault_brick' &&
+          (hasComboLeft || hasComboRight) &&
+          row[c + 1].type === 'vault_chest' &&
+          row[c + 3].type === 'vault_brick'
         ) {
           foundVaultInterior = true;
         }
       }
     }
     expect(foundVaultInterior).toBe(true);
+    expect(isPassableOrBreakable('vault_brick')).toBe(true);
+    expect(isPassableOrBreakable('vault_chest')).toBe(true);
 
     // Hollow Earth bounce caps, Ancient Ruins geared shock relics & Infernal Core tar blocks spawn cleanly
     let bounceCapCount = 0;

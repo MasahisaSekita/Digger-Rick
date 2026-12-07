@@ -906,7 +906,7 @@ export function igniteChainedDynamite(s: EngineState, row: number,
   }
 }
 
-export function detonateBoreBomb(s: EngineState, _ops: EngineOps, centerRow: number,
+export function detonateBoreBomb(s: EngineState, ops: EngineOps, centerRow: number,
   centerCol: number,
   golden: boolean,
   chainDepth = 0,
@@ -1042,6 +1042,12 @@ export function detonateBoreBomb(s: EngineState, _ops: EngineOps, centerRow: num
       continue;
     }
 
+    if (t.type === 'vault_chest') {
+      ops.breakTile(rr, cc, t);
+      cleared++;
+      continue;
+    }
+
     if (t.type === 'coffin') {
       coffinsInBlast++;
       s.coffinsSmashed++;
@@ -1148,10 +1154,27 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
       if (
         tileDist <= blastRadiusTiles &&
         isPickupTileType(t.type) &&
-        t.type !== 'mushroom' &&
-        t.type !== 'bore_bomb'
+        t.type !== 'bore_bomb' &&
+        (t.type !== 'mushroom' ||
+          s.rows[rr]?.[cc - 1]?.type === 'vault_chest' ||
+          s.rows[rr]?.[cc + 1]?.type === 'vault_chest')
       ) {
         t.playerDug = true;
+        continue;
+      }
+
+      if (tileDist <= blastRadiusTiles && t.type === 'vault_chest') {
+        ops.breakTile(rr, cc, t);
+        continue;
+      }
+
+      if (tileDist <= blastRadiusTiles && t.type === 'vault_brick') {
+        t.hp -= 4;
+        if (t.hp <= 0) {
+          ops.breakTile(rr, cc, t);
+        } else {
+          spawnParticles(s, cc * TILE_SIZE + TILE_SIZE / 2, rr * TILE_SIZE + TILE_SIZE / 2, '#d97706', 6);
+        }
         continue;
       }
 

@@ -778,6 +778,91 @@ export function drawTile(
       break;
     }
 
+    case 'vault_brick': {
+      // Reinforced breakable treasure vault masonry (bronze-slate bricks + brass corner rivets)
+      ctx.fillStyle = '#1f1610';
+      ctx.fillRect(x, y, s, s);
+      const bHash = tileVisualHash(r, c, tile.variant);
+      ctx.fillStyle = bHash % 2 === 0 ? '#473628' : '#3d2e22';
+      ctx.fillRect(x + 2, y + 2, s - 4, s / 2 - 3);
+      ctx.fillRect(x + 2, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+      ctx.fillRect(x + s / 2 + 1, y + s / 2 + 1, s / 2 - 3, s / 2 - 3);
+
+      // Subtle beveled top bronze rim & amber vault seam
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+      ctx.fillRect(x + 2, y + 2, s - 4, 2);
+      ctx.fillRect(x + 2, y + s / 2 + 1, s - 4, 1.5);
+
+      // Brass reinforcement rivets at the four corners
+      ctx.fillStyle = '#fbbf24';
+      const rivetOffsets = [
+        [6, 6],
+        [s - 6, 6],
+        [6, s - 6],
+        [s - 6, s - 6],
+      ];
+      for (const [rx, ry] of rivetOffsets) {
+        ctx.beginPath();
+        ctx.arc(x + rx, y + ry, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'vault_chest': {
+      const cx = x + s / 2;
+      const cy = y + s / 2 + 3;
+      const shimmer = 0.72 + 0.28 * Math.sin(time * 5 + x * 0.4);
+      ctx.save();
+      drawPositiveItemGlint(ctx, cx, cy - 2, time, x + y, '251, 191, 36', '#fef08a', 22);
+
+      // Heavy oak chest base
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.roundRect(x + 9, y + 22, s - 18, 22, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Domed brass-trimmed chest lid
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.moveTo(x + 8, y + 23);
+      ctx.quadraticCurveTo(cx, y + 9, x + s - 8, y + 23);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Vertical gold-brass iron straps
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(x + 14, y + 17, 4, 27);
+      ctx.fillRect(x + s - 18, y + 17, 4, 27);
+
+      // Central brass clasp & glowing keyhole
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.roundRect(cx - 4.5, y + 20, 9, 9, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.arc(cx, y + 24.5, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Lid sparkle showing it's packed with gold
+      ctx.fillStyle = `rgba(254, 240, 138, ${shimmer.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(cx - 8, y + 13, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
     case 'pipe':
     case 'steam_pipe': {
       const buried = isBuriedInStratum(rows, r, c);
@@ -1649,6 +1734,11 @@ export function drawTile(
       ctx.moveTo(x + s - 11, y + 14);
       ctx.lineTo(x + s * 0.52, y + s * 0.5);
       ctx.lineTo(x + s * 0.72, y + s * 0.84);
+    }
+    if (tile.maxHp >= 6 && tile.hp <= Math.ceil(tile.maxHp * 0.4)) {
+      ctx.moveTo(x + 8, y + s * 0.52);
+      ctx.lineTo(x + s * 0.46, y + s * 0.56);
+      ctx.lineTo(x + s - 9, y + s * 0.44);
     }
     ctx.stroke();
   }

@@ -39,6 +39,8 @@ const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   turbo_drill: 27,
   astral_flask: 28,
   flare_pack: 29,
+  vault_brick: 30,
+  vault_chest: 31,
 };
 
 interface TerrainChunkEntry {

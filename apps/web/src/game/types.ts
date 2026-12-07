@@ -42,6 +42,8 @@ export type TileType =
   | 'boulder'
   | 'gravel'
   | 'crypt_brick'
+  | 'vault_brick'
+  | 'vault_chest'
   | 'dynamite'
   | 'escape_hatch'
   | 'loot'

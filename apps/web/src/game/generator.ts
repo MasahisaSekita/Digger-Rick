@@ -8,6 +8,8 @@ import {
   SUB_RES,
   SUB_SIZE,
   SURFACE_GROUND_ROW,
+  VAULT_BRICK_HP,
+  VAULT_CHEST_HP,
   getStratumForDepth,
 } from './constants';
 import type {
@@ -57,7 +59,9 @@ export function isDestructibleTile(type: TileType): boolean {
     type === 'coffin' ||
     type === 'gravel' ||
     type === 'dynamite' ||
-    type === 'tar_oil'
+    type === 'tar_oil' ||
+    type === 'vault_brick' ||
+    type === 'vault_chest'
   );
 }
 
@@ -524,6 +528,10 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
       return { type, hp: 4, maxHp: 4, variant, subMask: SUB_FULL_MASK };
     case 'hellstone':
       return { type, hp: 3, maxHp: 3, variant, subMask: SUB_FULL_MASK };
+    case 'vault_brick':
+      return { type, hp: VAULT_BRICK_HP, maxHp: VAULT_BRICK_HP, variant };
+    case 'vault_chest':
+      return { type, hp: VAULT_CHEST_HP, maxHp: VAULT_CHEST_HP, variant };
     case 'steam_pipe': {
       const allDirs: SteamDirection[] = ['up', 'down', 'left', 'right'];
       return {
@@ -766,16 +774,15 @@ export class WorldGenerator {
         (off) => depthRow + off > 175 && (depthRow + off) % 29 === 0
       );
       const nearVault =
-        (activeStratum === 'crypts' || activeStratum === 'ancient_ruins') &&
-        [0, 1, 2, 3, 4, 5].some(
-          (off) => depthRow + off >= 185 && (depthRow + off) % 53 === 14
+        depthRow >= 180 &&
+        [0, 1, 2].some(
+          (off) => depthRow + off >= 185 && (depthRow + off) % 113 === 77
         );
 
-      // Sealed Treasure Vault Chambers in Crypts & Ancient Ruins
+      // Rare sealed reinforced-brick Treasure Vaults (185m+ across deeper strata, ~every 113m)
       if (
         depthRow >= 185 &&
-        (activeStratum === 'crypts' || activeStratum === 'ancient_ruins') &&
-        depthRow % 53 === 14 &&
+        depthRow % 113 === 77 &&
         depthRow % CHECKPOINT_INTERVAL_ROWS > 8 &&
         depthRow % CHECKPOINT_INTERVAL_ROWS < CHECKPOINT_INTERVAL_ROWS - 8 &&
         (depthRow + 1) % 29 !== 0 &&
@@ -1642,29 +1649,22 @@ export class WorldGenerator {
     const r1 = makeFillRow(startRowIndex + 1);
     const r2 = makeFillRow(startRowIndex + 2);
 
-    // Roof: brick corners, stone ceiling, weaker dirt breach keystone in the middle
-    r0[vc - 2] = createTile('crypt_brick', this.rng);
-    r0[vc - 1] = createTile(wallEarth, this.rng);
-    r0[vc] = createTile('dirt', this.rng);
-    r0[vc + 1] = createTile(wallEarth, this.rng);
-    r0[vc + 2] = createTile('crypt_brick', this.rng);
+    // Fully enclosed reinforced brick bunker (all sides take heavy vault_brick hits to breach)
+    for (let c = vc - 2; c <= vc + 2; c++) {
+      r0[c] = createTile('vault_brick', this.rng);
+      r2[c] = createTile('vault_brick', this.rng);
+    }
 
-    // Vault chamber interior: brick walls sealing a Moonshine + Gold Loot + Flare stash
-    r1[vc - 2] = createTile('crypt_brick', this.rng);
-    r1[vc - 1] = createTile('moonshine', this.rng);
-    r1[vc] = createTile('loot', this.rng);
-    r1[vc + 1] = createTile('lantern_flare', this.rng);
-    r1[vc + 2] = createTile('crypt_brick', this.rng);
+    const moonshineLeft = this.rng() < 0.5;
+    r1[vc - 2] = createTile('vault_brick', this.rng);
+    r1[vc - 1] = createTile(moonshineLeft ? 'moonshine' : 'mushroom', this.rng);
+    r1[vc] = createTile('vault_chest', this.rng);
+    r1[vc + 1] = createTile(moonshineLeft ? 'mushroom' : 'moonshine', this.rng);
+    r1[vc + 2] = createTile('vault_brick', this.rng);
+
     if (guardCol > 1 && guardCol < GRID_COLS - 2 && Math.abs(guardCol - this.pathCol) > 1) {
       r1[guardCol] = createTile('dynamite', this.rng);
     }
-
-    // Breakable floor so Rick can drop cleanly out the bottom after raiding the vault
-    r2[vc - 2] = createTile('crypt_brick', this.rng);
-    r2[vc - 1] = createTile(wallEarth, this.rng);
-    r2[vc] = createTile(wallEarth, this.rng);
-    r2[vc + 1] = createTile(wallEarth, this.rng);
-    r2[vc + 2] = createTile('crypt_brick', this.rng);
 
     // Keep the main guaranteed 2-column corridor clear on the opposite side
     const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;

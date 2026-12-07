@@ -527,8 +527,10 @@ export function addFloatingText(
 
 export function materialForTile(type: Tile['type']): DigMaterial {
   if (type === 'root') return 'root';
-  if (type === 'coffin') return 'wood';
-  if (type === 'rock' || type === 'ruin_stone' || type === 'hellstone') return 'stone';
+  if (type === 'coffin' || type === 'vault_chest') return 'wood';
+  if (type === 'rock' || type === 'ruin_stone' || type === 'hellstone' || type === 'vault_brick') {
+    return 'stone';
+  }
   return 'dirt';
 }
 
@@ -563,6 +565,10 @@ export function colorForTile(type: Tile['type']): string {
       return '#94a3b8';
     case 'crypt_brick':
       return '#334155';
+    case 'vault_brick':
+      return '#b45309';
+    case 'vault_chest':
+      return '#fbbf24';
     default:
       return '#6b4c35';
   }

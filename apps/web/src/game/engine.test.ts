@@ -9,6 +9,8 @@ import {
   MAX_STORED_FLARES,
   SURFACE_LOITER_LIMIT_SECONDS,
   TILE_SIZE,
+  VAULT_BRICK_HP,
+  VAULT_CHEST_GOLD_RUSH_CHARGE,
 } from './constants';
 import { createTile } from './generator';
 import { clearGuestProfile } from './storage';
@@ -268,5 +270,31 @@ describe('DiggerGameEngine', () => {
     expect(completed).toHaveLength(1);
     expect(completed[0]?.escaped).toBe(true);
     expect(completed[0]?.score).toBe(Math.round((preScore + 500 + 200) * ESCAPE_SCORE_MULTIPLIER));
+  });
+
+  it('requires heavier digging for vault_brick and rewards vault_chest with +50% Gold Rush charge', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as {
+      s: EngineState;
+      ops: EngineOps;
+    };
+    const brick = createTile('vault_brick');
+    const chest = createTile('vault_chest');
+    expect(brick.hp).toBe(VAULT_BRICK_HP);
+    expect(brick.hp).toBeGreaterThan(4);
+
+    internal.s.rows[6][8] = brick;
+    internal.s.rows[6][9] = chest;
+    const scoreBefore = internal.s.score;
+
+    internal.ops.breakTile(6, 9, chest);
+    expect(internal.s.rows[6][9].type).toBe('empty');
+    expect(internal.s.goldRushCharge).toBe(VAULT_CHEST_GOLD_RUSH_CHARGE);
+    expect(internal.s.score).toBeGreaterThanOrEqual(scoreBefore + 1200);
   });
 });

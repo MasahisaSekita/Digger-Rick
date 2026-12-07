@@ -211,6 +211,10 @@ export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
 export const GOLD_RUSH_LOOT_CHARGE = 4;
 export const GOLD_RUSH_GOLD_TEETH_CHARGE = 2;
 export const GOLD_RUSH_COFFIN_CHARGE = 0;
+export const VAULT_BRICK_HP = 8;
+export const VAULT_CHEST_HP = 2;
+export const VAULT_CHEST_GOLD_RUSH_CHARGE = 50;
+export const VAULT_CHEST_SCORE = 1200;
 
 export const STALL_GRACE_SECONDS = 2.75;
 export const STALL_CREEP_BASE_SPEED = 36;

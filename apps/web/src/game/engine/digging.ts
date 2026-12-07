@@ -27,6 +27,8 @@ import {
   SUB_RES,
   SUB_SIZE,
   TILE_SIZE,
+  VAULT_CHEST_GOLD_RUSH_CHARGE,
+  VAULT_CHEST_SCORE,
   getEnlightenedChainTier,
 } from '../constants';
 import {
@@ -619,6 +621,22 @@ export function breakTile(s: EngineState, ops: EngineOps, row: number, col: numb
     addFloatingText(s, cx, cy, 'PIPE SHREDDED!', '#fde047');
   } else if (tile.type === 'crypt_brick') {
     points = 40;
+  } else if (tile.type === 'vault_brick') {
+    points = 80;
+  } else if (tile.type === 'vault_chest') {
+    points = VAULT_CHEST_SCORE;
+    soundFx.playPickup('loot');
+    spawnParticles(s, cx, cy, '#fbbf24', 18);
+    spawnParticles(s, cx, cy, '#fef08a', 12);
+    s.shakeAmount = Math.max(s.shakeAmount, 5);
+    addFloatingText(
+      s,
+      cx,
+      cy - 10,
+      `VAULT JACKPOT! +${(VAULT_CHEST_SCORE * s.combo * (s.goldRushTimer > 0 ? 2 : 1)).toLocaleString()} • +50% GOLD!`,
+      '#fde047'
+    );
+    ops.addGoldRushCharge(VAULT_CHEST_GOLD_RUSH_CHARGE);
   }
 
   const rushMult = s.goldRushTimer > 0 ? 2 : 1;
