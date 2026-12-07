@@ -443,6 +443,8 @@ export class DiggerGameEngine {
     this.s.goldRushTimer = 0;
     this.s.moonshineTimer = 0;
     this.s.moonshineGrace = false;
+    this.s.extraLives = 0;
+    this.s.turboDigTimer = 0;
     this.s.graceInvulnTimer = 0;
     this.s.nauseaTimer = 0;
     this.s.currentEnlightenedSeconds = 0;
@@ -558,6 +560,18 @@ export class DiggerGameEngine {
     }
     if (this.s.player.powerStrikeTimer > 0) {
       this.s.player.powerStrikeTimer = Math.max(0, this.s.player.powerStrikeTimer - dt);
+    }
+    if (this.s.turboDigTimer > 0) {
+      this.s.turboDigTimer = Math.max(0, this.s.turboDigTimer - dt);
+      if (this.s.turboDigTimer === 0) {
+        addFloatingText(
+          this.s,
+          this.s.player.x + PLAYER_WIDTH / 2,
+          this.s.player.y - 20,
+          'TURBO AUGER COOLED DOWN',
+          '#94a3b8'
+        );
+      }
     }
     if (this.s.sharpEdgeTimer > 0) {
       this.s.sharpEdgeTimer = Math.max(0, this.s.sharpEdgeTimer - dt);
@@ -784,9 +798,44 @@ export class DiggerGameEngine {
     if (cause === 'escaped' || !this.s.moonshineGrace || this.s.moonshineTimer <= 0) {
       return false;
     }
-
     this.s.moonshineGrace = false;
-    this.s.graceInvulnTimer = 1.25;
+    this.applyGraceRescue(
+      cause,
+      impactX,
+      1.25,
+      'LIQUID COURAGE! GRACE SAVED!',
+      '#6ee7b7',
+      '#34d399'
+    );
+    return true;
+  }
+
+  private tryConsumeExtraLife(
+    cause: CauseOfEnd,
+    impactX?: number,
+    _impactY?: number
+  ): boolean {
+    if (cause === 'escaped' || this.s.extraLives <= 0) {
+      return false;
+    }
+    this.s.extraLives = Math.max(0, this.s.extraLives - 1);
+    const label =
+      this.s.extraLives > 0
+        ? `1-UP SAVED YOU! (${this.s.extraLives} LEFT)`
+        : 'LAST 1-UP USED!';
+    this.applyGraceRescue(cause, impactX, 1.75, label, '#fde047', '#34d399');
+    return true;
+  }
+
+  private applyGraceRescue(
+    cause: CauseOfEnd,
+    impactX: number | undefined,
+    invulnDuration: number,
+    bannerText: string,
+    textColor: string,
+    particleColor: string
+  ): void {
+    this.s.graceInvulnTimer = Math.max(this.s.graceInvulnTimer, invulnDuration);
     this.s.flinchTimer = Math.max(this.s.flinchTimer, 0.65);
     this.s.shakeAmount = Math.max(this.s.shakeAmount, 7.5);
     soundFx.playDig('clang');
@@ -794,8 +843,8 @@ export class DiggerGameEngine {
 
     const px = this.s.player.x + PLAYER_WIDTH / 2;
     const py = this.s.player.y + PLAYER_HEIGHT / 2;
-    spawnParticles(this.s, px, py, '#34d399', 16);
-    addFloatingText(this.s, px, py - 24, 'LIQUID COURAGE! GRACE SAVED!', '#6ee7b7');
+    spawnParticles(this.s, px, py, particleColor, 16);
+    addFloatingText(this.s, px, py - 24, bannerText, textColor);
 
     if (cause === 'dynamite') {
       const pushDir = px >= (impactX ?? px) ? 1 : -1;
@@ -816,13 +865,13 @@ export class DiggerGameEngine {
     }
 
     this.emitHud();
-    return true;
   }
 
   private finishRun(cause: CauseOfEnd, impactX?: number, impactY?: number): void {
     if (this.s.phase === 'gameover' || this.s.phase === 'dying') return;
     if (cause !== 'escaped' && isInvulnerable(this.s)) return;
     if (this.tryConsumeMoonshineGrace(cause, impactX, impactY)) return;
+    if (this.tryConsumeExtraLife(cause, impactX, impactY)) return;
     this.s.phase = 'dying';
 
     const escaped = cause === 'escaped';
@@ -977,6 +1026,8 @@ export class DiggerGameEngine {
       goldRushTimer: this.s.goldRushTimer,
       moonshineTimer: this.s.moonshineTimer,
       moonshineGrace: this.s.moonshineGrace,
+      extraLives: this.s.extraLives,
+      turboDigTimer: this.s.turboDigTimer,
       graceInvulnTimer: this.s.graceInvulnTimer,
       nauseaTimer: this.s.nauseaTimer,
       enlightenedActive: this.s.enlightenedActive,

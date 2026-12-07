@@ -123,6 +123,8 @@ export interface EngineState {
   goldRushTimer: number;
   moonshineTimer: number;
   moonshineGrace: boolean;
+  extraLives: number;
+  turboDigTimer: number;
   graceInvulnTimer: number;
   nauseaTimer: number;
   currentEnlightenedSeconds: number;
@@ -270,7 +272,11 @@ export function isPickupTileType(type: Tile['type']): type is PickupTileType {
     type === 'lantern_flare' ||
     type === 'bore_bomb' ||
     type === 'moonshine' ||
-    type === 'mushroom'
+    type === 'mushroom' ||
+    type === 'extra_life' ||
+    type === 'turbo_drill' ||
+    type === 'astral_flask' ||
+    type === 'flare_pack'
   );
 }
 
@@ -336,6 +342,8 @@ export function createInitialEngineState(): EngineState {
     goldRushTimer: 0,
     moonshineTimer: 0,
     moonshineGrace: false,
+    extraLives: 0,
+    turboDigTimer: 0,
     graceInvulnTimer: 0,
     nauseaTimer: 0,
     currentEnlightenedSeconds: 0,
@@ -585,6 +593,8 @@ export function buildHudSnapshot(s: EngineState): HudSnapshot {
     goldRushTimer: s.goldRushTimer,
     moonshineTimer: s.moonshineTimer,
     moonshineGrace: s.moonshineGrace,
+    extraLives: s.extraLives,
+    turboDigTimer: s.turboDigTimer,
     nauseaTimer: s.nauseaTimer,
     enlightenedStreakSeconds: s.currentEnlightenedSeconds,
     longestEnlightenedSeconds: s.longestEnlightenedSeconds,

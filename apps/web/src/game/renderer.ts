@@ -2,6 +2,8 @@ import {
   CANVAS_WIDTH,
   GRID_COLS,
   HANGOVER_DURATION,
+  LOOT_ROOM_BUFF_INFO,
+  type LootRoomBuffType,
   PLAYER_WIDTH,
   STRATA_CONFIG,
   TILE_SIZE,
@@ -583,6 +585,7 @@ function renderWorldScene(
   drawTntBlasts(ctx, state);
   drawShockArcs(ctx, state);
   drawRicochetBullets(ctx, state);
+  drawCheckpointRoomSignage(ctx, state, firstRow, lastRow, firstCol, lastCol);
 
   // 11. Floating combat/score popups & escape prompt
   ctx.textAlign = 'center';
@@ -615,5 +618,85 @@ function renderWorldScene(
     ctx.textAlign = 'center';
     ctx.fillText('PRESS [E] TO ESCAPE (1.25x SCORE!)', px, py - 1);
     ctx.restore();
+  }
+}
+
+function drawCheckpointRoomSignage(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  firstRow: number,
+  lastRow: number,
+  firstCol: number,
+  lastCol: number
+): void {
+  const rStart = Math.max(0, firstRow);
+  const rEnd = Math.min(state.rows.length - 1, lastRow);
+  const cStart = Math.max(0, firstCol - 1);
+  const cEnd = Math.min(GRID_COLS - 1, lastCol + 1);
+
+  for (let r = rStart; r <= rEnd; r++) {
+    const row = state.rows[r];
+    if (!row) continue;
+    for (let c = cStart; c <= cEnd; c++) {
+      const tile = row[c];
+      if (!tile || tile.checkpointRoom === undefined) continue;
+
+      const cx = c * TILE_SIZE + TILE_SIZE / 2 - state.cameraX;
+      const topY = r * TILE_SIZE - state.cameraY;
+
+      if (tile.type === 'escape_hatch') {
+        const sealed = Boolean(tile.triggered);
+        const boxW = sealed ? 82 : 94;
+        const boxH = 29;
+        const bx = cx - boxW / 2;
+        const by = topY - boxH - 6;
+
+        ctx.save();
+        ctx.fillStyle = sealed ? 'rgba(15, 23, 42, 0.92)' : 'rgba(6, 78, 59, 0.9)';
+        ctx.strokeStyle = sealed ? 'rgba(248, 113, 113, 0.65)' : 'rgba(52, 211, 153, 0.78)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = sealed ? '#fca5a5' : '#ecfdf5';
+        ctx.font = 'bold 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(sealed ? 'EXIT SEALED' : 'ESCAPE', cx, by + 12);
+        ctx.fillStyle = sealed ? '#94a3b8' : 'rgba(253, 224, 71, 0.72)';
+        ctx.font = '600 8.5px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(sealed ? 'Item claimed' : '1.25x score', cx, by + 23);
+        ctx.restore();
+        continue;
+      }
+
+      if (tile.type in LOOT_ROOM_BUFF_INFO) {
+        const info = LOOT_ROOM_BUFF_INFO[tile.type as LootRoomBuffType];
+        const boxW = 166;
+        const boxH = 30;
+        const bx = cx - boxW / 2;
+        const by = topY - boxH - 10;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(11, 15, 24, 0.94)';
+        ctx.strokeStyle = info.accent;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = info.accent;
+        ctx.font = 'bold 10.5px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(info.title, cx, by + 12.5);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 9.5px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(info.summary, cx, by + 24);
+        ctx.restore();
+      }
+    }
   }
 }

@@ -1,4 +1,10 @@
-import { GRID_COLS, SHOCK_RADIUS_PX, SUB_FULL_MASK, TILE_SIZE } from '../constants';
+import {
+  GRID_COLS,
+  LOOT_ROOM_BUFF_INFO,
+  SHOCK_RADIUS_PX,
+  SUB_FULL_MASK,
+  TILE_SIZE,
+} from '../constants';
 import {
   isBuriedInStratum,
   isEarthTileType,
@@ -27,6 +33,7 @@ import {
   drawGoldSparkle,
   drawGoldVisionGlow,
   drawJackhammerSprite,
+  drawLootBuffSprite,
   drawMoonshineSprite,
   drawMushroomSprite,
   drawPositiveItemGlint,
@@ -1591,22 +1598,42 @@ export function drawTile(
       ctx.restore();
       break;
     }
+
+    case 'extra_life':
+    case 'turbo_drill':
+    case 'astral_flask':
+    case 'flare_pack': {
+      const info = LOOT_ROOM_BUFF_INFO[tile.type];
+      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
+      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const bob = Math.sin(time * 4.5 + x) * 2.5;
+      const cx = x + s / 2;
+      const cy = y + s / 2 + bob - 3;
+
+      ctx.save();
+      if (isGolden) {
+        drawGoldVisionGlow(ctx, cx, cy, time, x + y, glowScale);
+      } else {
+        drawPositiveItemGlint(ctx, cx, cy, time, x + y, info.auraRgb, info.sparkle, 22);
+      }
+      drawLootBuffSprite(ctx, tile.type, cx, cy, time, x + y);
+      ctx.restore();
+      break;
+    }
   }
 
-  // Stone choice pedestal under 200m+ checkpoint chamber items (claim OR escape)
+  // Stone choice altar pedestal under 200m+ Loot Room buff items (plaque renders post-lighting in renderer.ts)
   if (tile.checkpointRoom !== undefined && tile.type !== 'escape_hatch') {
     ctx.save();
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#1e293b';
     ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.roundRect(x + 11, y + s - 8, s - 22, 6, 2);
+    ctx.roundRect(x + 7, y + s - 9, s - 14, 8, 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#fde68a';
-    ctx.font = 'bold 7px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('OR ITEM', x + s / 2, y + 9);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(x + 12, y + s - 7, s - 24, 1.5);
     ctx.restore();
   }
 

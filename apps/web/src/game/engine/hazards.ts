@@ -998,13 +998,7 @@ export function detonateBoreBomb(s: EngineState, _ops: EngineOps, centerRow: num
 
     const t = s.rows[rr]?.[cc];
     if (!t) continue;
-    if (
-      t.type === 'loot' ||
-      t.type === 'sharp_edge' ||
-      t.type === 'lantern_flare' ||
-      t.type === 'moonshine' ||
-      t.type === 'mushroom'
-    ) {
+    if (isPickupTileType(t.type) && t.type !== 'bore_bomb') {
       // Blown free in the blast — render unburied and drop intact to crater bottom
       t.playerDug = true;
       continue;
@@ -1153,10 +1147,9 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
 
       if (
         tileDist <= blastRadiusTiles &&
-        (t.type === 'loot' ||
-          t.type === 'sharp_edge' ||
-          t.type === 'lantern_flare' ||
-          t.type === 'moonshine')
+        isPickupTileType(t.type) &&
+        t.type !== 'mushroom' &&
+        t.type !== 'bore_bomb'
       ) {
         t.playerDug = true;
         continue;

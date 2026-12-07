@@ -2,6 +2,8 @@ import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   GRID_COLS,
+  LOOT_ROOM_BUFF_INFO,
+  type LootRoomBuffType,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   SUB_FULL_MASK,
@@ -21,6 +23,7 @@ import {
   drawBoreChargeSprite,
   drawGoldVisionGlow,
   drawJackhammerSprite,
+  drawLootBuffSprite,
   drawMoonshineSprite,
   drawMushroomSprite,
   drawPositiveItemGlint,
@@ -539,7 +542,11 @@ export function drawGoldVisionBeacons(
         tile.type !== 'lantern_flare' &&
         tile.type !== 'bore_bomb' &&
         tile.type !== 'moonshine' &&
-        tile.type !== 'loot'
+        tile.type !== 'loot' &&
+        tile.type !== 'extra_life' &&
+        tile.type !== 'turbo_drill' &&
+        tile.type !== 'astral_flask' &&
+        tile.type !== 'flare_pack'
       ) {
         continue;
       }
@@ -586,22 +593,31 @@ export function drawFallingPickups(
     if (isGolden) {
       drawGoldVisionGlow(ctx, 0, 0, time, p.x + p.y, glowScale);
     } else if (p.type !== 'mushroom') {
-      const auraRgb =
-        p.type === 'moonshine'
-          ? '52, 211, 153'
-          : p.type === 'bore_bomb'
-          ? '56, 189, 248'
-          : p.type === 'lantern_flare' || p.type === 'sharp_edge'
-          ? '249, 115, 22'
-          : '250, 204, 21';
-      const sparkleColor =
-        p.type === 'moonshine'
-          ? '#d1fae5'
-          : p.type === 'bore_bomb'
-          ? '#e0f2fe'
-          : p.type === 'sharp_edge'
-          ? '#fed7aa'
-          : '#fef9c3';
+      const buffMeta =
+        p.type === 'extra_life' ||
+        p.type === 'turbo_drill' ||
+        p.type === 'astral_flask' ||
+        p.type === 'flare_pack'
+          ? LOOT_ROOM_BUFF_INFO[p.type]
+          : null;
+      const auraRgb = buffMeta
+        ? buffMeta.auraRgb
+        : p.type === 'moonshine'
+        ? '52, 211, 153'
+        : p.type === 'bore_bomb'
+        ? '56, 189, 248'
+        : p.type === 'lantern_flare' || p.type === 'sharp_edge'
+        ? '249, 115, 22'
+        : '250, 204, 21';
+      const sparkleColor = buffMeta
+        ? buffMeta.sparkle
+        : p.type === 'moonshine'
+        ? '#d1fae5'
+        : p.type === 'bore_bomb'
+        ? '#e0f2fe'
+        : p.type === 'sharp_edge'
+        ? '#fed7aa'
+        : '#fef9c3';
       drawPositiveItemGlint(ctx, 0, 0, time, p.x + p.y, auraRgb, sparkleColor, 18);
     }
 
@@ -655,6 +671,13 @@ export function drawFallingPickups(
       drawMoonshineSprite(ctx, 0, 0, isGolden, time, p.y);
     } else if (p.type === 'mushroom') {
       drawMushroomSprite(ctx, 0, 0, 0, time, p.y);
+    } else if (
+      p.type === 'extra_life' ||
+      p.type === 'turbo_drill' ||
+      p.type === 'astral_flask' ||
+      p.type === 'flare_pack'
+    ) {
+      drawLootBuffSprite(ctx, p.type as LootRoomBuffType, 0, 0, time, p.y);
     }
 
     ctx.restore();

@@ -4,6 +4,8 @@ import {
   FLARE_BLIND_DURATION,
   GOLD_RUSH_DURATION,
   HANGOVER_DURATION,
+  LOOT_ROOM_TURBO_DURATION,
+  MAX_EXTRA_LIVES,
   MAX_STORED_FLARES,
   MOONSHINE_DURATION,
   NAUSEA_DURATION,
@@ -165,7 +167,16 @@ function buildActiveEffectBars(
     }
   }
 
-  if (hud.sharpEdgeTimer > 0) {
+  if (hud.turboDigTimer > 0) {
+    bars.push({
+      id: 'turbo_drill',
+      label: 'TURBO AUGER',
+      timeText: `${hud.turboDigTimer.toFixed(1)}s`,
+      pct: clampPct(hud.turboDigTimer, LOOT_ROOM_TURBO_DURATION),
+      color: '#bae6fd',
+      fill: '#0284c7',
+    });
+  } else if (hud.sharpEdgeTimer > 0) {
     const sharpMax = hud.goldRushTimer > 0 ? GOLD_RUSH_DURATION : SHARP_EDGE_DURATION;
     bars.push({
       id: 'sharp_edge',
@@ -373,6 +384,14 @@ export function FloatingHudBar({
             <div className="hud-pill">
               <strong style={{ color: '#fbbf24' }}>{hud.depthMeters}m</strong>
               <span className="hud-pill-stratum">{hud.stratumLabel}</span>
+              {hud.extraLives > 0 && (
+                <span
+                  className="hud-lives-badge"
+                  title={`Extra Lives: ${hud.extraLives}/${MAX_EXTRA_LIVES} (survive fatal hits)`}
+                >
+                  1-UP {hud.extraLives}/{MAX_EXTRA_LIVES}
+                </span>
+              )}
             </div>
           </div>
         </div>

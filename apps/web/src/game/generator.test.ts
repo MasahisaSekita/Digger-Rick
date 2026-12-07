@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHECKPOINT_INTERVAL_ROWS,
   GRID_COLS,
+  LOOT_ROOM_BUFF_TYPES,
   SUB_FULL_MASK,
   SUB_SIZE,
   SURFACE_GROUND_ROW,
@@ -72,17 +73,15 @@ describe('WorldGenerator', () => {
     );
     expect(hasSecondHatch).toBe(true);
 
-    const chamberItems = firstCheckpointWindow
-      .flat()
-      .filter((tile) => tile.checkpointRoom === CHECKPOINT_INTERVAL_ROWS && tile.type !== 'escape_hatch');
-    expect(chamberItems).toHaveLength(1);
-    expect(['moonshine', 'sharp_edge', 'lantern_flare']).toContain(chamberItems[0]?.type);
+    const midCol = Math.floor(GRID_COLS / 2);
+    const farHatchCol = GRID_COLS - 3;
+    expect(firstCheckpointWindow[1]?.[farHatchCol]?.type).toBe('escape_hatch');
+    expect(firstCheckpointWindow[1]?.[farHatchCol]?.checkpointRoom).toBe(CHECKPOINT_INTERVAL_ROWS);
 
-    const itemCol = firstCheckpointWindow[1]?.findIndex(
-      (tile) => tile.checkpointRoom === CHECKPOINT_INTERVAL_ROWS && tile.type !== 'escape_hatch'
-    );
-    expect(itemCol).toBeGreaterThan(0);
-    expect(firstCheckpointWindow[0]?.[itemCol!]?.type).toBe('crypt_brick');
+    const centerTile = firstCheckpointWindow[1]?.[midCol];
+    expect(centerTile?.checkpointRoom).toBe(CHECKPOINT_INTERVAL_ROWS);
+    expect(LOOT_ROOM_BUFF_TYPES).toContain(centerTile?.type);
+    expect(firstCheckpointWindow[0]?.[midCol]?.type).toBe('crypt_brick');
   });
 
   it('carves diagonal/circular sub-cells cleanly while preserving untouched corners', () => {
@@ -420,9 +419,13 @@ describe('WorldGenerator', () => {
     ];
 
     expect(rows).toHaveLength(220);
-    // Row 203 (r1 of checkpoint chamber) must still contain escape hatches and flares
+    // Row 203 (r1 of checkpoint chamber) must still contain escape hatch and buff pedestal
     expect(rows[203].some((t) => t.type === 'escape_hatch')).toBe(true);
-    expect(rows[203].some((t) => t.type === 'lantern_flare')).toBe(true);
+    expect(
+      rows[203].some((t) =>
+        LOOT_ROOM_BUFF_TYPES.includes(t.type as (typeof LOOT_ROOM_BUFF_TYPES)[number])
+      )
+    ).toBe(true);
     // Row 204 (r2 floor) must still contain crypt_brick anchors
     expect(rows[204].some((t) => t.type === 'crypt_brick')).toBe(true);
 

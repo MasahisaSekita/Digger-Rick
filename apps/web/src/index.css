@@ -2019,6 +2019,20 @@ kbd {
   color: #fbbf24;
 }
 
+.hud-lives-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
 @keyframes auth-progress-slide {
   0% {
     transform: translateX(-110%);

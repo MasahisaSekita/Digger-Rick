@@ -35,6 +35,10 @@ const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   bounce_cap: 23,
   tar_oil: 24,
   shock_relic: 25,
+  extra_life: 26,
+  turbo_drill: 27,
+  astral_flask: 28,
+  flare_pack: 29,
 };
 
 interface TerrainChunkEntry {

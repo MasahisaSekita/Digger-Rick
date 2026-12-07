@@ -22,6 +22,52 @@ export const SURFACE_GROUND_ROW = 3;
 export const MOB_ALERT_DEPTH_METERS = 7;
 export const CHECKPOINT_INTERVAL_ROWS = 200; // 200m, 400m, 600m...
 export const ESCAPE_SCORE_MULTIPLIER = 1.25;
+export const MAX_EXTRA_LIVES = 2;
+export const LOOT_ROOM_TURBO_DURATION = 18;
+export const LOOT_ROOM_ENLIGHTENED_DURATION = 15;
+
+export type LootRoomBuffType = 'extra_life' | 'turbo_drill' | 'astral_flask' | 'flare_pack';
+
+export const LOOT_ROOM_BUFF_TYPES: readonly LootRoomBuffType[] = [
+  'extra_life',
+  'turbo_drill',
+  'astral_flask',
+  'flare_pack',
+];
+
+export const LOOT_ROOM_BUFF_INFO: Record<
+  LootRoomBuffType,
+  { title: string; summary: string; accent: string; auraRgb: string; sparkle: string }
+> = {
+  extra_life: {
+    title: 'SPARE LIFE',
+    summary: 'Survive 1 fatal hit (max 2)',
+    accent: '#34d399',
+    auraRgb: '52, 211, 153',
+    sparkle: '#d1fae5',
+  },
+  turbo_drill: {
+    title: 'TURBO AUGER',
+    summary: 'Super dig speed for 18s',
+    accent: '#38bdf8',
+    auraRgb: '56, 189, 248',
+    sparkle: '#e0f2fe',
+  },
+  astral_flask: {
+    title: 'TRANCE BREW',
+    summary: '15s Enlightened surge',
+    accent: '#e879f9',
+    auraRgb: '232, 121, 249',
+    sparkle: '#fae8ff',
+  },
+  flare_pack: {
+    title: 'FLARE CACHE',
+    summary: 'Max flares + Full Gold bar',
+    accent: '#fbbf24',
+    auraRgb: '251, 191, 36',
+    sparkle: '#fef9c3',
+  },
+};
 
 export const PLAYER_WIDTH = 28;
 export const PLAYER_HEIGHT = 36;

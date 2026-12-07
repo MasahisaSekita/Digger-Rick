@@ -65,6 +65,8 @@ const INITIAL_HUD: HudSnapshot = {
   storedFlares: 0,
   moonshineTimer: 0,
   moonshineGrace: false,
+  extraLives: 0,
+  turboDigTimer: 0,
   nauseaTimer: 0,
   enlightenedStreakSeconds: 0,
   longestEnlightenedSeconds: 0,

@@ -2,6 +2,7 @@ import {
   CHECKPOINT_INTERVAL_ROWS,
   CYCLING_DEEP_STRATA,
   GRID_COLS,
+  LOOT_ROOM_BUFF_TYPES,
   MUSHROOM_SPAWN_RATES,
   SUB_FULL_MASK,
   SUB_RES,
@@ -41,7 +42,11 @@ export function isSolidTile(type: TileType): boolean {
     type !== 'bore_bomb' &&
     type !== 'moonshine' &&
     type !== 'mushroom' &&
-    type !== 'bounce_cap'
+    type !== 'bounce_cap' &&
+    type !== 'extra_life' &&
+    type !== 'turbo_drill' &&
+    type !== 'astral_flask' &&
+    type !== 'flare_pack'
   );
 }
 
@@ -120,7 +125,11 @@ export function isBuriedCollectible(
     tile.type !== 'lantern_flare' &&
     tile.type !== 'bore_bomb' &&
     tile.type !== 'moonshine' &&
-    tile.type !== 'mushroom'
+    tile.type !== 'mushroom' &&
+    tile.type !== 'extra_life' &&
+    tile.type !== 'turbo_drill' &&
+    tile.type !== 'astral_flask' &&
+    tile.type !== 'flare_pack'
   ) {
     return false;
   }
@@ -492,6 +501,10 @@ export function createTile(type: TileType, rng: RngFn = Math.random): Tile {
     case 'moonshine':
     case 'mushroom':
     case 'bounce_cap':
+    case 'extra_life':
+    case 'turbo_drill':
+    case 'astral_flask':
+    case 'flare_pack':
       return { type, hp: 0, maxHp: 0, variant };
     case 'dirt':
       return { type, hp: 1, maxHp: 1, variant, subMask: SUB_FULL_MASK };
@@ -1543,19 +1556,17 @@ export class WorldGenerator {
 
   private buildCheckpointChamber(depthRow: number): Tile[][] {
     const mid = Math.floor(GRID_COLS / 2);
-    const leftHatchCol = Math.max(2, Math.floor(GRID_COLS * 0.22));
-    const rightItemCol = Math.min(GRID_COLS - 3, GRID_COLS - 1 - leftHatchCol);
+    const farHatchCol = GRID_COLS - 3;
     for (const state of this.laneStates) {
       state.rowsSinceFlare = 0;
     }
 
-    const itemRoll = this.rng();
-    const chamberItem: TileType =
-      itemRoll < 0.4 ? 'moonshine' : itemRoll < 0.75 ? 'sharp_edge' : 'lantern_flare';
+    const chamberBuff =
+      LOOT_ROOM_BUFF_TYPES[Math.floor(this.rng() * LOOT_ROOM_BUFF_TYPES.length) % LOOT_ROOM_BUFF_TYPES.length];
 
     const r0 = Array.from({ length: GRID_COLS }, (_, col) => {
-      // Protective brick awning above the item pedestal so Rick never lands on it blind
-      if (col === 0 || col === GRID_COLS - 1 || col === rightItemCol) {
+      // Protective brick awning above the center pedestal so Rick never lands on it blind
+      if (col === 0 || col === GRID_COLS - 1 || col === mid) {
         return createTile('crypt_brick', this.rng);
       }
       return createTile('empty', this.rng);
@@ -1563,24 +1574,23 @@ export class WorldGenerator {
 
     const r1 = Array.from({ length: GRID_COLS }, (_, col) => {
       if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
-      if (col === leftHatchCol) {
-        return { ...createTile('escape_hatch', this.rng), checkpointRoom: depthRow };
+      if (col === mid) {
+        return { ...createTile(chamberBuff, this.rng), checkpointRoom: depthRow };
       }
-      if (col === rightItemCol) {
-        return { ...createTile(chamberItem, this.rng), checkpointRoom: depthRow };
+      if (col === farHatchCol) {
+        return { ...createTile('escape_hatch', this.rng), checkpointRoom: depthRow };
       }
       return createTile('empty', this.rng);
     });
 
     const r2 = Array.from({ length: GRID_COLS }, (_, col) => {
-      const inLeftDrop = col >= leftHatchCol + 2 && col <= leftHatchCol + 3;
-      const inMidDrop = col >= mid - 1 && col <= mid + 1;
-      const inRightDrop = (col >= rightItemCol - 3 && col <= rightItemCol - 2) || col === rightItemCol + 1;
-      if (inLeftDrop || inMidDrop || inRightDrop) return createTile('dirt', this.rng);
+      const inLeftDrop = (col >= 5 && col <= 7) || (col >= 11 && col <= 12);
+      const inRightDrop = (col >= 18 && col <= 19) || (col >= 23 && col <= 25);
+      if (inLeftDrop || inRightDrop) return createTile('dirt', this.rng);
       return createTile('crypt_brick', this.rng);
     });
 
-    this.pathCol = mid;
+    this.pathCol = mid - 3;
     return [r0, r1, r2];
   }
 

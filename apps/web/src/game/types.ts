@@ -52,7 +52,11 @@ export type TileType =
   | 'mushroom'
   | 'bounce_cap'
   | 'tar_oil'
-  | 'shock_relic';
+  | 'shock_relic'
+  | 'extra_life'
+  | 'turbo_drill'
+  | 'astral_flask'
+  | 'flare_pack';
 
 export type TileDecorKind =
   | 'saddam_head'
@@ -204,6 +208,8 @@ export interface HudSnapshot {
   goldRushTimer: number; // >0 when active
   moonshineTimer: number; // >0 when Moonshine fast dig is active
   moonshineGrace: boolean; // true while Moonshine 1-hit shield is intact
+  extraLives: number; // banked 1-Up rescues from Loot Rooms (0..2)
+  turboDigTimer: number; // >0 when Turbo Auger overdrive digging is active
   nauseaTimer: number; // >0 when dizzy from mushrooms
   enlightenedStreakSeconds: number; // active continuous Moonshine + Mushroom streak
   longestEnlightenedSeconds: number; // longest Enlightened streak in this run
@@ -252,7 +258,11 @@ export type PickupTileType =
   | 'bore_bomb'
   | 'moonshine'
   | 'mushroom'
-  | 'bounce_cap';
+  | 'bounce_cap'
+  | 'extra_life'
+  | 'turbo_drill'
+  | 'astral_flask'
+  | 'flare_pack';
 
 export interface FallingPickup {
   type: PickupTileType;
@@ -436,6 +446,8 @@ export interface RenderState {
   goldRushTimer: number;
   moonshineTimer: number;
   moonshineGrace: boolean;
+  extraLives: number;
+  turboDigTimer: number;
   graceInvulnTimer: number;
   nauseaTimer: number;
   enlightenedActive: boolean;
