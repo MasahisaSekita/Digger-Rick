@@ -571,6 +571,8 @@ export default function App() {
       engine.detach();
       engineRef.current = null;
     };
+    // Engine mounts once; resize updates are handled by the dedicated viewport effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

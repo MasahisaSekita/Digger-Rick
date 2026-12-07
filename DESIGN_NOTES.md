@@ -71,7 +71,7 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 - **2 MB Browser Cap:** The shipped web game (`apps/web/dist`) should try to **never exceed 2 MB** total in the browser, keeping initial load instant and CloudFront/S3 Free Tier bandwidth usage minimal. Favor procedural Canvas/Web Audio generation, keep JS lean (code-split non-essential UI if needed), and avoid shipping heavy unoptimized media/assets.
 
 ## Backend Stack Direction Note
-- **Spring Boot over .NET for Phase 2 (`apps/api`):** The Phase 2 backend is currently leaning toward **Spring Boot (Java)** instead of ASP.NET Core (`.NET`), since `.NET` will be used separately for a planned future **Godot-powered** game project.
+- **Spring Boot for Phase 2 (`apps/api`):** The Phase 2 backend is built on **Spring Boot (Java 21)** instead of ASP.NET Core (`.NET`), reserving `.NET` for a planned future **Godot-powered** game project.
 
 ## Rendering Polish Notes
 - **Internal 2×2 Diagonal Corners & Airy Items:** Fixed concave corner fillets (`drawTunnelCornerFillets`, `drawSubCellEarth`) so wedges only bridge true L-shaped interior corners (where the diagonal neighbor sub-cell is also solid), preventing opposing wedges from pinching across `2×2` diagonal gaps or sticking out beside airy tiles like `bounce_cap` and open floor pickups (`isBuriedInStratum`). Still worth keeping an eye on adjacent mixed-material diagonal blocks for any subtle rim-junction smoothing needed later.
