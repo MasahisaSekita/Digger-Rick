@@ -23,6 +23,7 @@ Game balance is built around alternating between two distinct, high-contrast gam
 - Keep **Enlightened** and **Gold Rush** impactful and chainable once rolling, without making them so effortless to maintain forever that stored flares lose value.
 - Scale deep-zone Hit Squad pressure so that surviving "down" phases at high depth genuinely rewards carrying `1–2` flares out of each Hot Streak.
 - Keep normal shovel digging streamlined (full power swing on directional movement/aim) so players focus cognitive load during Normal phases on routing, hazard dodging, and flare timing.
+- **Spare Lives vs. Hit Squad Lethality:** Runs start with `1` spare life (capped at `2` via Loot Rooms), triggering a brief `0.65s` hit-stop heart-break animation and progressively bruised HUD portrait on lethal hazards. However, getting caught directly by the rappelling **Mafia Hit Squad** ends the run immediately (bypassing spare lives and Moonshine Grace).
 
 ## Spawn Rate Tuning Reference (Mushrooms)
 
@@ -37,33 +38,31 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 | `ancient_ruins` | `0.6%` (`0.006`, `roll >= 0.994`) | `2.2%` (`0.022`, `roll >= 0.978`) |
 | `hollow_earth` | `1.5%` (`0.015`, `roll >= 0.985`) | `5.5%` (`0.055`, `roll >= 0.945`) |
 | `infernal_core` | `0.4%` (`0.004`, `roll >= 0.996`) | `1.5%` (`0.015`, `roll >= 0.985`) |
+| `flesh_abyss` | `0.7%` (`0.007`, `roll >= 0.993`) | `2.4%` (`0.024`, `roll >= 0.976`) |
+| `alien_station` | `0.4%` (`0.004`, `roll >= 0.996`) | `1.5%` (`0.015`, `roll >= 0.985`) |
 
-- `low` restores the original `e9de1df` rarity (plus proportionally scaled deep biomes from `4e7089c`).
+- `low` restores the original `e9de1df` rarity (plus proportionally scaled deep biomes).
 - `high` preserves the boosted `88b8962` / `4e7089c` rates for fast Enlightened chaining.
 
-## Planned Future Features (Not Yet Implemented)
-1. **1 Unique Block per Biome (Partially Implemented):** Give each stratum a signature interactive/environmental tile beyond its base earth block (still need unique blocks for Topsoil, Clay & Mains, Crypts, Bedrock, and additional biomes beyond Hollow Earth's `bounce_cap`):
-   - **Infernal Core (Hell) — Oil / Tar Block (Implemented):** Heavy tar-splatter vision blind even while Enlightened; TNT blasts ignite nearby exposed block surfaces with lethal fire without destroying those blocks (Bore Charges blast it cleanly).
-   - **Ancient Ruins — Geared Shock Machine / Relic (Implemented):** Clockwork brass-gear relic that winds up when touched and shocks/freezes Rick in range unless Enlightened or in Gold Rush.
-2. **Biome-Specific Roaming Monsters (Expanding Giant Worm):** Expand the tunneling Giant Worm boss/chaser concept into unique roaming monsters tailored to different biomes that stalk, patrol, or ambush Digger Rick underground.
-3. **Opening Cutscene:** Expand the surface mobster confrontation into a dedicated animated opening cutscene before digging begins.
-4. **Improved Death Visuals:** Upgrade in-canvas death animations and Game Over cause visuals for more impact and polish.
-5. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop:** Arcade progression unlocks (cosmetic hats / light perks tied to stats milestones like deep depth, Enlightened streaks, and escapes) plus a seeded Daily Drop mode.
-6. **Buried Structures & Open Biomes / Caverns:**
-   - Embedded visual/structural silhouettes while digging through earth (e.g. buried stone building outlines and columns framed inside contrasting softer earth in Ancient Ruins so you discover shapes naturally as you dig without changing digging feel).
-   - Giant fossilized skeleton structures and larger open subterranean caverns—especially in Hollow Earth, including full open cavern chambers featuring subterranean trees and giant mushrooms (both spawning generous clusters of collectible shrooms).
-7. **More Biomes:** Expand the underground progression and deep-cycle pool with additional distinct strata beyond the current 7 zones:
-   - **Flesh / Body-Horror ("MeatCanyon ARG"-style) Biome:** Uncanny, grotesque fleshy subterranean organic biome inspired by surreal horror/MeatCanyon ARG aesthetics.
-   - **Secret Underground Alien / Lizard-People Station:** A sleek, sterile sci-fi subterranean complex full of lizard people, structured as deliberate metallic corridors and small connected rooms—packed with way more pipes, conduits, and machinery in normal generation rather than traditional rough-dug earth/cavern generation.
-8. **Terraria-Style Varied Terrain & Loot Pockets:** Add organic multi-material terrain layering and occasional natural open pockets/chambers scattered through the earth with loot, pickups, or props lying inside.
-9. **Unique & Funny Biome Environmental Props / Easter Eggs:** Add a ton more distinct, humorous static details that randomly appear as you dig through each zone:
-   - **Infernal Core (Hell):** Buried/background gag scenes like someone comically being tormented, glowing chalk/brimstone pentagrams, etc.
-   - **Ancient Ruins:** Brainstorm unique humorous/curious buried relics, statues, murals, or trapped/forgotten temple gags specific to the ruins.
-10. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches). Hold off until core gameplay settles, since the game is changing rapidly right now.
-11. **Escape Doors / Hatches Rework (Loot Room & Buffs):** Rework exit doors into **Loot Rooms**—entering a door should **never end the run**. Instead, opening a door leads into a loot room that grants the player a meaningful run buff—such as a **1-Up style extra life** (surviving a lethal hit without dying), **temporarily increased digging speed**, **temporarily extended Enlightened duration**, or similar rewards/resupplies—and lets the run continue downward.
-12. **Stompable / Crushable Underground Critters & Wildlife:** Populate tunnels and open caverns across biomes with general underground wildlife—like burrowing moles in earthy strata, cavern critters in Hollow Earth, beetles, etc.—that scuttle around and can be bug-stomped / crumped to bits when Rick drops onto them.
-13. **Boss Fights:** Eventually add full boss fight encounters during runs (e.g., milestone depth / biome guardians or escalated Hit Squad / monster boss battles).
-14. **Breakable Brick Vaults Rework:** Turn Brick Vaults into **rare, high-value** diggable structures (not overly common; reinforced brick walls that take noticeably longer than normal earth to breach) containing a large pile of gold alongside both a **Mushroom** and **Moonshine** (rewarding the extra dig time with big score + a guaranteed Enlightened combo).
+## Planned Future Features (Not Yet Implemented / Partial)
+1. **1 Unique Block per Biome (Partially Implemented):** Signature interactive/environmental tiles beyond each stratum's base earth block:
+   - **Still needed:** Unique signature blocks for **Topsoil**, **Clay & Mains**, **Crypts**, and **Bedrock**.
+   - *(Already implemented: Hollow Earth `bounce_cap`, Infernal Core `tar_oil`, Ancient Ruins `shock_relic`, Flesh Abyss `bile_acid`, and Alien Station `station_alloy` circuit/machinery tiles.)*
+2. **Biome-Specific Roaming Monsters (Expanding Giant Worm):** Expand the tunneling Giant Worm boss/chaser concept into hostile roaming monsters tailored to different biomes that stalk, patrol, or ambush Digger Rick underground (beyond current ambient critters and fleeing Lizard Men).
+3. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop (Partially Implemented):** Add arcade progression unlocks (cosmetic hats / light perks tied to lifetime milestones like deep depth, Enlightened streaks, and escapes) and a seeded **Daily Drop** gameplay mode *(the `daily` leaderboard filter already exists in the API & `SocialPanel`, but runs aren't daily-seeded yet)*.
+4. **Terraria-Style Varied Terrain & Loot Pockets (Partially Implemented):** Strata currently blend adjacent earth types alongside vaults, caverns, and gag chambers; still room for richer multi-material vein layering and frequent small natural open pockets stuffed with loot/pickups scattered through normal earth.
+5. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches / Loot Rooms).
+6. **Boss Fights:** Full boss encounters during runs (e.g., milestone depth / biome guardians or escalated Hit Squad / monster battles).
+
+## Implemented Features (Moved from Roadmap)
+- **Opening Cutscene:** Dedicated 4-beat animated `IntroSlideshow` establishing the surface mobster confrontation before digging begins.
+- **Improved Death Visuals:** Dedicated `DeathIllustration` artwork per cause of death alongside in-canvas death sequences and the `0.65s` 1-UP heart-break hit-stop + progressively beat-up HUD portrait (`0 / 1 / 2` spare lives).
+- **Buried Structures, Fossils & Open Biomes / Caverns:** Embedded structures & silhouettes (`ruins_temple`, `ruins_library`, fossils, organs), giant kaiju ribcage vaults, Hollow Earth tree & giant-mushroom shroom caverns, and compact man-made temple/library halls in Ancient Ruins.
+- **Additional Deep Biomes (`flesh_abyss` & `alien_station`):** Surreal MeatCanyon-inspired **Flesh Abyss** biome (`flesh_mass`, blinking `flesh_eye`, `bile_acid`, organ structures) and sterile subterranean **Alien / Lizard-People Station** (`station_alloy` modular corridors, pipes, and Lizard Folk that panic and sprint away with sweat droplets when facing Rick on the same horizontal Y axis).
+- **Biome Environmental Props & Easter Eggs:** Saddam hiding spot, Pompeii/Vesuvius ash cast, Hell glowing brimstone pentagrams & pitchfork imp chalk sketches, Ancient Ruins murals, golden hand trap, bookshelves, lecterns, and flickering braziers.
+- **Escape Hatches & Checkpoint Loot Rooms:** Reaching a checkpoint chamber presents one of four centered run buffs (`SPARE LIFE` capped at `2`, `TURBO AUGER` `20s` super dig + unbreakable/bedrock breaching even while sober, `TRANCE BREW` `15s` Enlightened surge, `EQUIPMENT CACHE` max flares + full Gold Rush bar + drill) plus an **Escape** hatch on the far side (`1.25x` run score multiplier; sealing once you claim the center buff).
+- **Crushable Underground Critters & Wildlife:** 9 biome-specific scuttling critters (`mole`, `sewer_rat`, `scarab`, `rock_crab`, `clockwork_bug`, `glow_grub`, `magma_imp`, `flesh_maggot`, `lizard_drone`) plus drop-stompable ("CRUMPED!") station Lizard Scientists & Security.
+- **Breakable Brick Vaults:** Rare reinforced `vault_brick` bunkers (`185m+`) housing a `vault_chest` (`+50%` Gold Rush charge + big score) alongside guaranteed **Moonshine** + **Mushroom**.
 
 ## Tentative / Under Consideration (Unsure)
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
