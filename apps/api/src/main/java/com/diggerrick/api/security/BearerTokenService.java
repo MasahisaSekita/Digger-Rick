@@ -13,6 +13,9 @@ import java.util.Map;
 import java.util.Optional;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 /** Issues and verifies HMAC-SHA256 signed bearer auth tokens and anti-cheat run session tokens. */
@@ -32,12 +35,25 @@ public class BearerTokenService {
   private final ObjectMapper objectMapper;
 
   public BearerTokenService(ApiProperties properties, ObjectMapper objectMapper) {
+    this(properties, objectMapper, null);
+  }
+
+  @Autowired
+  public BearerTokenService(
+      ApiProperties properties, ObjectMapper objectMapper, Environment environment) {
     this.objectMapper = objectMapper;
     this.ttlSeconds = properties.auth().tokenTtlSeconds();
 
     String configured = properties.auth().tokenSecret();
-    if (configured != null && configured.length() >= 32) {
+    boolean isAwsProfile =
+        environment != null && environment.acceptsProfiles(Profiles.of("aws"));
+
+    if (configured != null && !configured.isBlank() && configured.length() >= 32) {
       this.secretKeyBytes = configured.getBytes(StandardCharsets.UTF_8);
+    } else if (isAwsProfile) {
+      throw new IllegalStateException(
+          "DIGGER_AUTH_SECRET (digger.auth.token-secret) must be configured with at least 32"
+              + " characters when the 'aws' profile is active");
     } else {
       byte[] ephemeral = new byte[32];
       new SecureRandom().nextBytes(ephemeral);

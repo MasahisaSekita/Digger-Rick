@@ -77,7 +77,10 @@ public class AuthService {
     UserAccount account =
         new UserAccount(
             userId, usernameLower, rawUsername, displayName, passwordHash, Instant.now());
-    userAccountRepository.save(account);
+    if (!userAccountRepository.createIfAbsent(account)) {
+      throw new ApiException(
+          HttpStatus.CONFLICT, "USERNAME_TAKEN", "Username is already taken");
+    }
 
     PlayerProfile profile = profileService.createForSignup(userId, rawUsername, displayName);
     String token = tokenService.issueToken(userId, profile.getDisplayName());

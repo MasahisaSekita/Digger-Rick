@@ -32,6 +32,7 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.DeleteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.DeleteRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
@@ -536,14 +537,33 @@ class DynamoUserAccountRepository implements UserAccountRepository {
     client.putItem(
         PutItemRequest.builder()
             .tableName(tableName)
-            .item(
-                Map.of(
-                    "PK", DynamoDbConfig.s("ACCT#USER#" + account.usernameLower()),
-                    "SK", DynamoDbConfig.s("META"),
-                    "GSI1PK", DynamoDbConfig.s("ACCT#UID#" + account.userId()),
-                    "GSI1SK", DynamoDbConfig.s("META"),
-                    "payload", DynamoDbConfig.s(payload)))
+            .item(accountItem(account, payload))
             .build());
     return account;
+  }
+
+  @Override
+  public boolean createIfAbsent(UserAccount account) {
+    String payload = DynamoDbConfig.serialize(mapper, account);
+    try {
+      client.putItem(
+          PutItemRequest.builder()
+              .tableName(tableName)
+              .item(accountItem(account, payload))
+              .conditionExpression("attribute_not_exists(PK)")
+              .build());
+      return true;
+    } catch (ConditionalCheckFailedException ex) {
+      return false;
+    }
+  }
+
+  private static Map<String, AttributeValue> accountItem(UserAccount account, String payload) {
+    return Map.of(
+        "PK", DynamoDbConfig.s("ACCT#USER#" + account.usernameLower()),
+        "SK", DynamoDbConfig.s("META"),
+        "GSI1PK", DynamoDbConfig.s("ACCT#UID#" + account.userId()),
+        "GSI1SK", DynamoDbConfig.s("META"),
+        "payload", DynamoDbConfig.s(payload));
   }
 }
