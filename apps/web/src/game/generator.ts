@@ -829,19 +829,20 @@ export class WorldGenerator {
       }
 
       // Open subterranean caverns: tree/mushroom caverns in Hollow Earth, ribcage caverns,
-      // and open chambers in Crypts / Bedrock / Ancient Ruins / Infernal Core / Flesh Abyss
+      // man-made temple/library chambers in Ancient Ruins, and open chambers in deep zones
       const isHollowCavern = activeStratum === 'hollow_earth';
       const isFleshAbyss = activeStratum === 'flesh_abyss';
+      const isAncientRuins = activeStratum === 'ancient_ruins';
       const supportsOpenCavern =
         isHollowCavern ||
         isFleshAbyss ||
-        activeStratum === 'ancient_ruins' ||
+        isAncientRuins ||
         activeStratum === 'bedrock' ||
         activeStratum === 'crypts' ||
         activeStratum === 'infernal_core';
-      const cavernMinGap = isFleshAbyss ? 18 : isHollowCavern ? 22 : 40;
-      const cavernMaxGap = isFleshAbyss ? 28 : isHollowCavern ? 32 : 60;
-      const cavernChance = isFleshAbyss ? 0.34 : isHollowCavern ? 0.24 : 0.16;
+      const cavernMinGap = isAncientRuins || isFleshAbyss ? 18 : isHollowCavern ? 22 : 40;
+      const cavernMaxGap = isAncientRuins || isFleshAbyss ? 28 : isHollowCavern ? 32 : 60;
+      const cavernChance = isAncientRuins || isFleshAbyss ? 0.34 : isHollowCavern ? 0.24 : 0.16;
       if (
         supportsOpenCavern &&
         depthRow >= 95 &&
@@ -858,18 +859,18 @@ export class WorldGenerator {
         continue;
       }
 
-      // Buried structures & embedded silhouettes (Ancient Ruins columns/temples, Giant Fossils, Saddam, Nether Portal, Internal Organs)
+      // Buried structures & embedded silhouettes (Ancient Ruins temples/libraries, Giant Fossils, Saddam, Nether Portal, Internal Organs)
       const supportsStructure =
         activeStratum === 'clay_mains' ||
         activeStratum === 'crypts' ||
         activeStratum === 'bedrock' ||
-        activeStratum === 'ancient_ruins' ||
+        isAncientRuins ||
         activeStratum === 'hollow_earth' ||
         activeStratum === 'infernal_core' ||
         isFleshAbyss;
-      const structMinGap = isFleshAbyss ? 14 : 22;
-      const structMaxGap = isFleshAbyss ? 22 : 32;
-      const structChance = isFleshAbyss ? 0.34 : 0.24;
+      const structMinGap = isAncientRuins ? 13 : isFleshAbyss ? 14 : 22;
+      const structMaxGap = isAncientRuins ? 21 : isFleshAbyss ? 22 : 32;
+      const structChance = isAncientRuins ? 0.36 : isFleshAbyss ? 0.34 : 0.24;
       if (
         supportsStructure &&
         depthRow >= 24 &&
@@ -1824,17 +1825,22 @@ export class WorldGenerator {
         default:
           return pickTag([
             'ruins_temple',
+            'ruins_library',
+            'ruins_library',
             'ruins_temple',
-            'fossil_skeleton',
-            'vesuvius',
             'ruins_mural',
             'ruins_free_gold',
+            'vesuvius',
+            'fossil_skeleton',
           ]);
       }
     })();
 
     const structWidth =
-      tag === 'ruins_temple' || tag === 'organ_stomach' || tag === 'organ_intestine'
+      tag === 'ruins_temple' ||
+      tag === 'ruins_library' ||
+      tag === 'organ_stomach' ||
+      tag === 'organ_intestine'
         ? 6
         : tag === 'fossil_skeleton' || tag === 'organ_heart' || tag === 'organ_lung'
         ? 5
@@ -1899,6 +1905,31 @@ export class WorldGenerator {
       grid[1][sc + 3] = withDecor('ruin_stone', 'ruins_mural_r');
       grid[2][sc + 2] = createTile(this.rng() < 0.28 ? 'moonshine' : 'loot', this.rng);
       grid[2][sc + 3] = createTile('dirt', this.rng);
+      return finalizeStructureRows(grid);
+    }
+
+    // 1b. Buried Ancient Ruins Archive / Library Silhouette (6x5): stone bookshelves & rune lectern sealed in soft clay
+    if (tag === 'ruins_library') {
+      const grid = Array.from({ length: 5 }, (_, i) => makeFillRow(startRowIndex + i));
+      for (let dr = 0; dr < 5; dr++) {
+        for (let dc = 0; dc < 6; dc++) {
+          grid[dr][sc + dc] = createTile('clay', this.rng);
+        }
+      }
+      for (let dc = 1; dc <= 4; dc++) {
+        grid[0][sc + dc] = withDecor('ruin_stone', 'ruins_lintel');
+        grid[4][sc + dc] = withDecor('ruin_stone', 'ruins_lintel');
+      }
+      for (let dr = 1; dr <= 3; dr++) {
+        grid[dr][sc + 1] = withDecor('ruin_stone', 'ruins_column');
+        grid[dr][sc + 4] = withDecor('ruin_stone', 'ruins_column');
+      }
+      grid[1][sc + 2] = withDecor('ruin_stone', 'ruins_bookshelf');
+      grid[1][sc + 3] = withDecor('ruin_stone', 'ruins_bookshelf');
+      grid[2][sc + 2] = withDecor('clay', 'ruins_lectern');
+      grid[2][sc + 3] = createTile(this.rng() < 0.3 ? 'moonshine' : 'loot', this.rng);
+      grid[3][sc + 2] = createTile('loot', this.rng);
+      grid[3][sc + 3] = createTile('dirt', this.rng);
       return finalizeStructureRows(grid);
     }
 
@@ -2103,11 +2134,17 @@ export class WorldGenerator {
     const ribcageChance =
       stratum === 'infernal_core' || stratum === 'flesh_abyss'
         ? 1
+        : stratum === 'ancient_ruins'
+        ? 0.14
         : stratum === 'hollow_earth'
         ? 0.28
         : 0.5;
     if (this.rng() < ribcageChance) {
       return this.buildRibcageCavern(stratum, startRowIndex, goldRushActive);
+    }
+
+    if (stratum === 'ancient_ruins') {
+      return this.buildAncientRuinsCavern(startRowIndex, goldRushActive);
     }
 
     if (stratum === 'hollow_earth') {
@@ -2255,11 +2292,7 @@ export class WorldGenerator {
     const midC = Math.floor((leftCol + rightCol) / 2);
     grid[2][leftCol + 1] = createTile('coffin', this.rng);
     grid[2][midC] = createTile('loot', this.rng);
-    if (stratum === 'ancient_ruins') {
-      grid[2][rightCol - 1] = createTile(this.rng() < 0.45 ? 'mushroom' : 'loot', this.rng);
-      grid[0][leftCol] = withDecor('ruin_stone', 'ruins_column');
-      grid[0][rightCol] = withDecor('ruin_stone', 'ruins_column');
-    } else if (this.rng() < 0.5) {
+    if (this.rng() < 0.5) {
       grid[2][rightCol - 1] = createTile('mushroom', this.rng);
     }
 
@@ -2279,6 +2312,136 @@ export class WorldGenerator {
       }
       if (!isSafeEscapeTile(row[neighborCol].type)) {
         row[neighborCol] = createTile(floorEarth, this.rng);
+      }
+    }
+    return grid;
+  }
+
+  /**
+   * Builds compact man-made temple & buried library caverns for `ancient_ruins` —
+   * short connected stonework chambers with lintel roofs, columns, bookshelves,
+   * lecterns, and warm bronze braziers (structured like alien_station, kept compact).
+   */
+  private buildAncientRuinsCavern(
+    startRowIndex: number,
+    goldRushActive = false
+  ): Tile[][] {
+    const neighborCol = this.pathCol < GRID_COLS - 1 ? this.pathCol + 1 : this.pathCol - 1;
+    const isCorridorCol = (c: number) => c === this.pathCol || c === neighborCol;
+
+    const makeFillRow = (rowIdx: number): Tile[] =>
+      Array.from({ length: GRID_COLS }, (_, col) => {
+        if (col === 0 || col === GRID_COLS - 1) return createTile('crypt_brick', this.rng);
+        return this.pickTileForStratum('ancient_ruins', rowIdx, col);
+      });
+
+    const withDecor = (type: TileType, decor: TileDecorKind): Tile => {
+      const t = createTile(type, this.rng);
+      t.decor = decor;
+      return t;
+    };
+
+    const width = 11 + Math.floor(this.rng() * 3); // 11..13 cols wide
+    const maxStart = GRID_COLS - 1 - width;
+    const desiredStart = Math.max(1, Math.min(maxStart, this.pathCol - Math.floor(width / 2)));
+    const leftCol = Math.max(1, Math.min(maxStart, desiredStart + Math.floor(this.rng() * 3) - 1));
+    const rightCol = leftCol + width - 1;
+    const midCol = Math.floor((leftCol + rightCol) / 2);
+
+    const isLibrary = this.lastStructureTag === 'temple_hall' || this.rng() < 0.52;
+    this.lastStructureTag = isLibrary ? 'library_vault' : 'temple_hall';
+    const rowCount = isLibrary ? 5 : 6;
+    const grid = Array.from({ length: rowCount }, (_, i) => makeFillRow(startRowIndex + i));
+
+    // Carved stone lintel ceiling & solid foundation floor
+    const lastR = rowCount - 1;
+    for (let c = leftCol; c <= rightCol; c++) {
+      grid[0][c] = isCorridorCol(c)
+        ? createTile('clay', this.rng)
+        : withDecor('ruin_stone', c === leftCol || c === rightCol ? 'ruins_column' : 'ruins_lintel');
+      grid[lastR][c] = isCorridorCol(c)
+        ? createTile('clay', this.rng)
+        : withDecor('ruin_stone', 'ruins_lintel');
+    }
+
+    if (isLibrary) {
+      // Buried Archive Hall: outer columns, stone reading shelves, lecterns & braziers
+      for (let r = 1; r <= 3; r++) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          grid[r][c] =
+            c === leftCol || c === rightCol
+              ? withDecor('ruin_stone', 'ruins_column')
+              : createTile('empty', this.rng);
+        }
+      }
+      // Raised sandstone book-alcove ledges on left & right wings (row 2 step -> row 1 shelves)
+      for (const shelfCol of [leftCol + 1, leftCol + 2, rightCol - 2, rightCol - 1]) {
+        if (!isCorridorCol(shelfCol)) {
+          grid[2][shelfCol] = withDecor('ruin_stone', 'ruins_lintel');
+          grid[1][shelfCol] = withDecor('empty', 'ruins_bookshelf');
+        }
+      }
+      // Ground-floor archive furnishings & treasures
+      grid[3][leftCol + 1] = withDecor('empty', 'ruins_brazier');
+      grid[3][leftCol + 2] = withDecor('empty', 'ruins_bookshelf');
+      grid[3][midCol] = withDecor('empty', 'ruins_lectern');
+      grid[3][rightCol - 2] = createTile(this.rng() < 0.45 ? 'moonshine' : 'loot', this.rng);
+      grid[3][rightCol - 1] = withDecor('empty', 'ruins_brazier');
+      if (!isCorridorCol(midCol - 1) && grid[3][midCol - 1].type === 'empty' && !grid[3][midCol - 1].decor) {
+        grid[3][midCol - 1] = createTile('loot', this.rng);
+      }
+    } else {
+      // Compact 2-level Sanctum Chambers: upper gallery, carved mid-deck shaft, lower hall
+      for (const r of [1, 2, 4]) {
+        for (let c = leftCol; c <= rightCol; c++) {
+          grid[r][c] =
+            c === leftCol || c === rightCol
+              ? withDecor('ruin_stone', 'ruins_column')
+              : createTile('empty', this.rng);
+        }
+      }
+      // Mid-deck divider with wide 2-tile central stairwell opening
+      for (let c = leftCol; c <= rightCol; c++) {
+        if (c === leftCol || c === rightCol) {
+          grid[3][c] = withDecor('ruin_stone', 'ruins_column');
+        } else if (Math.abs(c - midCol) <= 1 || isCorridorCol(c)) {
+          grid[3][c] = createTile('empty', this.rng);
+        } else {
+          grid[3][c] = withDecor('ruin_stone', 'ruins_lintel');
+        }
+      }
+      // Upper partition pillar with doorway gap + murals
+      if (!isCorridorCol(midCol)) {
+        grid[1][midCol] = withDecor('ruin_stone', 'ruins_column');
+      }
+      grid[2][leftCol + 1] = withDecor('empty', 'ruins_brazier');
+      grid[2][leftCol + 2] = withDecor('empty', 'ruins_lectern');
+      grid[2][rightCol - 1] = withDecor('empty', 'ruins_brazier');
+      grid[2][rightCol - 2] = createTile('loot', this.rng);
+
+      // Lower sanctum floor props
+      grid[4][leftCol + 1] = createTile('coffin', this.rng);
+      grid[4][leftCol + 2] = withDecor('empty', 'ruins_bookshelf');
+      grid[4][midCol] = createTile(this.rng() < 0.35 ? 'lantern_flare' : 'loot', this.rng);
+      grid[4][rightCol - 2] = withDecor('empty', 'ruins_brazier');
+      grid[4][rightCol - 1] = createTile(this.rng() < 0.45 ? 'mushroom' : 'loot', this.rng);
+    }
+
+    const floorDepthMeters = Math.max(0, startRowIndex + lastR - (SURFACE_GROUND_ROW - 1));
+    this.applyLanePickupsToRow(
+      grid[lastR],
+      floorDepthMeters,
+      'ancient_ruins',
+      goldRushActive,
+      leftCol,
+      rightCol
+    );
+    for (const row of grid) {
+      if (!isSafeEscapeTile(row[this.pathCol].type)) {
+        row[this.pathCol] = createTile('clay', this.rng);
+      }
+      if (!isSafeEscapeTile(row[neighborCol].type)) {
+        row[neighborCol] = createTile('clay', this.rng);
       }
     }
     return grid;

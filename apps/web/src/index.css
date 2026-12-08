@@ -2053,6 +2053,26 @@ kbd {
   filter: drop-shadow(0 1px 4px rgba(239, 68, 68, 0.55));
 }
 
+.hud-hearts-pill.is-breaking {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.9);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.75);
+  animation: hud-heart-shake 0.35s ease-in-out infinite;
+}
+
+@keyframes hud-heart-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-2.5px) rotate(-3deg);
+  }
+  75% {
+    transform: translateX(2.5px) rotate(3deg);
+  }
+}
+
 @keyframes auth-progress-slide {
   0% {
     transform: translateX(-110%);

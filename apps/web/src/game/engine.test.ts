@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiggerGameEngine } from './engine';
 import { populateCrittersForRows, updateCritters } from './engine/critters';
+import { canDigTile, swingAtTile } from './engine/digging';
 import { checkTileOverlaps } from './engine/hazards';
 import type { EngineOps, EngineState } from './engine/state';
 import {
@@ -8,9 +9,11 @@ import {
   GRID_COLS,
   HANGOVER_DURATION,
   LOOT_ROOM_BUFF_TYPES,
+  LOOT_ROOM_TURBO_DURATION,
   MAX_EXTRA_LIVES,
   MAX_STORED_FLARES,
   SHARP_EDGE_DURATION,
+  STARTING_EXTRA_LIVES,
   SURFACE_LOITER_LIMIT_SECONDS,
   TILE_SIZE,
   VAULT_BRICK_HP,
@@ -100,13 +103,14 @@ describe('DiggerGameEngine', () => {
 
     engine.skipIntroToPlay();
     expect(engine.getHudSnapshot().phase).toBe('playing');
+    expect(engine.getHudSnapshot().extraLives).toBe(STARTING_EXTRA_LIVES);
     expect(onRunStart).toHaveBeenCalledTimes(1);
 
     const runId = onRunStart.mock.calls[0][0] as string;
     engine.attachRunToken(runId, 'tok_signed_123');
 
-    // Trigger surface loiter timeout to end run cleanly
-    stepFrames(engine, Math.ceil((SURFACE_LOITER_LIMIT_SECONDS + 0.5) * 30), 1 / 30);
+    // Trigger surface loiter timeouts (first shot uses starting 1-UP + freeze, second ends run)
+    stepFrames(engine, Math.ceil((SURFACE_LOITER_LIMIT_SECONDS + 5.0) * 30), 1 / 30);
     expect(engine.getHudSnapshot().phase).toBe('dying');
 
     engine.skipDeathToGameOver();
@@ -193,11 +197,12 @@ describe('DiggerGameEngine', () => {
     checkTileOverlaps(state, internal.ops);
     expect(state.nearEscapeHatch).toBe(true);
 
-    // Walking onto the center buff item claims 1-UP and locks that room's escape hatch
+    // Starts with 1 spare life; walking onto center buff item reaches cap (2) and locks escape hatch
+    expect(state.extraLives).toBe(STARTING_EXTRA_LIVES);
     state.player.x = midCol * TILE_SIZE + 8;
     state.player.y = 5 * TILE_SIZE + 8;
     checkTileOverlaps(state, internal.ops);
-    expect(state.extraLives).toBe(1);
+    expect(state.extraLives).toBe(MAX_EXTRA_LIVES);
     expect(state.sealedCheckpointRooms.has(200)).toBe(true);
     expect(row[farHatchCol].triggered).toBe(true);
     expect(state.nearEscapeHatch).toBe(false);
@@ -210,15 +215,37 @@ describe('DiggerGameEngine', () => {
     engine.triggerEscape();
     expect(engine.getHudSnapshot().phase).toBe('playing');
 
-    // Extra lives cap at MAX_EXTRA_LIVES (2) and rescue Rick from lethal hits
+    // Extra lives stay capped at MAX_EXTRA_LIVES (2) and rescue Rick from lethal hits
+    const scoreBeforeCapBonus = state.score;
     internal.ops.collectPickup('extra_life', 100, 100, 6, 6, false, 400);
-    internal.ops.collectPickup('extra_life', 100, 100, 7, 6, false, 600);
     expect(state.extraLives).toBe(MAX_EXTRA_LIVES);
+    expect(state.score).toBe(scoreBeforeCapBonus + 2500);
 
     internal.ops.finishRun('dynamite', state.player.x, state.player.y);
     expect(state.phase).toBe('playing');
     expect(state.extraLives).toBe(1);
     expect(state.graceInvulnTimer).toBeGreaterThan(1);
+    expect(state.lifeLostFreezeTimer).toBeGreaterThan(0.5);
+    expect(state.lifeBreakFx?.remainingLives).toBe(1);
+
+    // Hit-stop advances the heart-break effect while freezing run duration, then clears cleanly
+    const frozenDuration = state.durationSeconds;
+    stepFrames(engine, 12, 1 / 30);
+    expect(state.durationSeconds).toBe(frozenDuration);
+    expect(state.lifeBreakFx?.timer).toBeGreaterThan(0.2);
+
+    stepFrames(engine, 15, 1 / 30);
+    expect(state.lifeLostFreezeTimer).toBe(0);
+    expect(state.lifeBreakFx).toBeNull();
+
+    // Mafia Hit Squad catching Rick ends the run immediately even with remaining spare lives or Moonshine grace
+    state.graceInvulnTimer = 0;
+    state.extraLives = 1;
+    state.moonshineTimer = 8;
+    state.moonshineGrace = true;
+    internal.ops.finishRun('cave_in', state.player.x, state.player.y);
+    expect(state.phase).toBe('dying');
+    expect(state.extraLives).toBe(1);
   });
 
   it('grants distinct buff effects for turbo_drill, astral_flask, and flare_pack', () => {
@@ -234,8 +261,23 @@ describe('DiggerGameEngine', () => {
     };
 
     internal.ops.collectPickup('turbo_drill', 120, 120, 4, 4, false, 200);
-    expect(internal.s.turboDigTimer).toBeGreaterThanOrEqual(18);
-    expect(internal.s.sharpEdgeTimer).toBeGreaterThanOrEqual(18);
+    expect(internal.s.turboDigTimer).toBeGreaterThanOrEqual(LOOT_ROOM_TURBO_DURATION);
+    expect(LOOT_ROOM_TURBO_DURATION).toBe(20);
+    expect(internal.s.sharpEdgeTimer).toBeGreaterThanOrEqual(LOOT_ROOM_TURBO_DURATION);
+
+    // Sober Turbo Auger breaks normally unbreakable solids (bedrock, pipes, crypt bricks)
+    expect(internal.s.enlightenedActive).toBe(false);
+    expect(internal.s.moonshineTimer).toBe(0);
+    expect(internal.s.goldRushTimer).toBe(0);
+    expect(canDigTile(internal.s, 'boulder')).toBe(true);
+    expect(canDigTile(internal.s, 'pipe')).toBe(true);
+    expect(canDigTile(internal.s, 'crypt_brick')).toBe(true);
+    internal.s.rows[6][4] = createTile('boulder');
+    internal.s.rows[6][5] = createTile('pipe');
+    swingAtTile(internal.s, internal.ops, 6, 4, 4, false, 0.05);
+    swingAtTile(internal.s, internal.ops, 6, 5, 4, false, 0.05);
+    expect(internal.s.rows[6][4].type).toBe('empty');
+    expect(internal.s.rows[6][5].type).toBe('empty');
 
     // Sober Equipment Cache fills flares, banks Gold Rush bar at 100%, and equips the drill
     internal.s.sharpEdgeTimer = 0;
@@ -382,6 +424,73 @@ describe('DiggerGameEngine', () => {
 
     expect(target.squishedTimer).toBeGreaterThan(0);
     expect(state.score).toBeGreaterThanOrEqual(scoreBefore + 60);
+  });
+
+  it('triggers lizard folk panic only when facing Rick on the same Y axis with clear line of sight', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as {
+      s: EngineState;
+      ops: EngineOps;
+    };
+    const state = internal.s;
+    state.critters = [];
+
+    // Clear a flat station hallway on row 6 with solid alloy floor on row 7
+    for (let r = 3; r <= 6; r++) {
+      for (let c = 2; c <= 12; c++) {
+        state.rows[r][c] = createTile('empty');
+      }
+    }
+    for (let c = 2; c <= 12; c++) {
+      state.rows[7][c] = createTile('station_alloy');
+    }
+
+    state.rows[6][8] = { ...createTile('empty'), decor: 'lizard_scientist' };
+    populateCrittersForRows(state, 6, 6);
+    const lizard = state.critters.find((c) => c.kind === 'lizard_scientist');
+    expect(lizard).toBeDefined();
+    if (!lizard) return;
+
+    // 1. Facing away from Rick -> no panic
+    lizard.x = 8 * TILE_SIZE + TILE_SIZE * 0.5;
+    lizard.y = 7 * TILE_SIZE;
+    lizard.dir = 1; // looking right, Rick is to the left
+    state.player.x = 5 * TILE_SIZE + 8;
+    state.player.y = 6 * TILE_SIZE + 10;
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(lizard.panicTimer ?? 0).toBe(0);
+
+    // 2. Facing toward Rick's X, but on a different Y axis -> no panic
+    lizard.x = 8 * TILE_SIZE + TILE_SIZE * 0.5;
+    lizard.dir = -1;
+    state.player.x = 5 * TILE_SIZE + 8;
+    state.player.y = 3 * TILE_SIZE + 10;
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(lizard.panicTimer ?? 0).toBe(0);
+
+    // 3. Same Y axis and facing toward Rick, but blocked by a wall -> no panic
+    state.player.y = 6 * TILE_SIZE + 10;
+    state.rows[6][6] = createTile('station_alloy');
+    lizard.x = 8 * TILE_SIZE + TILE_SIZE * 0.5;
+    lizard.dir = -1;
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(lizard.panicTimer ?? 0).toBe(0);
+
+    // 4. Unblock sightline on same Y axis while facing Rick -> panics, flips away, and sprints
+    state.rows[6][6] = createTile('empty');
+    lizard.x = 8 * TILE_SIZE + TILE_SIZE * 0.5;
+    lizard.dir = -1;
+    const startX = lizard.x;
+    const normalStep = lizard.speed * (1 / 60);
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(lizard.panicTimer).toBeGreaterThan(2);
+    expect(lizard.dir).toBe(1);
+    expect(lizard.x - startX).toBeGreaterThan(normalStep * 2);
   });
 
   it('recovers audio and resumes suspended/interrupted AudioContext across pause and resume', () => {

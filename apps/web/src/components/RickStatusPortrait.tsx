@@ -3,6 +3,7 @@ import type { GamePhase } from '../game/types';
 
 export interface RickStatusPortraitProps {
   phase: GamePhase;
+  extraLives: number;
   moonshineTimer: number;
   moonshineGrace: boolean;
   nauseaTimer: number;
@@ -147,6 +148,7 @@ function drawPortraitFrame(
   const mood = resolveMood(p);
   const theme = MOOD_THEME[mood];
   const isGold = p.goldRushTimer > 0 && mood !== 'dead';
+  const wear = p.extraLives >= 2 ? 0 : p.extraLives === 1 ? 1 : 2;
 
   ctx.save();
   ctx.clearRect(0, 0, size * 3, size * 3);
@@ -342,6 +344,70 @@ function drawPortraitFrame(
   ctx.moveTo(-7.1, -5.6);
   ctx.lineTo(-5.1, -6.4);
   ctx.stroke();
+
+  // Progressive battle wear based on remaining extra lives (2 = clean, 1 = scuffed, 0 = battered)
+  if (wear >= 1) {
+    // 1+ hits taken: cheek scuff, mild under-eye bruise, and chin nick
+    ctx.fillStyle = wear === 1 ? 'rgba(91, 33, 182, 0.24)' : 'rgba(76, 29, 149, 0.56)';
+    ctx.beginPath();
+    ctx.ellipse(-6.0, -2.3, wear === 1 ? 3.8 : 5.0, wear === 1 ? 2.4 : 3.5, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(78, 49, 29, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(2.5, -10.8, 4.4, 1.8, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small chin / jaw scrape
+    ctx.strokeStyle = 'rgba(153, 27, 27, 0.65)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(-5.4, 10.2);
+    ctx.lineTo(-2.6, 11.4);
+    ctx.stroke();
+  }
+
+  if (wear >= 2) {
+    // 0 extra lives: full Doom-style battered & bruised look
+    ctx.fillStyle = 'rgba(49, 46, 129, 0.44)';
+    ctx.beginPath();
+    ctx.ellipse(-6.2, -1.3, 4.2, 2.2, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tired dark bag under right eye
+    ctx.fillStyle = 'rgba(88, 28, 135, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(5.8, -1.0, 3.6, 1.5, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cross-taped plaster on left forehead/brow
+    ctx.save();
+    ctx.translate(-8.4, -10.2);
+    ctx.rotate(0.42);
+    ctx.fillStyle = '#e7dec8';
+    ctx.strokeStyle = 'rgba(68, 52, 36, 0.65)';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.roundRect(-3.4, -1.3, 6.8, 2.6, 0.7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.rotate(-0.84);
+    ctx.beginPath();
+    ctx.roundRect(-3.2, -1.2, 6.4, 2.4, 0.7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Nose bridge / right cheek crimson graze
+    ctx.strokeStyle = 'rgba(185, 28, 28, 0.72)';
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(-1.2, -1.8);
+    ctx.lineTo(2.4, -0.5);
+    ctx.moveTo(6.2, 4.2);
+    ctx.lineTo(9.4, 5.4);
+    ctx.stroke();
+  }
 
   // Flushed cheeks for Moonshine / Nausea / Hangover / Puking
   if (mood === 'moonshine') {
@@ -745,6 +811,16 @@ function drawPortraitFrame(
     ctx.stroke();
   }
 
+  if (wear >= 2 && mood !== 'puking') {
+    // Bruised split-lip notch at mouth corner
+    ctx.strokeStyle = 'rgba(185, 28, 28, 0.85)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(2.8, 7.8);
+    ctx.lineTo(3.9, 10.2);
+    ctx.stroke();
+  }
+
   // Beat-up, dusty, slightly crooked charcoal flat-cap
   ctx.save();
   if (mood === 'dead') {
@@ -753,9 +829,9 @@ function drawPortraitFrame(
     ctx.translate(0, -1.6);
     ctx.rotate(0.08);
   } else if (mood === 'moonshine') {
-    ctx.rotate(-0.09);
+    ctx.rotate(-0.09 - wear * 0.03);
   } else {
-    ctx.rotate(-0.045);
+    ctx.rotate(-0.045 - wear * 0.045);
   }
   ctx.fillStyle = '#475569';
   ctx.beginPath();
@@ -787,8 +863,8 @@ function drawPortraitFrame(
   }
   ctx.restore();
 
-  // Sweat bead (Hangover or Panic)
-  if (mood === 'hangover' || mood === 'panic') {
+  // Sweat bead (Hangover, Panic, or 0 spare lives remaining)
+  if (mood === 'hangover' || mood === 'panic' || (wear >= 2 && mood !== 'dead')) {
     ctx.fillStyle = mood === 'hangover' ? '#bef264' : '#7dd3fc';
     ctx.beginPath();
     ctx.ellipse(10.5, -6.5 + Math.sin(time * 5) * 0.6, 1.5, 2.3, 0, 0, Math.PI * 2);
@@ -954,6 +1030,7 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
   }, [
     needsContinuousAnim,
     mood,
+    props.extraLives,
     isGold,
     hasTarFade,
     props.enlightenedChain,

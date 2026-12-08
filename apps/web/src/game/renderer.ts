@@ -626,6 +626,155 @@ function renderWorldScene(
     ctx.fillText('PRESS [E] TO ESCAPE (1.25x SCORE!)', px, py - 1);
     ctx.restore();
   }
+
+  if (state.lifeBreakFx) {
+    drawLifeBreakOverlay(ctx, state, viewHeight);
+  }
+}
+
+function drawHeartHalf(
+  ctx: CanvasRenderingContext2D,
+  side: -1 | 1,
+  scale: number
+): void {
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.beginPath();
+  if (side < 0) {
+    ctx.moveTo(0, 12);
+    ctx.bezierCurveTo(-15, 3, -17, -11, -7.5, -13);
+    ctx.bezierCurveTo(-2.5, -14, -0.4, -10.5, 0, -7.5);
+    ctx.lineTo(-1.8, -1.5);
+    ctx.lineTo(1.6, 4.5);
+    ctx.lineTo(0, 12);
+  } else {
+    ctx.moveTo(0, 12);
+    ctx.lineTo(1.6, 4.5);
+    ctx.lineTo(-1.8, -1.5);
+    ctx.lineTo(0, -7.5);
+    ctx.bezierCurveTo(0.4, -10.5, 2.5, -14, 7.5, -13);
+    ctx.bezierCurveTo(17, -11, 15, 3, 0, 12);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawLifeBreakOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: RenderState,
+  viewHeight: number
+): void {
+  const fx = state.lifeBreakFx;
+  if (!fx) return;
+  const p = Math.min(1, Math.max(0, fx.timer / Math.max(0.01, fx.duration)));
+
+  ctx.save();
+  // Brief hit-stop vignette + crimson shock flash
+  const veilAlpha = (1 - p * 0.65) * 0.42;
+  ctx.fillStyle = `rgba(18, 6, 10, ${veilAlpha.toFixed(3)})`;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
+
+  const hx = Math.max(76, Math.min(CANVAS_WIDTH - 76, fx.originX - state.cameraX));
+  const hy = Math.max(78, Math.min(viewHeight - 54, fx.originY - state.cameraY - 28));
+
+  const flashAlpha = Math.max(0, 0.36 * (1 - p * 1.4));
+  if (flashAlpha > 0.01) {
+    const grad = ctx.createRadialGradient(hx, hy, 6, hx, hy, 110);
+    grad.addColorStop(0, `rgba(244, 63, 94, ${flashAlpha.toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 110, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const splitStart = 0.34;
+  if (p < splitStart) {
+    const crackP = p / splitStart;
+    const shakeX = Math.sin(p * 95) * (2.6 + crackP * 1.5);
+    const scale = 1.45 + Math.sin(crackP * Math.PI) * 0.22;
+
+    ctx.save();
+    ctx.translate(hx + shakeX, hy);
+    ctx.fillStyle = '#ef4444';
+    ctx.strokeStyle = '#fecdd3';
+    ctx.lineWidth = 1.4;
+    drawHeartHalf(ctx, -1, scale);
+    drawHeartHalf(ctx, 1, scale);
+
+    // Jagged lightning crack racing down the center seam
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -10.5 * scale);
+    ctx.lineTo(-2.4 * scale, -2.5 * scale);
+    if (crackP > 0.35) {
+      ctx.lineTo(2.4 * scale, 5.5 * scale);
+    }
+    if (crackP > 0.7) {
+      ctx.lineTo(0, 14 * scale);
+    }
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    const split = (p - splitStart) / (1 - splitStart);
+    const alpha = Math.max(0, 1 - split * 0.85);
+    const driftX = split * 20;
+    const driftY = split * split * 16;
+    const scale = 1.45 * (1 - split * 0.14);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ef4444';
+    ctx.strokeStyle = '#fecdd3';
+    ctx.lineWidth = 1.4;
+
+    ctx.save();
+    ctx.translate(hx - driftX, hy + driftY);
+    ctx.rotate(-split * 0.48);
+    drawHeartHalf(ctx, -1, scale);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(hx + driftX, hy + driftY);
+    ctx.rotate(split * 0.48);
+    drawHeartHalf(ctx, 1, scale);
+    ctx.restore();
+
+    // Shattered crimson/white shards flying outward
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.35;
+      const dist = 10 + split * (32 + (i % 3) * 10);
+      const sx = hx + Math.cos(a) * dist;
+      const sy = hy + Math.sin(a) * dist + split * 8;
+      ctx.fillStyle = i % 2 === 0 ? '#fda4af' : '#fef08a';
+      ctx.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+    ctx.restore();
+  }
+
+  // Crisp callout banner above the breaking heart
+  const textAlpha = Math.min(1, (1 - p) * 2.4);
+  ctx.globalAlpha = textAlpha;
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#000000';
+  ctx.fillText('1-UP SAVED YOU!', hx + 1, hy - 34);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText('1-UP SAVED YOU!', hx, hy - 35);
+
+  const subText =
+    fx.remainingLives === 0
+      ? 'LAST CHANCE — NO SPARE LIVES LEFT'
+      : `${fx.remainingLives} SPARE LIFE REMAINING`;
+  ctx.font = 'bold 10.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#000000';
+  ctx.fillText(subText, hx + 1, hy - 20);
+  ctx.fillStyle = fx.remainingLives === 0 ? '#fca5a5' : '#6ee7b7';
+  ctx.fillText(subText, hx, hy - 21);
+  ctx.restore();
 }
 
 function drawCheckpointRoomSignage(

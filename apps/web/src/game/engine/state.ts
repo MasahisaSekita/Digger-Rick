@@ -10,6 +10,7 @@ import {
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
+  STARTING_EXTRA_LIVES,
   STRATA_CONFIG,
   SUB_RES,
   SUB_SIZE,
@@ -33,6 +34,7 @@ import type {
   FloatingText,
   GamePhase,
   HudSnapshot,
+  LifeBreakFx,
   MobBark,
   MobBarkTone,
   Particle,
@@ -184,6 +186,8 @@ export interface EngineState {
   lastRun: RunStats | null;
   pendingRun: RunStats | null;
   deathSequence: DeathSequence | null;
+  lifeLostFreezeTimer: number;
+  lifeBreakFx: LifeBreakFx | null;
   controlMode: ControlMode;
 
   controls: ControlState;
@@ -344,7 +348,7 @@ export function createInitialEngineState(): EngineState {
     goldRushTimer: 0,
     moonshineTimer: 0,
     moonshineGrace: false,
-    extraLives: 0,
+    extraLives: STARTING_EXTRA_LIVES,
     turboDigTimer: 0,
     graceInvulnTimer: 0,
     nauseaTimer: 0,
@@ -402,6 +406,8 @@ export function createInitialEngineState(): EngineState {
     lastRun: null,
     pendingRun: null,
     deathSequence: null,
+    lifeLostFreezeTimer: 0,
+    lifeBreakFx: null,
     controlMode: loadControlMode(),
     controls: {
       left: false,
@@ -615,6 +621,7 @@ export function buildHudSnapshot(s: EngineState): HudSnapshot {
     moonshineTimer: s.moonshineTimer,
     moonshineGrace: s.moonshineGrace,
     extraLives: s.extraLives,
+    lifeLostFreezeTimer: s.lifeLostFreezeTimer,
     turboDigTimer: s.turboDigTimer,
     nauseaTimer: s.nauseaTimer,
     enlightenedStreakSeconds: s.currentEnlightenedSeconds,

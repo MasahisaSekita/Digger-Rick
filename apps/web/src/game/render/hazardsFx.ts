@@ -1057,17 +1057,49 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
       }
 
       case 'lizard_scientist': {
+        const panicking = (cr.panicTimer ?? 0) > 0;
+        if (panicking) ctx.translate(Math.sin(t * 48 + cr.phase) * 0.85, 0);
         drawLizardScientistSprite(ctx, 0, 0, t, cr.phase, cr.phase);
+        if (panicking) drawLizardPanicSweat(ctx, t, cr.phase);
         break;
       }
 
       case 'lizard_security': {
+        const panicking = (cr.panicTimer ?? 0) > 0;
+        if (panicking) ctx.translate(Math.sin(t * 48 + cr.phase) * 0.85, 0);
         drawLizardSecuritySprite(ctx, 0, 0, t, cr.phase, cr.phase);
+        if (panicking) drawLizardPanicSweat(ctx, t, cr.phase);
         break;
       }
     }
 
     ctx.restore();
   }
+}
+
+function drawLizardPanicSweat(ctx: CanvasRenderingContext2D, time: number, seed: number): void {
+  // Animated comic sweat droplets spraying off the fleeing Lizard Person's brow
+  for (let i = 0; i < 3; i++) {
+    const cycle = (time * 3.1 + i * 0.34 + seed * 0.1) % 1;
+    const dropX = -6 - i * 4 - cycle * 9;
+    const dropY = -36 - (1 - cycle) * 7 + cycle * cycle * 11;
+    const alpha = Math.max(0, 1 - cycle * 0.85);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#7dd3fc';
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(dropX, dropY - 2.6);
+    ctx.quadraticCurveTo(dropX + 2.2, dropY + 0.8, dropX, dropY + 2.3);
+    ctx.quadraticCurveTo(dropX - 2.2, dropY + 0.8, dropX, dropY - 2.6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('!', 2, -45 - Math.abs(Math.sin(time * 12)) * 2.5);
 }
 

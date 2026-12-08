@@ -54,6 +54,9 @@ const DECOR_HASH_MAP: Record<TileDecorKind, number> = {
   station_holo: 51,
   lizard_scientist: 52,
   lizard_security: 53,
+  ruins_bookshelf: 54,
+  ruins_lectern: 55,
+  ruins_brazier: 56,
 };
 
 export function hashTileDecor(decor: TileDecorKind | undefined, flip = false): number {
@@ -257,6 +260,39 @@ function drawSolidEarthDecorInner(
     ctx.fillStyle = 'rgba(180, 145, 86, 0.36)';
     ctx.fillRect(x + 7, y + 3, s - 14, 5);
     ctx.fillRect(x + 7, y + s - 8, s - 14, 5);
+    ctx.restore();
+    return;
+  }
+
+  if (decor === 'ruins_bookshelf' || decor === 'ruins_lectern') {
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    if (decor === 'ruins_bookshelf') {
+      // Embedded ancient tablet & scroll alcove silhouette inside solid ruin earth
+      ctx.fillStyle = 'rgba(42, 30, 16, 0.45)';
+      ctx.fillRect(x + 7, y + 5, s - 14, s - 8);
+      ctx.strokeStyle = 'rgba(217, 179, 108, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(x + 7, y + 5, s - 14, s - 8);
+      for (const sy of [y + 18, y + 33]) {
+        ctx.fillStyle = 'rgba(217, 179, 108, 0.32)';
+        ctx.fillRect(x + 9, sy, s - 18, 2.5);
+      }
+      for (const ox of [12, 19, 27, 34]) {
+        ctx.fillStyle = ox === 27 ? 'rgba(45, 212, 191, 0.42)' : 'rgba(180, 145, 86, 0.4)';
+        ctx.fillRect(x + ox, y + 8, 4.5, 9);
+        ctx.fillRect(x + ox, y + 22, 4.5, 10);
+      }
+    } else {
+      // Embedded sandstone pedestal & open scroll relief
+      ctx.fillStyle = 'rgba(42, 30, 16, 0.42)';
+      ctx.fillRect(x + 17, y + 22, s - 34, s - 24);
+      ctx.fillStyle = 'rgba(217, 179, 108, 0.42)';
+      ctx.fillRect(x + 12, y + 17, s - 24, 5);
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.45)';
+      ctx.fillRect(x + 18, y + 14, 6, 3);
+      ctx.fillRect(x + s - 24, y + 14, 6, 3);
+    }
     ctx.restore();
     return;
   }
@@ -1811,6 +1847,134 @@ function drawTileDecorInner(
     case 'lizard_security': {
       ctx.globalAlpha = 0.96;
       drawLizardSecuritySprite(ctx, x + s / 2, floorY, time, x * 0.17);
+      break;
+    }
+
+    case 'ruins_bookshelf': {
+      // Carved sandstone archive shelf stacked with ancient scrolls & leather codices
+      ctx.globalAlpha = 0.94;
+      ctx.fillStyle = '#3f2e1d';
+      ctx.strokeStyle = '#927039';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x + 6, y + 5, s - 12, s - 5, [4, 4, 0, 0]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Upper & lower recessed shelf bays
+      for (const shelfY of [y + 10, y + 29]) {
+        ctx.fillStyle = '#1c140c';
+        ctx.fillRect(x + 9, shelfY, s - 18, 15);
+      }
+      // Colorful aged tomes & rolled parchment scrolls
+      const tomes = [
+        { ox: 10, w: 5, h: 12, col: '#b45309' },
+        { ox: 16, w: 4, h: 13, col: '#0f766e' },
+        { ox: 21, w: 6, h: 11, col: '#991b1b' },
+        { ox: 28, w: 5, h: 13, col: '#ca8a04' },
+        { ox: 34, w: 5, h: 12, col: '#475569' },
+      ];
+      for (const t of tomes) {
+        ctx.fillStyle = t.col;
+        ctx.fillRect(x + t.ox, y + 25 - t.h, t.w, t.h);
+        ctx.fillStyle = '#e7dec8';
+        ctx.fillRect(x + t.ox + 1, y + 27 - t.h, t.w - 2, 1.5);
+      }
+      // Rolled scrolls & turquoise tablet on lower shelf
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = '#d6c3a1';
+        ctx.beginPath();
+        ctx.ellipse(x + 15 + i * 7, y + 39, 2.8, 4.5, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#5c4024';
+        ctx.beginPath();
+        ctx.arc(x + 15 + i * 7, y + 36.5, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillRect(x + 35, y + 34, 4, 8);
+      break;
+    }
+
+    case 'ruins_lectern': {
+      // Carved limestone podium holding a glowing ancient rune tome
+      ctx.globalAlpha = 0.94;
+      const cx = x + s / 2;
+      ctx.fillStyle = '#473624';
+      ctx.strokeStyle = '#a17c42';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, floorY);
+      ctx.lineTo(cx - 6, floorY - 22);
+      ctx.lineTo(cx + 6, floorY - 22);
+      ctx.lineTo(cx + 10, floorY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Angled stone slab & open golden scroll-book
+      ctx.fillStyle = '#6c512c';
+      ctx.fillRect(cx - 12, floorY - 26, 24, 5);
+      ctx.fillStyle = '#f5e7c9';
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, floorY - 26);
+      ctx.lineTo(cx, floorY - 29);
+      ctx.lineTo(cx + 10, floorY - 26);
+      ctx.lineTo(cx + 9, floorY - 22);
+      ctx.lineTo(cx, floorY - 24);
+      ctx.lineTo(cx - 9, floorY - 22);
+      ctx.closePath();
+      ctx.fill();
+      const pulse = 0.65 + 0.35 * Math.sin(time * 3.5 + x * 0.2);
+      ctx.fillStyle = `rgba(45, 212, 191, ${pulse.toFixed(2)})`;
+      ctx.fillRect(cx - 6, floorY - 26, 4, 2);
+      ctx.fillRect(cx + 2, floorY - 26, 4, 2);
+      break;
+    }
+
+    case 'ruins_brazier': {
+      // Ancient bronze tripod fire bowl lighting up man-made temple & library halls
+      ctx.globalAlpha = 0.95;
+      const cx = x + s / 2;
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, floorY);
+      ctx.lineTo(cx - 5, floorY - 14);
+      ctx.moveTo(cx + 8, floorY);
+      ctx.lineTo(cx + 5, floorY - 14);
+      ctx.stroke();
+
+      ctx.fillStyle = '#b45309';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 11, floorY - 18);
+      ctx.quadraticCurveTo(cx, floorY - 10, cx + 11, floorY - 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const flick = Math.sin(time * 10 + x) * 2.2;
+      const glow = ctx.createRadialGradient(cx, floorY - 23, 2, cx, floorY - 23, 20);
+      glow.addColorStop(0, 'rgba(251, 191, 36, 0.55)');
+      glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, floorY - 23, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, floorY - 18);
+      ctx.quadraticCurveTo(cx - 2, floorY - 30 - flick, cx, floorY - 32 - flick * 0.6);
+      ctx.quadraticCurveTo(cx + 4, floorY - 28 + flick * 0.4, cx + 6, floorY - 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(cx, floorY - 22, 3.2, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
 

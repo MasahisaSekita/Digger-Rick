@@ -118,7 +118,10 @@ export type TileDecorKind =
   | 'station_server'
   | 'station_holo'
   | 'lizard_scientist'
-  | 'lizard_security';
+  | 'lizard_security'
+  | 'ruins_bookshelf'
+  | 'ruins_lectern'
+  | 'ruins_brazier';
 
 export interface Tile {
   type: TileType;
@@ -214,6 +217,14 @@ export interface GuestProfile {
   latestClaimableRun: RunStats | null;
 }
 
+export interface LifeBreakFx {
+  timer: number;
+  duration: number;
+  remainingLives: number;
+  originX: number;
+  originY: number;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   depthMeters: number;
@@ -233,6 +244,7 @@ export interface HudSnapshot {
   moonshineTimer: number; // >0 when Moonshine fast dig is active
   moonshineGrace: boolean; // true while Moonshine 1-hit shield is intact
   extraLives: number; // banked 1-Up rescues from Loot Rooms (0..2)
+  lifeLostFreezeTimer: number; // >0 brief hit-stop while spare-life heart breaks
   turboDigTimer: number; // >0 when Turbo Auger overdrive digging is active
   nauseaTimer: number; // >0 when dizzy from mushrooms
   enlightenedStreakSeconds: number; // active continuous Moonshine + Mushroom streak
@@ -362,6 +374,7 @@ export interface Critter {
   phase: number;
   squishColor: string;
   squishedTimer?: number;
+  panicTimer?: number;
 }
 
 export interface PlayerState {
@@ -496,6 +509,7 @@ export interface RenderState {
   passedBestDepth: boolean;
   zoneSegments: readonly ZoneSegment[];
   deathSequence: DeathSequence | null;
+  lifeBreakFx: LifeBreakFx | null;
   aimTarget: AimTarget | null;
   mobAlerted: boolean;
   mobBark: MobBark | null;

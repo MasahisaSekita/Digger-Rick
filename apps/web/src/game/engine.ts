@@ -4,11 +4,13 @@ import {
   ENLIGHTENED_DURATION,
   ESCAPE_SCORE_MULTIPLIER,
   HANGOVER_DURATION,
+  LIFE_BREAK_FREEZE_DURATION,
   MAX_FALL_SPEED,
   MAX_MOBILE_CANVAS_HEIGHT,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
+  STARTING_EXTRA_LIVES,
   SURFACE_GROUND_ROW,
   SURFACE_LOITER_LIMIT_SECONDS,
   TILE_SIZE,
@@ -450,7 +452,7 @@ export class DiggerGameEngine {
     this.s.goldRushTimer = 0;
     this.s.moonshineTimer = 0;
     this.s.moonshineGrace = false;
-    this.s.extraLives = 0;
+    this.s.extraLives = STARTING_EXTRA_LIVES;
     this.s.turboDigTimer = 0;
     this.s.graceInvulnTimer = 0;
     this.s.nauseaTimer = 0;
@@ -507,6 +509,8 @@ export class DiggerGameEngine {
     this.s.nearEscapeHatch = false;
     this.s.pendingRun = null;
     this.s.deathSequence = null;
+    this.s.lifeLostFreezeTimer = 0;
+    this.s.lifeBreakFx = null;
     this.needsPausedRender = true;
     this.resetControls();
     if (targetPhase === 'playing') {
@@ -556,6 +560,21 @@ export class DiggerGameEngine {
     if (this.s.phase !== 'playing') {
       soundFx.updateMusic(null);
       soundFx.updateStreakChoir(0);
+      return;
+    }
+
+    if (this.s.lifeLostFreezeTimer > 0) {
+      this.s.lifeLostFreezeTimer = Math.max(0, this.s.lifeLostFreezeTimer - dt);
+      if (this.s.lifeBreakFx) {
+        this.s.lifeBreakFx.timer = Math.min(
+          this.s.lifeBreakFx.duration,
+          this.s.lifeBreakFx.timer + dt
+        );
+        if (this.s.lifeLostFreezeTimer === 0) {
+          this.s.lifeBreakFx = null;
+          this.emitHud();
+        }
+      }
       return;
     }
 
@@ -806,7 +825,12 @@ export class DiggerGameEngine {
     impactX?: number,
     _impactY?: number
   ): boolean {
-    if (cause === 'escaped' || !this.s.moonshineGrace || this.s.moonshineTimer <= 0) {
+    if (
+      cause === 'escaped' ||
+      cause === 'cave_in' ||
+      !this.s.moonshineGrace ||
+      this.s.moonshineTimer <= 0
+    ) {
       return false;
     }
     this.s.moonshineGrace = false;
@@ -826,15 +850,25 @@ export class DiggerGameEngine {
     impactX?: number,
     _impactY?: number
   ): boolean {
-    if (cause === 'escaped' || this.s.extraLives <= 0) {
+    if (cause === 'escaped' || cause === 'cave_in' || this.s.extraLives <= 0) {
       return false;
     }
     this.s.extraLives = Math.max(0, this.s.extraLives - 1);
+    const px = this.s.player.x + PLAYER_WIDTH / 2;
+    const py = this.s.player.y + PLAYER_HEIGHT / 2;
+    this.s.lifeLostFreezeTimer = LIFE_BREAK_FREEZE_DURATION;
+    this.s.lifeBreakFx = {
+      timer: 0,
+      duration: LIFE_BREAK_FREEZE_DURATION,
+      remainingLives: this.s.extraLives,
+      originX: px,
+      originY: py,
+    };
     const label =
       this.s.extraLives > 0
         ? `1-UP SAVED YOU! (${this.s.extraLives} LEFT)`
-        : 'LAST 1-UP USED!';
-    this.applyGraceRescue(cause, impactX, 1.75, label, '#fde047', '#34d399');
+        : 'LAST CHANCE! (0 LIVES)';
+    this.applyGraceRescue(cause, impactX, 1.75, label, '#fde047', '#f43f5e');
     return true;
   }
 
@@ -870,9 +904,6 @@ export class DiggerGameEngine {
     } else if (cause === 'tommy_gun') {
       this.s.surfaceLoiterTimer = Math.max(0, SURFACE_LOITER_LIMIT_SECONDS - 3.5);
       this.s.suspicion = 35;
-    } else if (cause === 'cave_in') {
-      this.s.collapseY = this.s.player.y - TILE_SIZE * 2.2;
-      this.s.player.vy = 140;
     }
 
     this.emitHud();
@@ -1059,6 +1090,7 @@ export class DiggerGameEngine {
       passedBestDepth: this.s.passedBestDepth,
       zoneSegments: this.s.generator.getZoneSegments(),
       deathSequence: this.s.deathSequence,
+      lifeBreakFx: this.s.lifeBreakFx,
       aimTarget: computeAimTarget(this.s),
       mobAlerted: this.s.mobAlerted,
       mobBark: this.s.mobBark,

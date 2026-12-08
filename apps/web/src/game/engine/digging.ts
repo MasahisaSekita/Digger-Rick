@@ -74,6 +74,7 @@ export function updateKeyboardAimAngle(s: EngineState): void {
 export function canBreachSolids(s: EngineState): boolean {
   return (
     s.goldRushTimer > 0 ||
+    s.turboDigTimer > 0 ||
     (s.moonshineTimer > 0 && s.sharpEdgeTimer > 0)
   );
 }
@@ -539,13 +540,15 @@ export function swingAtTile(s: EngineState, ops: EngineOps, row: number,
     return;
   }
 
-  // During Gold Rush OR Moonshine + Jackhammer, Rick tears straight through pipes, bedrock & crypt bricks
+  // During Gold Rush, Turbo Auger, or Moonshine + Jackhammer, Rick tears straight through pipes, bedrock & crypt bricks
   if (!isDestructibleTile(tile.type) && canBreachSolids(s)) {
     soundFx.playJackhammer();
     s.shakeAmount = Math.max(s.shakeAmount, 4.2);
     const cx = col * TILE_SIZE + TILE_SIZE / 2;
     const cy = row * TILE_SIZE + TILE_SIZE / 2;
-    spawnParticles(s, cx, cy, s.goldRushTimer > 0 ? '#fde047' : '#34d399', 8);
+    const breachColor =
+      s.goldRushTimer > 0 ? '#fde047' : s.turboDigTimer > 0 ? '#38bdf8' : '#34d399';
+    spawnParticles(s, cx, cy, breachColor, 8);
     breakTile(s, ops, row, col, tile);
     return;
   }

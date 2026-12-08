@@ -702,4 +702,42 @@ describe('WorldGenerator', () => {
     expect(ribVaultMids).toBe(ribVaultTops * 2);
     expect(ribVaultBases).toBe(ribVaultTops);
   });
+
+  it('generates buried temple libraries and man-made caverns in ancient_ruins', () => {
+    const gen = new WorldGenerator(createSeededRng(2026));
+    const rows = gen.generateRows(0, 2400);
+
+    let ruinsBookshelves = 0;
+    let ruinsLecterns = 0;
+    let ruinsBraziers = 0;
+    let cavernDecor = 0;
+
+    for (let r = SURFACE_GROUND_ROW; r < rows.length; r++) {
+      const depth = r - SURFACE_GROUND_ROW + 1;
+      if (gen.getStratumForDepth(depth) !== 'ancient_ruins') continue;
+      for (let c = 0; c < GRID_COLS; c++) {
+        const t = rows[r][c];
+        if (t.decor === 'ruins_bookshelf') ruinsBookshelves++;
+        if (t.decor === 'ruins_lectern') ruinsLecterns++;
+        if (t.decor === 'ruins_brazier') {
+          ruinsBraziers++;
+          expect(t.type).toBe('empty');
+        }
+        if (
+          t.type === 'empty' &&
+          (t.decor === 'ruins_column' ||
+            t.decor === 'ruins_lintel' ||
+            t.decor === 'ruins_bookshelf' ||
+            t.decor === 'ruins_lectern')
+        ) {
+          cavernDecor++;
+        }
+      }
+    }
+
+    expect(ruinsBookshelves).toBeGreaterThan(0);
+    expect(ruinsLecterns).toBeGreaterThan(0);
+    expect(ruinsBraziers).toBeGreaterThan(0);
+    expect(cavernDecor).toBeGreaterThan(0);
+  });
 });

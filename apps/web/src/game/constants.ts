@@ -22,8 +22,10 @@ export const SURFACE_GROUND_ROW = 3;
 export const MOB_ALERT_DEPTH_METERS = 7;
 export const CHECKPOINT_INTERVAL_ROWS = 200; // 200m, 400m, 600m...
 export const ESCAPE_SCORE_MULTIPLIER = 1.25;
+export const STARTING_EXTRA_LIVES = 1;
 export const MAX_EXTRA_LIVES = 2;
-export const LOOT_ROOM_TURBO_DURATION = 18;
+export const LIFE_BREAK_FREEZE_DURATION = 0.65;
+export const LOOT_ROOM_TURBO_DURATION = 20;
 export const LOOT_ROOM_ENLIGHTENED_DURATION = 15;
 
 export type LootRoomBuffType = 'extra_life' | 'turbo_drill' | 'astral_flask' | 'flare_pack';
@@ -48,7 +50,7 @@ export const LOOT_ROOM_BUFF_INFO: Record<
   },
   turbo_drill: {
     title: 'TURBO AUGER',
-    summary: 'Super dig speed for 18s',
+    summary: '20s super dig & bedrock break',
     accent: '#38bdf8',
     auraRgb: '56, 189, 248',
     sparkle: '#e0f2fe',

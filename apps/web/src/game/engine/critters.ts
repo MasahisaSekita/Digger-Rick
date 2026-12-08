@@ -10,7 +10,7 @@ import {
   SURFACE_GROUND_ROW,
   TILE_SIZE,
 } from '../constants';
-import { isSolidTile } from '../generator';
+import { isSolidTile, isSubCellSolid } from '../generator';
 import type { Critter, CritterKind, StratumId, Tile } from '../types';
 import {
   type EngineOps,
@@ -225,12 +225,31 @@ export function crushCritter(s: EngineState, ops: EngineOps, cr: Critter, verb: 
   addFloatingText(s, cr.x, cr.y - 20, `${verb} +${gain}`, cr.squishColor);
 }
 
+function isHumanoidLizard(kind: CritterKind): boolean {
+  return kind === 'lizard_scientist' || kind === 'lizard_security';
+}
+
+function hasClearHorizontalSight(rows: Tile[][], x0: number, y: number, x1: number): boolean {
+  const sr = Math.floor(y / SUB_SIZE);
+  const startX = Math.min(x0, x1);
+  const endX = Math.max(x0, x1);
+  for (let sampleX = startX + SUB_SIZE; sampleX <= endX - SUB_SIZE; sampleX += SUB_SIZE) {
+    const sc = Math.floor(sampleX / SUB_SIZE);
+    if (isSubCellSolid(rows, sr, sc, true)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playerDropStomping = false): void {
   const CRITTER_HALF_W = 11;
   const pLeft = s.player.x;
   const pRight = s.player.x + PLAYER_WIDTH;
   const pTop = s.player.y;
   const pBottom = s.player.y + PLAYER_HEIGHT;
+  const pCx = s.player.x + PLAYER_WIDTH / 2;
+  const pCy = s.player.y + PLAYER_HEIGHT / 2;
   const canStomp =
     playerDropStomping ||
     s.player.vy > 20 ||
@@ -313,8 +332,32 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
       cr.x = Math.max(TILE_SIZE + CRITTER_HALF_W, cr.x - 2);
     }
 
+    // Lizard Men panic & flee away when they face Digger Rick on the same horizontal Y axis
+    const humanoidLizard = isHumanoidLizard(cr.kind);
+    const dxToPlayer = pCx - cr.x;
+    const sameYAxis = Math.abs(cr.y - 18 - pCy) <= TILE_SIZE * 0.9;
+    if (humanoidLizard) {
+      const facingPlayer =
+        (cr.dir === 1 && dxToPlayer >= -4) || (cr.dir === -1 && dxToPlayer <= 4);
+      const inRange = Math.abs(dxToPlayer) <= TILE_SIZE * 6.5;
+      if (
+        sameYAxis &&
+        facingPlayer &&
+        inRange &&
+        hasClearHorizontalSight(s.rows, cr.x, cr.y - 18, pCx)
+      ) {
+        cr.dir = dxToPlayer >= 0 ? -1 : 1;
+        cr.panicTimer = 2.6;
+      } else if (cr.panicTimer !== undefined && cr.panicTimer > 0) {
+        cr.panicTimer = Math.max(0, cr.panicTimer - dt);
+      }
+    }
+
+    const isPanicking = (cr.panicTimer ?? 0) > 0;
+    const moveSpeed = isPanicking ? cr.speed * 2.35 : cr.speed;
+
     // Sub-stepped horizontal scuttling using leading-edge box against solid & buried blocks
-    const totalDx = cr.dir * cr.speed * dt;
+    const totalDx = cr.dir * moveSpeed * dt;
     const hSteps = Math.max(1, Math.ceil(Math.abs(totalDx) / 5));
     const stepDx = totalDx / hSteps;
     for (let st = 0; st < hSteps; st++) {
@@ -345,17 +388,22 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
         );
 
       if (hitBound || wallAhead || !ledgeAhead) {
-        cr.dir = cr.dir === 1 ? -1 : 1;
+        const runningAwayFromRick =
+          isPanicking &&
+          sameYAxis &&
+          Math.abs(dxToPlayer) <= TILE_SIZE * 5.5 &&
+          (dxToPlayer >= 0 ? cr.dir === -1 : cr.dir === 1);
+        if (!runningAwayFromRick) {
+          cr.dir = cr.dir === 1 ? -1 : 1;
+        }
         break;
       }
       cr.x = nextX;
     }
-    cr.phase += dt * (cr.speed * 0.16);
+    cr.phase += dt * (moveSpeed * (isPanicking ? 0.22 : 0.16));
 
     // Rick drop-stomping onto a critter or Lizard Person crushes/crumps it to bits!
-    const isHumanoidLizard =
-      cr.kind === 'lizard_scientist' || cr.kind === 'lizard_security';
-    const stompTop = isHumanoidLizard ? cr.y - 34 : cr.y - 18;
+    const stompTop = humanoidLizard ? cr.y - 34 : cr.y - 18;
     if (
       canStomp &&
       cr.vy >= -25 &&
@@ -369,7 +417,7 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
         ops,
         cr,
         cr.kind === 'glow_grub' ? 'SQUISH!' : 'CRUMPED!',
-        isHumanoidLizard ? 60 : 40
+        humanoidLizard ? 60 : 40
       );
       if (s.controls.up && s.player.vy > 0) {
         s.player.vy = -310;
