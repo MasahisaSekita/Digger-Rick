@@ -33,4 +33,14 @@ public class InMemoryUserAccountRepository implements UserAccountRepository {
     accountsByUserId.put(account.userId(), account);
     return account;
   }
+
+  @Override
+  public boolean createIfAbsent(UserAccount account) {
+    UserAccount existing = accountsByUsername.putIfAbsent(account.usernameLower(), account);
+    if (existing != null) {
+      return false;
+    }
+    accountsByUserId.put(account.userId(), account);
+    return true;
+  }
 }

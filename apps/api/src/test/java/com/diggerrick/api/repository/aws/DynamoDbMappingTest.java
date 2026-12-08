@@ -1,6 +1,7 @@
 package com.diggerrick.api.repository.aws;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -24,6 +25,7 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
@@ -106,12 +108,17 @@ class DynamoDbMappingTest {
         new DynamoUserAccountRepository(client, mapper, "digger-rick-main");
     UserAccount account =
         new UserAccount("usr_1", "rick", "rick", "Digger Rick", "{pbkdf2}hash", Instant.now());
-    accountRepo.save(account);
+    assertTrue(accountRepo.createIfAbsent(account));
     ArgumentCaptor<PutItemRequest> putCap = ArgumentCaptor.forClass(PutItemRequest.class);
     verify(client).putItem(putCap.capture());
+    assertEquals("attribute_not_exists(PK)", putCap.getValue().conditionExpression());
     when(client.getItem(any(GetItemRequest.class)))
         .thenReturn(GetItemResponse.builder().item(putCap.getValue().item()).build());
     assertEquals("usr_1", accountRepo.findByUsername("rick").orElseThrow().userId());
+
+    when(client.putItem(any(PutItemRequest.class)))
+        .thenThrow(ConditionalCheckFailedException.builder().message("duplicate").build());
+    assertFalse(accountRepo.createIfAbsent(account));
 
     DynamoFriendshipRepository friendRepo =
         new DynamoFriendshipRepository(client, mapper, "digger-rick-main");
