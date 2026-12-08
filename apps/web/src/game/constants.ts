@@ -61,8 +61,8 @@ export const LOOT_ROOM_BUFF_INFO: Record<
     sparkle: '#fae8ff',
   },
   flare_pack: {
-    title: 'FLARE CACHE',
-    summary: 'Max flares + Full Gold bar',
+    title: 'EQUIPMENT CACHE',
+    summary: 'Max flares + Gold bar + Drill',
     accent: '#fbbf24',
     auraRgb: '251, 191, 36',
     sparkle: '#fef9c3',

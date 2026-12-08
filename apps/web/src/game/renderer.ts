@@ -680,7 +680,7 @@ function drawCheckpointRoomSignage(
 
       if (tile.type in LOOT_ROOM_BUFF_INFO) {
         const info = LOOT_ROOM_BUFF_INFO[tile.type as LootRoomBuffType];
-        const boxW = 166;
+        const boxW = 184;
         const boxH = 30;
         const bx = cx - boxW / 2;
         const by = topY - boxH - 10;

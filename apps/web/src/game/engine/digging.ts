@@ -877,6 +877,7 @@ export function collectPickup(s: EngineState, ops: EngineOps, type: PickupTileTy
     const info = LOOT_ROOM_BUFF_INFO.flare_pack;
     const prevFlares = s.storedFlares;
     s.storedFlares = MAX_STORED_FLARES;
+    s.sharpEdgeTimer = Math.max(s.sharpEdgeTimer, SHARP_EDGE_DURATION);
     if (prevFlares >= MAX_STORED_FLARES) {
       s.score += 1000;
     }
@@ -884,12 +885,12 @@ export function collectPickup(s: EngineState, ops: EngineOps, type: PickupTileTy
     spawnParticles(s, worldX, worldY, info.accent, 16);
     if (s.goldRushTimer > 0) {
       s.goldRushTimer = Math.max(s.goldRushTimer, GOLD_RUSH_DURATION);
-      addFloatingText(s, worldX, worldY - 14, 'MAX FLARES + GOLD RUSH REFRESHED!', info.accent);
+      addFloatingText(s, worldX, worldY - 14, 'EQUIPMENT CACHE! +DRILL +GOLD RUSH!', info.accent);
     } else if (s.goldRushCharge >= 100) {
       s.score += 1500;
-      addFloatingText(s, worldX, worldY - 14, 'MAX FLARES + 1,500 GOLD!', info.accent);
+      addFloatingText(s, worldX, worldY - 14, 'EQUIPMENT CACHE! +DRILL +1,500 GOLD!', info.accent);
     } else {
-      addFloatingText(s, worldX, worldY - 14, 'MAX FLARES + GOLD BAR FULL!', info.accent);
+      addFloatingText(s, worldX, worldY - 14, 'EQUIPMENT CACHE! +DRILL +GOLD BAR!', info.accent);
       ops.addGoldRushCharge(100);
     }
     ops.emitHud();

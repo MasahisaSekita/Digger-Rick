@@ -844,7 +844,7 @@ export function drawLootBuffSprite(
     ctx.arc(3.5, 5, 1.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (type === 'flare_pack') {
-    // Brass-strapped supply crate packed with crimson/amber flares & gold coin glint
+    // Brass-strapped equipment supply crate packed with flares & a strapped jackhammer drill
     ctx.fillStyle = '#78350f';
     ctx.beginPath();
     ctx.roundRect(-12, -5, 24, 15, 3);
@@ -853,18 +853,28 @@ export function drawLootBuffSprite(
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // 3 glowing flares poking out the top
-    const flareOffsets = [-6.5, 0, 6.5];
-    for (const ox of flareOffsets) {
+    // 2 glowing flares poking out the left side
+    for (const ox of [-7, -1.5]) {
       ctx.fillStyle = '#ea580c';
       ctx.beginPath();
-      ctx.roundRect(ox - 2.6, -12, 5.2, 10, 1.5);
+      ctx.roundRect(ox - 2.5, -12, 5, 10, 1.5);
       ctx.fill();
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(ox, -12.5, 2.1, 0, Math.PI * 2);
+      ctx.arc(ox, -12.5, 2, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Mini jackhammer drill strapped upright on the right side
+    ctx.fillStyle = '#ea580c';
+    ctx.beginPath();
+    ctx.roundRect(3, -12.5, 7, 6.5, 1.5);
+    ctx.fill();
+    ctx.strokeStyle = '#fdba74';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(5.6, -6, 2, 4);
 
     // Center brass buckle clasp
     ctx.fillStyle = '#fbbf24';

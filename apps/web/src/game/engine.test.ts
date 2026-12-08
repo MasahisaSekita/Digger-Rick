@@ -10,6 +10,7 @@ import {
   LOOT_ROOM_BUFF_TYPES,
   MAX_EXTRA_LIVES,
   MAX_STORED_FLARES,
+  SHARP_EDGE_DURATION,
   SURFACE_LOITER_LIMIT_SECONDS,
   TILE_SIZE,
   VAULT_BRICK_HP,
@@ -236,10 +237,12 @@ describe('DiggerGameEngine', () => {
     expect(internal.s.turboDigTimer).toBeGreaterThanOrEqual(18);
     expect(internal.s.sharpEdgeTimer).toBeGreaterThanOrEqual(18);
 
-    // Sober Flare Cache fills flares and banks Gold Rush bar at 100%
+    // Sober Equipment Cache fills flares, banks Gold Rush bar at 100%, and equips the drill
+    internal.s.sharpEdgeTimer = 0;
     internal.ops.collectPickup('flare_pack', 120, 120, 5, 4, false, 400);
     expect(internal.s.storedFlares).toBe(MAX_STORED_FLARES);
     expect(internal.s.goldRushCharge).toBe(100);
+    expect(internal.s.sharpEdgeTimer).toBeGreaterThanOrEqual(SHARP_EDGE_DURATION);
     expect(internal.s.goldRushTimer).toBe(0);
 
     // Entering Enlightened via Trance Brew triggers the queued full Gold Rush automatically
