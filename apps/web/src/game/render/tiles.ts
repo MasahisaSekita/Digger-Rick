@@ -115,8 +115,7 @@ export function drawTile(
 
   switch (tile.type) {
     case 'empty': {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-      ctx.fillRect(x, y, s, s);
+      drawCavernBackdrop(ctx, x, y, s);
       // Concave organic earth fillets at tunnel corners
       drawTunnelCornerFillets(ctx, rows, r, c, x, y, s, n);
       if (tile.decor) {
@@ -450,6 +449,7 @@ export function drawTile(
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       } else {
         drawCavernBackdrop(ctx, x, y, s);
+        drawTunnelCornerFillets(ctx, rows, r, c, x, y, s, n);
       }
 
       const cx = x + s / 2;
@@ -875,6 +875,7 @@ export function drawTile(
         drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
       } else {
         drawCavernBackdrop(ctx, x, y, s);
+        drawTunnelCornerFillets(ctx, rows, r, c, x, y, s, n);
       }
 
       const isPipeLike = (t: Tile['type'] | undefined) => t === 'pipe' || t === 'steam_pipe';

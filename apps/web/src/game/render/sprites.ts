@@ -1,7 +1,7 @@
 import { TILE_SIZE } from '../constants';
 
 export function drawCavernBackdrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  ctx.fillStyle = 'rgba(10, 8, 8, 0.42)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
   ctx.fillRect(x, y, s, s);
 }
 

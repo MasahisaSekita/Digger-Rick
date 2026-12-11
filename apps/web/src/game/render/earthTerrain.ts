@@ -30,6 +30,19 @@ export interface NeighborMask {
   bottomType?: Tile['type'];
 }
 
+function isConditionalEarthTile(type: Tile['type']): boolean {
+  return type === 'coffin' || type === 'pipe' || type === 'steam_pipe';
+}
+
+function isEmbeddedEarthTile(rows: Tile[][], r: number, c: number, tile: Tile): boolean {
+  if (isBuriedCollectible(rows, r, c, tile)) return true;
+  if (!isMergeableEarth(tile.type)) return false;
+  if (isConditionalEarthTile(tile.type)) {
+    return isBuriedInStratum(rows, r, c);
+  }
+  return true;
+}
+
 function hasEdgeFillForCell(
   rows: Tile[][],
   r: number,
@@ -37,15 +50,21 @@ function hasEdgeFillForCell(
   edgeMask: number
 ): boolean {
   const tile = rows[r]?.[c];
-  if (!tile) return false;
-  if (isBuriedCollectible(rows, r, c, tile)) return true;
-  if (!isMergeableEarth(tile.type)) return false;
+  if (!tile || !isEmbeddedEarthTile(rows, r, c, tile)) return false;
   const mask = tile.subMask ?? SUB_FULL_MASK;
   return (mask & edgeMask) !== 0;
 }
 
 export function isVisualSubSolid(rows: Tile[][], subRow: number, subCol: number): boolean {
-  return isSubCellSolid(rows, subRow, subCol, true);
+  if (!isSubCellSolid(rows, subRow, subCol, true)) return false;
+  if (subRow < 0 || subCol < 0 || subCol >= GRID_COLS * SUB_RES) return true;
+  const macroRow = Math.floor(subRow / SUB_RES);
+  const macroCol = Math.floor(subCol / SUB_RES);
+  const tile = rows[macroRow]?.[macroCol];
+  if (tile && isConditionalEarthTile(tile.type) && !isBuriedInStratum(rows, macroRow, macroCol)) {
+    return false;
+  }
+  return true;
 }
 
 function isPartiallyCarvedTile(tile: Tile | undefined): boolean {
@@ -197,8 +216,7 @@ export function effectiveEarthKind(rows: Tile[][], r: number, c: number): EarthT
     tile.type === 'boulder' ||
     tile.type === 'gravel' ||
     tile.type === 'dynamite' ||
-    ((tile.type === 'coffin' || tile.type === 'pipe' || tile.type === 'steam_pipe') &&
-      isBuriedInStratum(rows, r, c)) ||
+    (isConditionalEarthTile(tile.type) && isBuriedInStratum(rows, r, c)) ||
     isBuriedCollectible(rows, r, c, tile)
   ) {
     return stratumEarthKind(r, rows, c);
@@ -466,9 +484,7 @@ export function isSolidEarthCell(rows: Tile[][], r: number, c: number): boolean 
   if (r < 0) return false;
   if (c < 0 || c >= GRID_COLS) return true;
   const tile = rows[r]?.[c];
-  if (!tile) return false;
-  if (isBuriedCollectible(rows, r, c, tile)) return true;
-  if (!isMergeableEarth(tile.type)) return false;
+  if (!tile || !isEmbeddedEarthTile(rows, r, c, tile)) return false;
   return (tile.subMask ?? SUB_FULL_MASK) !== 0;
 }
 
