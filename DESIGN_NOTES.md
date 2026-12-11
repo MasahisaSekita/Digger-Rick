@@ -44,6 +44,12 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 - `low` restores the original `e9de1df` rarity (plus proportionally scaled deep biomes).
 - `high` preserves the boosted `88b8962` / `4e7089c` rates for fast Enlightened chaining.
 
+## Next Phase — Chaotic Multiplayer Dig Race
+- **Concept:** A chaotic "dig down the fastest" real-time multiplayer race where multiple Ricks dig simultaneously inside the same shared cavern box—supporting both **friends** (private room codes) and **strangers** (public drop-in/matchmade lobbies).
+- **Shared World & Friendly Fire:** Everyone carves the same seeded terrain, competes for the same pickups and checkpoint Loot Rooms, and can freely sabotage each other using TNT/bore-bomb blasts, falling gravel drops, tar/acid/shock traps, shovel knockback, and head-stomps ("CRUMPED!") while a shared Hit Squad pursuit line chases the pack down.
+- **Regroup Milestones (Stage Stops):** Periodic depth checkpoints act like Tour de France stage stops where everyone pauses and waits for the pack to regroup so the gap between players never grows too wide; the **first player to reach the checkpoint** earns a **run buff** plus a **score multiplier buff** before the next leg starts.
+- **Win Conditions:** The winner is either the player with the **highest score** or the **last Rick standing**.
+
 ## Planned Future Features (Not Yet Implemented / Partial)
 1. **1 Unique Block per Biome (Partially Implemented):** Signature interactive/environmental tiles beyond each stratum's base earth block:
    - **Still needed:** Unique signature blocks for **Topsoil**, **Clay & Mains**, **Crypts**, and **Bedrock**.
