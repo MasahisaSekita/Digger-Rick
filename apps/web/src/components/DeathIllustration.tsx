@@ -294,6 +294,52 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
+        {cause === 'spider_shock' && (
+          <g>
+            {/* Ancient Ruins stone floor */}
+            <rect x="0" y="90" width="240" height="26" fill="#291d12" />
+            <rect x="0" y="90" width="240" height="3" fill="#ca8a04" />
+            {/* Dwemer-style brass Clockwork Spider on the right */}
+            <g transform="translate(174, 88)">
+              <path d="M-14 -8 L-26 2 M-10 -6 L-20 4 M14 -8 L26 2 M10 -6 L20 4" stroke="#b45309" strokeWidth="3" strokeLinecap="round" />
+              <ellipse cx="0" cy="-12" rx="16" ry="11" fill="#d97706" stroke="#451a03" strokeWidth="2" />
+              <ellipse cx="-2" cy="-15" rx="10" ry="5" fill="#fbbf24" />
+              <circle cx="-11" cy="-12" r="4" fill="#22d3ee" stroke="#083344" strokeWidth="1.2" />
+              <line x1="-2" y1="-23" x2="-5" y2="-31" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+              <line x1="5" y1="-23" x2="8" y2="-31" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+              <circle cx="-5" cy="-31" r="2.2" fill="#67e8f9" />
+              <circle cx="8" cy="-31" r="2.2" fill="#67e8f9" />
+            </g>
+            {/* Crackling cyan-gold lightning arcs */}
+            <polyline
+              points="168,58 142,46 128,60 100,48 76,66"
+              fill="none"
+              stroke="#22d3ee"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polyline
+              points="168,58 142,46 128,60 100,48 76,66"
+              fill="none"
+              stroke="#ecfeff"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Electrocuted Rick */}
+            <g transform="translate(64, 70)">
+              <rect x="-10" y="-4" width="20" height="22" rx="5" fill="#0e7490" />
+              <circle cx="0" cy="-14" r="9" fill="#cffafe" />
+              <rect x="-5.5" y="-13" width="11" height="3" fill="#0f172a" />
+            </g>
+            <ellipse cx="44" cy="36" rx="11" ry="4" fill="#475569" transform="rotate(-22 44 36)" />
+            <text x="116" y="30" textAnchor="middle" fill="#67e8f9" fontSize="11.5" fontWeight="900">
+              BZZZT!!
+            </text>
+          </g>
+        )}
+
         {cause === 'escaped' && (
           <g>
             {/* Glowing green exit hatch & escape tunnel */}

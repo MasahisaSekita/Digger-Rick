@@ -113,6 +113,14 @@ export function drawPlayer(
       headTint = '#86efac';
       drawHat = false;
       drawShovel = false;
+    } else if (death.cause === 'spider_shock') {
+      // Electrocuted by Clockwork Spider: rapid cyan electric jitter
+      ctx.translate(Math.sin(t * 64) * 3, Math.cos(t * 52) * 1.5);
+      handsUp = true;
+      headTint = Math.sin(t * 48) > 0 ? '#cffafe' : '#22d3ee';
+      coatTint = '#0e7490';
+      drawHat = false;
+      drawShovel = false;
     } else if (death.cause === 'escaped') {
       // Shrinking cleanly into the exit hatch
       const shrink = Math.max(0.15, 1 - t / death.duration);
@@ -781,6 +789,18 @@ export function drawDeathOverlayEffects(
       ctx.lineWidth = 4 * (1 - p) + 1;
       ctx.beginPath();
       ctx.arc(px, py, 10 + p * 46, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (death.cause === 'spider_shock') {
+    // Crackling cyan-gold lightning arcs jumping around electrocuted Rick
+    for (let i = 0; i < 3; i++) {
+      const a0 = t * 14 + i * 2.1;
+      ctx.strokeStyle = i % 2 === 0 ? '#67e8f9' : '#fde047';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px + Math.cos(a0) * 18, py + Math.sin(a0) * 18);
+      ctx.lineTo(px + Math.cos(a0 + 1.1) * 8, py + Math.sin(a0 + 1.1) * 10);
+      ctx.lineTo(px - Math.cos(a0) * 16, py - Math.sin(a0) * 16);
       ctx.stroke();
     }
   }

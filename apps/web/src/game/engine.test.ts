@@ -30,7 +30,7 @@ import {
 import { soundFx } from './audio';
 import { createTile } from './generator';
 import { clearGuestProfile } from './storage';
-import type { HudSnapshot, RunStats } from './types';
+import type { Critter, HudSnapshot, RunStats } from './types';
 
 function mockStorage(): Storage {
   const store = new Map<string, string>();
@@ -944,5 +944,107 @@ describe('DiggerGameEngine', () => {
       updateEffects(state, internal.ops, 0.05);
     }
     expect(state.creatureGibs).toHaveLength(0);
+  });
+
+  it('Clockwork Spider spawns in open ancient_ruins, hisses before shocking for 1 HP, avoids stunlock, and dies normally', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => {
+        completedRuns.push(run);
+      }
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    // 1. Spawns in open ancient_ruins floor spans
+    const spy = vi.spyOn(state.generator, 'getStratumForDepth').mockReturnValue('ancient_ruins');
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    state.critters = [];
+    for (let c = 4; c <= 10; c++) {
+      state.rows[10][c] = createTile('empty');
+      state.rows[11][c] = createTile('ruin_stone');
+    }
+    populateCrittersForRows(state, 10, 10);
+    const spider = state.critters.find((c) => c.kind === 'clockwork_spider');
+    expect(spider).toBeDefined();
+    spy.mockRestore();
+    randSpy.mockRestore();
+    if (!spider) return;
+
+    // 2. Proximity triggers hiss wind-up, then shock costs 1 HP and sets shockTimer + graceInvulnTimer
+    state.extraLives = 1;
+    state.player.x = spider.x - 36;
+    state.player.y = spider.y - 36;
+    state.player.grounded = true;
+    state.player.vy = 0;
+
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(spider.alertTimer).toBeGreaterThan(0);
+
+    for (let i = 0; i < 50 && state.extraLives === 1; i++) {
+      updateCritters(state, internal.ops, 1 / 60, false);
+    }
+    expect(state.extraLives).toBe(0);
+    expect(state.phase).toBe('playing');
+    expect(state.shockTimer).toBeGreaterThan(0);
+    expect(state.graceInvulnTimer).toBeGreaterThan(0);
+
+    // 3. Anti-stunlock: even after spider shotCooldown ends, it will NOT re-arm while Rick is still recovering
+    spider.shotCooldown = 0;
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(spider.alertTimer).toBeUndefined();
+
+    // 4. After recovery, poking the spider with a sober shovel shocks Rick immediately (ending run at 0 lives)
+    state.shockTimer = 0;
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    carveBrushAt(state, internal.ops, spider.x, spider.y - 12, 35, 2, false, 0.1);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('spider_shock');
+
+    // 5. Dies normally to drop-stomp, TNT, Bore Bomb, and Enlightened drill
+    engine.skipIntroToPlay();
+    const s2 = internal.s;
+    const makeSpider = (x: number, y: number): Critter => ({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      dir: 1 as const,
+      kind: 'clockwork_spider' as const,
+      speed: 52,
+      phase: 0,
+      squishColor: '#d97706',
+    });
+
+    const spStomp = makeSpider(8 * TILE_SIZE, 8 * TILE_SIZE);
+    s2.critters = [spStomp];
+    s2.player.x = spStomp.x - 14;
+    s2.player.y = spStomp.y - 40;
+    s2.player.vy = 180;
+    s2.player.grounded = false;
+    updateCritters(s2, internal.ops, 1 / 60, true);
+    expect(spStomp.squishedTimer).toBeGreaterThan(0);
+
+    const spTnt = makeSpider(9 * TILE_SIZE + 26, 9 * TILE_SIZE + 26);
+    s2.critters = [spTnt];
+    detonateDynamite(s2, internal.ops, 9, 9, 0);
+    expect(spTnt.squishedTimer).toBeGreaterThan(0);
+
+    const spBore = makeSpider(9 * TILE_SIZE + 26, 12 * TILE_SIZE + 26);
+    s2.critters = [spBore];
+    detonateBoreBomb(s2, internal.ops, 9, 9, false, 0, 1, 0);
+    expect(spBore.squishedTimer).toBeGreaterThan(0);
+
+    const spDrill = makeSpider(s2.player.x + 30, s2.player.y + 18);
+    s2.critters = [spDrill];
+    s2.moonshineTimer = 10;
+    s2.nauseaTimer = 10;
+    s2.enlightenedActive = true;
+    carveBrushAt(s2, internal.ops, s2.player.x + 30, s2.player.y + 18, 35, 2, false, 0.1);
+    expect(spDrill.squishedTimer).toBeGreaterThan(0);
   });
 });

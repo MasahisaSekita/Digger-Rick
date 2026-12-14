@@ -706,10 +706,19 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
       // Comic flattened bug / lizard splat on the tunnel floor
       const fade = Math.min(1, cr.squishedTimer / 0.22);
       const isHumanoid = cr.kind === 'lizard_scientist' || cr.kind === 'lizard_security';
+      const isSpider = cr.kind === 'clockwork_spider';
       ctx.globalAlpha = fade;
       ctx.fillStyle = cr.squishColor;
       ctx.beginPath();
-      ctx.ellipse(0, -2.2, isHumanoid ? 17 : 13.5, isHumanoid ? 3.8 : 3.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        0,
+        -2.2,
+        isHumanoid ? 17 : isSpider ? 16 : 13.5,
+        isHumanoid ? 3.8 : 3.2,
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
       ctx.beginPath();
@@ -722,6 +731,11 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
       } else if (cr.kind === 'lizard_security') {
         ctx.fillStyle = '#22d3ee';
         ctx.fillRect(4, -4.5, 6, 2);
+      } else if (isSpider) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(0, -3, 2.2, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
       continue;
@@ -901,6 +915,120 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
         ctx.beginPath();
         ctx.arc(7.5, -5.5, 1.7, 0, Math.PI * 2);
         ctx.fill();
+        break;
+      }
+
+      case 'clockwork_spider': {
+        // Dwemer-inspired brass Clockwork Spider with articulated legs, soul-gem eye & Tesla prongs
+        const blinded = (cr.blindTimer ?? 0) > 0;
+        const charging = !blinded && (cr.alertTimer ?? 0) > 0;
+        if (charging) {
+          ctx.translate(Math.sin(t * 58) * 1.1, 0);
+        }
+
+        // Subtle electric glow when charging a shock
+        if (charging) {
+          const glow = ctx.createRadialGradient(0, -13, 3, 0, -13, 24);
+          glow.addColorStop(0, 'rgba(34, 211, 238, 0.45)');
+          glow.addColorStop(1, 'rgba(34, 211, 238, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, -13, 24, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 6 articulated bronze legs (3 per flank)
+        const legPairs = [-9, -2, 6];
+        for (let idx = 0; idx < legPairs.length; idx++) {
+          const lx = legPairs[idx];
+          const step = Math.sin(cr.phase * 4.4 + idx * 1.8) * (charging ? 0.6 : 2.6);
+          ctx.strokeStyle = '#92400e';
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(lx, -8);
+          ctx.lineTo(lx + (lx < 0 ? -7 : 7), -12 + step * 0.4);
+          ctx.lineTo(lx + (lx < 0 ? -9 : 9) + step, 0);
+          ctx.stroke();
+          // Brass knee rivet
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(lx + (lx < 0 ? -7 : 7), -12 + step * 0.4, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Twin dorsal Tesla coil prongs
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-4, -18);
+        ctx.lineTo(-7, -25);
+        ctx.moveTo(4, -18);
+        ctx.lineTo(7, -25);
+        ctx.stroke();
+        ctx.fillStyle = charging ? '#ecfeff' : '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(-7, -25, 1.9, 0, Math.PI * 2);
+        ctx.arc(7, -25, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (charging) {
+          // Crackling mini spark between Tesla prongs
+          ctx.strokeStyle = Math.sin(t * 44) > 0 ? '#67e8f9' : '#fde047';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-7, -25);
+          ctx.lineTo(0, -27 + Math.sin(t * 60) * 2.5);
+          ctx.lineTo(7, -25);
+          ctx.stroke();
+        }
+
+        // Domed Dwemer bronze carapace & brass plates
+        ctx.fillStyle = '#b45309';
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, -11, 13, 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.ellipse(-1, -13.5, 8.5, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glowing cyan soul-gem core / eye on front
+        ctx.fillStyle = charging ? '#ecfeff' : blinded ? '#fb923c' : '#22d3ee';
+        ctx.strokeStyle = '#083344';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(9.5, -11, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (blinded) {
+          ctx.save();
+          ctx.scale(cr.dir, 1);
+          for (let sIdx = 0; sIdx < 3; sIdx++) {
+            const ang = t * 6.5 + (sIdx * Math.PI * 2) / 3;
+            ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+            ctx.beginPath();
+            ctx.arc(Math.cos(ang) * 10, -29 + Math.sin(ang) * 2.5, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else if (charging) {
+          ctx.save();
+          ctx.scale(cr.dir, 1);
+          ctx.fillStyle = '#67e8f9';
+          ctx.strokeStyle = '#083344';
+          ctx.lineWidth = 2.4;
+          ctx.font = '900 12px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.strokeText('!', 0, -31);
+          ctx.fillText('!', 0, -31);
+          ctx.restore();
+        }
         break;
       }
 

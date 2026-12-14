@@ -1838,6 +1838,41 @@ class SoundFX {
     osc.stop(now + 0.72);
   }
 
+  playSpiderHiss(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Pressurized Dwemer steam-hiss + rising brass coil whine
+    const hiss = this.createNoiseSource(ctx, 0.48, 0.35);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(2.6, now);
+    filter.frequency.setValueAtTime(3200, now);
+    filter.frequency.exponentialRampToValueAtTime(1600, now + 0.48);
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.01, now);
+    hg.gain.linearRampToValueAtTime(0.14, now + 0.04);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    hiss.connect(filter);
+    filter.connect(hg);
+    hg.connect(this.getSfxOut(ctx));
+    hiss.start(now);
+
+    const coil = ctx.createOscillator();
+    const cg = ctx.createGain();
+    coil.type = 'sawtooth';
+    coil.frequency.setValueAtTime(360, now);
+    coil.frequency.exponentialRampToValueAtTime(1120, now + 0.56);
+    cg.gain.setValueAtTime(0.03, now);
+    cg.gain.linearRampToValueAtTime(0.095, now + 0.46);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    coil.connect(cg);
+    cg.connect(this.getSfxOut(ctx));
+    coil.start(now);
+    coil.stop(now + 0.6);
+  }
+
   playShockZap(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

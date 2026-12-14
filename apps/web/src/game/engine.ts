@@ -1051,6 +1051,14 @@ export class DiggerGameEngine {
       spawnParticles(this.s, px, py, '#4ade80', 18);
       spawnParticles(this.s, px, py, '#bbf7d0', 8);
       addFloatingText(this.s, px, py - 26, 'ZAPPED!!', '#4ade80');
+    } else if (cause === 'spider_shock') {
+      this.s.player.vx = 0;
+      this.s.player.vy = -80;
+      this.s.shakeAmount = 11;
+      soundFx.playShockZap();
+      spawnParticles(this.s, px, py, '#22d3ee', 20);
+      spawnParticles(this.s, px, py, '#fde047', 10);
+      addFloatingText(this.s, px, py - 26, 'BZZZT!!', '#67e8f9');
     } else if (cause === 'escaped') {
       spawnParticles(this.s, px, py, '#34d399', 22);
       addFloatingText(

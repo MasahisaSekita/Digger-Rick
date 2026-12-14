@@ -313,6 +313,7 @@ describe('Guest storage', () => {
         falling_rubble: 0,
         digworm: 0,
         lizard_shot: 0,
+        spider_shock: 0,
         escaped: 1,
       },
       depthByCause: {
@@ -325,6 +326,7 @@ describe('Guest storage', () => {
         falling_rubble: 0,
         digworm: 0,
         lizard_shot: 0,
+        spider_shock: 0,
         escaped: 210,
       },
       deathsByZone: {
@@ -434,5 +436,6 @@ describe('Guest storage', () => {
     expect(profile.deathLog.map((d) => d.cause)).toEqual(['lizard_shot', 'digworm']);
     expect(DEATH_CAUSE_META.some((m) => m.cause === 'digworm')).toBe(true);
     expect(DEATH_CAUSE_META.some((m) => m.cause === 'lizard_shot')).toBe(true);
+    expect(DEATH_CAUSE_META.some((m) => m.cause === 'spider_shock')).toBe(true);
   });
 });

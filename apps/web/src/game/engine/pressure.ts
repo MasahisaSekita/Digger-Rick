@@ -330,7 +330,12 @@ export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number,
   }
 
   for (const cr of s.critters) {
-    if (cr.kind !== 'lizard_security' || cr.squishedTimer !== undefined) continue;
+    if (
+      (cr.kind !== 'lizard_security' && cr.kind !== 'clockwork_spider') ||
+      cr.squishedTimer !== undefined
+    ) {
+      continue;
+    }
     if (Math.hypot(cr.x - rickX, cr.y - 18 - rickY) > FLARE_CREATURE_BLIND_RADIUS_PX) {
       continue;
     }

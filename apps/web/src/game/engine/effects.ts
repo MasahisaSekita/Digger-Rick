@@ -249,6 +249,13 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     if (Math.random() < 0.45) {
       spawnParticles(s, px, py, '#fb7185', 2);
     }
+  } else if (death.cause === 'spider_shock') {
+    death.hatVy += 700 * dt;
+    death.hatOffsetY += death.hatVy * dt;
+    death.hatRot += 10 * dt;
+    if (Math.random() < 0.55) {
+      spawnParticles(s, px, py, Math.random() < 0.5 ? '#22d3ee' : '#fde047', 2);
+    }
   }
 
   if (death.timer >= death.duration) {

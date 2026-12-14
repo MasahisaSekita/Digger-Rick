@@ -169,6 +169,7 @@ export type CauseOfEnd =
   | 'falling_rubble'
   | 'digworm'
   | 'lizard_shot'
+  | 'spider_shock'
   | 'escaped';
 
 export interface RunStats {
@@ -358,6 +359,7 @@ export type CritterKind =
   | 'scarab'
   | 'rock_crab'
   | 'clockwork_bug'
+  | 'clockwork_spider'
   | 'glow_grub'
   | 'magma_imp'
   | 'flesh_maggot'

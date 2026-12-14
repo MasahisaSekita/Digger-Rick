@@ -55,6 +55,7 @@ import {
   quantize4WayDirection,
   spawnParticles,
 } from './state';
+import { dischargeSpiderShock } from './critters';
 import { isPointNearDigworm, killDigworm } from './worms';
 
 export function updateKeyboardAimAngle(s: EngineState): void {
@@ -284,7 +285,7 @@ export function carveBrushAt(s: EngineState, ops: EngineOps, brushX: number,
   const aimCos = Math.cos(aimAngle);
   const aimSin = Math.sin(aimAngle);
 
-  // Check if Rick's shovel/drill strike hits any Digworm in range
+  // Check if Rick's shovel/drill strike hits any Digworm or Clockwork Spider in range
   for (let wi = s.digworms.length - 1; wi >= 0; wi--) {
     const worm = s.digworms[wi];
     if (isPointNearDigworm(worm, brushX, brushY, radius + 8)) {
@@ -301,6 +302,20 @@ export function carveBrushAt(s: EngineState, ops: EngineOps, brushX: number,
         worm.clangCooldown = 0.55;
         hitIndestructible = true;
         addFloatingText(s, worm.x, worm.y - 22, 'ARMORED! USE TNT / ENLIGHTENED', '#fda4af');
+      }
+    }
+  }
+  for (const cr of s.critters) {
+    if (cr.kind !== 'clockwork_spider' || cr.squishedTimer !== undefined) continue;
+    if (Math.hypot(cr.x - brushX, cr.y - 12 - brushY) <= radius + 14) {
+      if (isFullImmortal(s)) {
+        ops.crushCritter(cr, isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!', 100);
+        hitAnything = true;
+      } else {
+        hitIndestructible = true;
+        if ((cr.shotCooldown ?? 0) <= 0 && s.shockTimer <= 0) {
+          dischargeSpiderShock(s, ops, cr);
+        }
       }
     }
   }

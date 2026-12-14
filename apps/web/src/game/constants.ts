@@ -432,6 +432,15 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       'Next time, stay out of security sightlines—or crump him from above.',
     ],
   },
+  spider_shock: {
+    title: 'Fried by a Clockwork Spider',
+    quips: [
+      'Ancients built those brass arachnids to guard the archives—still holding a charge.',
+      'Note to self: when the brass spider hisses, hop clear or drop-stomp its dome.',
+      'Poking a live Tesla automaton with an iron shovel was never going to end well.',
+      'Tasted like ozone and three thousand years of Dwarven engineering.',
+    ],
+  },
   escaped: {
     title: 'Clean Getaway!',
     quips: [

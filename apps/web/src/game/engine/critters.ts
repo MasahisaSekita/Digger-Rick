@@ -18,6 +18,7 @@ import {
   addFloatingText,
   isBoxOverlappingSubCells,
   isEnlightenedActive,
+  isFullImmortal,
   isInvulnerable,
   spawnParticles,
 } from './state';
@@ -126,11 +127,43 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
         c++;
       }
       const spanLen = c - spanStart;
+      // Spawn Clockwork Spiders in open spaces of Ancient Ruins (temples, libraries, skeleton caverns)
+      let spiderPlacedCol = -1;
+      if (stratum === 'ancient_ruins' && spanLen >= 3) {
+        const spiderChance = spanLen >= 4 ? 0.72 : 0.45;
+        if (Math.random() < spiderChance) {
+          const midCol = Math.floor((spanStart + c - 1) / 2);
+          const spX = Math.max(
+            spanStart * TILE_SIZE + 16,
+            Math.min(c * TILE_SIZE - 16, midCol * TILE_SIZE + TILE_SIZE * 0.5)
+          );
+          const spY = (r + 1) * TILE_SIZE;
+          if (
+            !isBoxOverlappingSubCells(s.rows, spX - 13, spY - 18, spX + 13, spY - 2, true) &&
+            isBoxOverlappingSubCells(s.rows, spX - 8, spY + 0.2, spX + 8, spY + 2, true)
+          ) {
+            s.critters.push({
+              x: spX,
+              y: spY,
+              vx: 0,
+              vy: 0,
+              dir: Math.random() < 0.5 ? -1 : 1,
+              kind: 'clockwork_spider',
+              speed: 52,
+              phase: Math.random() * Math.PI * 2,
+              squishColor: '#d97706',
+            });
+            spiderPlacedCol = midCol;
+          }
+        }
+      }
+
       const spawnChance =
         stratum === 'hollow_earth' && spanLen >= 4 ? 0.36 : spanLen >= 4 ? 0.3 : 0.24;
 
       for (let sc = spanStart; sc < c; sc++) {
         if (s.critters.length >= MAX_CRITTERS) break;
+        if (spiderPlacedCol !== -1 && Math.abs(sc - spiderPlacedCol) <= 1) continue;
         if (Math.random() < spawnChance) {
           const rawX = sc * TILE_SIZE + TILE_SIZE * (0.3 + Math.random() * 0.4);
           const spawnX = Math.max(
@@ -271,6 +304,58 @@ const LIZARD_ALERT_WINDUP_SEC = 0.85;
 const LIZARD_LOCK_FINAL_SEC = 0.28;
 const LIZARD_SHOT_COOLDOWN_SEC = 1.6;
 const LIZARD_PROJECTILE_SPEED = 430;
+
+export const SPIDER_PROXIMITY_RANGE_PX = TILE_SIZE * 1.9;
+export const SPIDER_SHOCK_RANGE_PX = TILE_SIZE * 2.3;
+export const SPIDER_HISS_WINDUP_SEC = 0.7;
+export const SPIDER_SHOCK_COOLDOWN_SEC = 1.6;
+export const SPIDER_SHOCK_STUN_SEC = 0.6;
+
+export function dischargeSpiderShock(s: EngineState, ops: EngineOps, cr: Critter): void {
+  if (cr.squishedTimer !== undefined) return;
+  cr.alertTimer = undefined;
+  cr.alertMaxTimer = undefined;
+  cr.shotCooldown = SPIDER_SHOCK_COOLDOWN_SEC;
+
+  const cx = cr.x;
+  const cy = cr.y - 12;
+  const px = s.player.x + PLAYER_WIDTH / 2;
+  const py = s.player.y + PLAYER_HEIGHT / 2;
+  const dist = Math.hypot(px - cx, py - cy);
+
+  soundFx.playShockZap();
+  spawnParticles(s, cx, cy, '#67e8f9', 14);
+  spawnParticles(s, cx, cy, '#fde047', 6);
+  s.shakeAmount = Math.max(s.shakeAmount, 4.5);
+
+  const inRange = dist <= SPIDER_SHOCK_RANGE_PX;
+  const targetAngle = Math.atan2(py - cy, px - cx);
+  s.shockArcs.push({
+    x: cx,
+    y: cy,
+    targetX: inRange ? px : cx + Math.cos(targetAngle) * SPIDER_SHOCK_RANGE_PX * 0.85,
+    targetY: inRange ? py : cy + Math.sin(targetAngle) * SPIDER_SHOCK_RANGE_PX * 0.85,
+    hitPlayer: inRange,
+    timer: 0,
+    duration: 0.38,
+  });
+
+  if (!inRange) return;
+
+  if (isInvulnerable(s)) {
+    spawnParticles(s, px, py, '#fde047', 8);
+    addFloatingText(s, px, py - 24, 'SHOCK IGNORED!', '#fde047');
+    return;
+  }
+
+  ops.finishRun('spider_shock', cx, cy);
+  if (s.phase === 'playing') {
+    s.shockTimer = Math.max(s.shockTimer, SPIDER_SHOCK_STUN_SEC);
+    s.flinchTimer = Math.max(s.flinchTimer, 0.55);
+    spawnParticles(s, px, py, '#22d3ee', 12);
+    addFloatingText(s, px, py - 26, 'ZAPPED! -1 HP!', '#67e8f9');
+  }
+}
 
 function updateLizardProjectiles(s: EngineState, ops: EngineOps, dt: number): void {
   const pLeft = s.player.x;
@@ -532,10 +617,55 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
     }
 
     const isPanicking = (cr.panicTimer ?? 0) > 0;
-    const isLizardBlinded = cr.kind === 'lizard_security' && (cr.blindTimer ?? 0) > 0;
-    const moveSpeed = holdingPositionToShoot
+    const isBlinded =
+      (cr.kind === 'lizard_security' || cr.kind === 'clockwork_spider') &&
+      (cr.blindTimer ?? 0) > 0;
+    let holdingPosition = holdingPositionToShoot;
+
+    if (cr.kind === 'clockwork_spider') {
+      if (cr.blindTimer !== undefined && cr.blindTimer > 0) {
+        cr.blindTimer = Math.max(0, cr.blindTimer - dt);
+        if (cr.blindTimer === 0) cr.blindTimer = undefined;
+        cr.alertTimer = undefined;
+        cr.alertMaxTimer = undefined;
+      }
+      if (cr.shotCooldown !== undefined && cr.shotCooldown > 0) {
+        cr.shotCooldown = Math.max(0, cr.shotCooldown - dt);
+      }
+
+      const spiderBlinded = (cr.blindTimer ?? 0) > 0;
+      const distToPlayer = Math.hypot(pCx - cr.x, pCy - (cr.y - 12));
+      const playerRecovering = s.shockTimer > 0 || s.graceInvulnTimer > 0;
+
+      if (!spiderBlinded && cr.alertTimer !== undefined && cr.alertTimer > 0) {
+        holdingPosition = true;
+        cr.dir = dxToPlayer >= 0 ? 1 : -1;
+        cr.alertTimer = Math.max(0, cr.alertTimer - dt);
+        if (Math.random() < 0.35) {
+          spawnParticles(s, cr.x, cr.y - 20, '#67e8f9', 1);
+        }
+        if (cr.alertTimer <= 0) {
+          dischargeSpiderShock(s, ops, cr);
+        }
+      } else if (
+        !spiderBlinded &&
+        !playerRecovering &&
+        (cr.shotCooldown ?? 0) <= 0 &&
+        distToPlayer <= SPIDER_PROXIMITY_RANGE_PX
+      ) {
+        holdingPosition = true;
+        cr.dir = dxToPlayer >= 0 ? 1 : -1;
+        cr.alertMaxTimer = SPIDER_HISS_WINDUP_SEC;
+        cr.alertTimer = SPIDER_HISS_WINDUP_SEC;
+        soundFx.playSpiderHiss();
+        spawnParticles(s, cr.x, cr.y - 18, '#fde047', 5);
+        addFloatingText(s, cr.x, cr.y - 32, 'HISS..!', '#67e8f9');
+      }
+    }
+
+    const moveSpeed = holdingPosition
       ? 0
-      : isLizardBlinded
+      : isBlinded
       ? cr.speed * 0.55
       : isPanicking
       ? cr.speed * 2.35
@@ -588,12 +718,17 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
     cr.phase += dt * (moveSpeed * (isPanicking ? 0.22 : 0.16));
 
     // Rick drop-stomping onto a critter or Lizard Person crushes/crumps it to bits!
-    const stompTop = humanoidLizard ? cr.y - 34 : cr.y - 18;
+    const isSpider = cr.kind === 'clockwork_spider';
+    const stompAllowed = isSpider
+      ? isFullImmortal(s) || playerDropStomping || s.player.vy > 20
+      : canStomp;
+    const stompTop = humanoidLizard ? cr.y - 34 : isSpider ? cr.y - 24 : cr.y - 18;
+    const halfW = isSpider ? 15 : 13;
     if (
-      canStomp &&
+      stompAllowed &&
       cr.vy >= -25 &&
-      pRight > cr.x - 13 &&
-      pLeft < cr.x + 13 &&
+      pRight > cr.x - halfW &&
+      pLeft < cr.x + halfW &&
       pBottom >= stompTop &&
       pTop <= cr.y + 4
     ) {
@@ -602,7 +737,7 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
         ops,
         cr,
         cr.kind === 'glow_grub' ? 'SQUISH!' : 'CRUMPED!',
-        humanoidLizard ? 60 : 40
+        humanoidLizard ? 60 : isSpider ? 80 : 40
       );
       if (s.controls.up && s.player.vy > 0) {
         s.player.vy = -310;
