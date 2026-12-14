@@ -582,8 +582,8 @@ export function drawFallingPickups(
     const sy = p.y - state.cameraY;
     if (sx < -40 || sx > CANVAS_WIDTH + 40 || sy < -40 || sy > vh + 40) continue;
 
-    const isGolden = goldRushIntensity > 0 || Boolean(p.goldRushBonus);
-    const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+    const isGolden = goldRushIntensity > 0;
+    const glowScale = goldRushIntensity;
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -695,6 +695,7 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
   const t = state.time;
 
   for (const cr of state.critters) {
+    if (cr.kind === 'bile_spider') continue;
     if (cr.y < minY || cr.y > maxY || cr.x < minX || cr.x > maxX) continue;
     const sx = cr.x - state.cameraX;
     const sy = cr.y - state.cameraY;
@@ -706,10 +707,19 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
       // Comic flattened bug / lizard splat on the tunnel floor
       const fade = Math.min(1, cr.squishedTimer / 0.22);
       const isHumanoid = cr.kind === 'lizard_scientist' || cr.kind === 'lizard_security';
+      const isSpider = cr.kind === 'clockwork_spider';
       ctx.globalAlpha = fade;
       ctx.fillStyle = cr.squishColor;
       ctx.beginPath();
-      ctx.ellipse(0, -2.2, isHumanoid ? 17 : 13.5, isHumanoid ? 3.8 : 3.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        0,
+        -2.2,
+        isHumanoid ? 17 : isSpider ? 16 : 13.5,
+        isHumanoid ? 3.8 : 3.2,
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
       ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
       ctx.beginPath();
@@ -722,6 +732,11 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
       } else if (cr.kind === 'lizard_security') {
         ctx.fillStyle = '#22d3ee';
         ctx.fillRect(4, -4.5, 6, 2);
+      } else if (isSpider) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(0, -3, 2.2, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
       continue;
@@ -904,6 +919,120 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
         break;
       }
 
+      case 'clockwork_spider': {
+        // Dwemer-inspired brass Clockwork Spider with articulated legs, soul-gem eye & Tesla prongs
+        const blinded = (cr.blindTimer ?? 0) > 0;
+        const charging = !blinded && (cr.alertTimer ?? 0) > 0;
+        if (charging) {
+          ctx.translate(Math.sin(t * 58) * 1.1, 0);
+        }
+
+        // Subtle electric glow when charging a shock
+        if (charging) {
+          const glow = ctx.createRadialGradient(0, -13, 3, 0, -13, 24);
+          glow.addColorStop(0, 'rgba(34, 211, 238, 0.45)');
+          glow.addColorStop(1, 'rgba(34, 211, 238, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, -13, 24, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 6 articulated bronze legs (3 per flank)
+        const legPairs = [-9, -2, 6];
+        for (let idx = 0; idx < legPairs.length; idx++) {
+          const lx = legPairs[idx];
+          const step = Math.sin(cr.phase * 4.4 + idx * 1.8) * (charging ? 0.6 : 2.6);
+          ctx.strokeStyle = '#92400e';
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(lx, -8);
+          ctx.lineTo(lx + (lx < 0 ? -7 : 7), -12 + step * 0.4);
+          ctx.lineTo(lx + (lx < 0 ? -9 : 9) + step, 0);
+          ctx.stroke();
+          // Brass knee rivet
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(lx + (lx < 0 ? -7 : 7), -12 + step * 0.4, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Twin dorsal Tesla coil prongs
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-4, -18);
+        ctx.lineTo(-7, -25);
+        ctx.moveTo(4, -18);
+        ctx.lineTo(7, -25);
+        ctx.stroke();
+        ctx.fillStyle = charging ? '#ecfeff' : '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(-7, -25, 1.9, 0, Math.PI * 2);
+        ctx.arc(7, -25, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (charging) {
+          // Crackling mini spark between Tesla prongs
+          ctx.strokeStyle = Math.sin(t * 44) > 0 ? '#67e8f9' : '#fde047';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-7, -25);
+          ctx.lineTo(0, -27 + Math.sin(t * 60) * 2.5);
+          ctx.lineTo(7, -25);
+          ctx.stroke();
+        }
+
+        // Domed Dwemer bronze carapace & brass plates
+        ctx.fillStyle = '#b45309';
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, -11, 13, 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.ellipse(-1, -13.5, 8.5, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glowing cyan soul-gem core / eye on front
+        ctx.fillStyle = charging ? '#ecfeff' : blinded ? '#fb923c' : '#22d3ee';
+        ctx.strokeStyle = '#083344';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(9.5, -11, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (blinded) {
+          ctx.save();
+          ctx.scale(cr.dir, 1);
+          for (let sIdx = 0; sIdx < 3; sIdx++) {
+            const ang = t * 6.5 + (sIdx * Math.PI * 2) / 3;
+            ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+            ctx.beginPath();
+            ctx.arc(Math.cos(ang) * 10, -29 + Math.sin(ang) * 2.5, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else if (charging) {
+          ctx.save();
+          ctx.scale(cr.dir, 1);
+          ctx.fillStyle = '#67e8f9';
+          ctx.strokeStyle = '#083344';
+          ctx.lineWidth = 2.4;
+          ctx.font = '900 12px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.strokeText('!', 0, -31);
+          ctx.fillText('!', 0, -31);
+          ctx.restore();
+        }
+        break;
+      }
+
       case 'glow_grub': {
         // Bioluminescent Hollow Earth grub / spore slug with glowing spots
         const halo = ctx.createRadialGradient(0, -6, 2, 0, -6, 16);
@@ -1066,14 +1195,89 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
 
       case 'lizard_security': {
         const panicking = (cr.panicTimer ?? 0) > 0;
+        const blinded = (cr.blindTimer ?? 0) > 0;
+        const alerting = !blinded && (cr.alertTimer ?? 0) > 0;
         if (panicking) ctx.translate(Math.sin(t * 48 + cr.phase) * 0.85, 0);
         drawLizardSecuritySprite(ctx, 0, 0, t, cr.phase, cr.phase);
         if (panicking) drawLizardPanicSweat(ctx, t, cr.phase);
+        if (blinded) {
+          // Orbiting dizzy flare stars above visor while blinded
+          ctx.save();
+          ctx.scale(cr.dir, 1);
+          for (let sIdx = 0; sIdx < 3; sIdx++) {
+            const ang = t * 6.5 + (sIdx * Math.PI * 2) / 3;
+            const starX = Math.cos(ang) * 9;
+            const starY = -44 + Math.sin(ang) * 2.5;
+            ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+            ctx.beginPath();
+            ctx.arc(starX, starY, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else if (alerting) {
+          // Red alert visor glint & exclamation badge
+          ctx.fillStyle = Math.sin(t * 28) > 0 ? '#f43f5e' : '#fbbf24';
+          ctx.fillRect(1, -37.2, 7.5, 3);
+          ctx.save();
+          ctx.scale(cr.dir, 1); // Keep "!" unmirrored
+          ctx.fillStyle = '#f43f5e';
+          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 2.5;
+          ctx.font = '900 13px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          const bounce = Math.abs(Math.sin(t * 16)) * 2.5;
+          ctx.strokeText('!', 0, -47 - bounce);
+          ctx.fillText('!', 0, -47 - bounce);
+          ctx.restore();
+        }
         break;
       }
     }
 
     ctx.restore();
+
+    // Draw telegraphed targeting laser sight in world-aligned space while Lizard Security is aiming
+    if (
+      cr.kind === 'lizard_security' &&
+      cr.alertTimer !== undefined &&
+      cr.alertTimer > 0 &&
+      cr.aimAngle !== undefined
+    ) {
+      const gunWorldX = cr.x + cr.dir * 12;
+      const gunWorldY = cr.y - 22;
+      const maxRay = TILE_SIZE * 8;
+      let endX = gunWorldX + Math.cos(cr.aimAngle) * maxRay;
+      let endY = gunWorldY + Math.sin(cr.aimAngle) * maxRay;
+      const raySteps = 44;
+      for (let rs = 1; rs <= raySteps; rs++) {
+        const dist = (rs / raySteps) * maxRay;
+        const wx = gunWorldX + Math.cos(cr.aimAngle) * dist;
+        const wy = gunWorldY + Math.sin(cr.aimAngle) * dist;
+        const sr = Math.floor(wy / SUB_SIZE);
+        const sc = Math.floor(wx / SUB_SIZE);
+        if (isSubCellSolid(state.rows, sr, sc, true)) {
+          endX = wx;
+          endY = wy;
+          break;
+        }
+      }
+
+      const locked = cr.alertTimer <= 0.28;
+      const pulse = locked ? 0.85 + 0.15 * Math.sin(t * 40) : 0.45 + 0.25 * Math.sin(t * 18);
+      ctx.save();
+      ctx.strokeStyle = locked
+        ? `rgba(244, 63, 94, ${pulse.toFixed(2)})`
+        : `rgba(74, 222, 128, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = locked ? 2.4 : 1.5;
+      if (!locked) {
+        ctx.setLineDash([6, 5]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(gunWorldX - state.cameraX, gunWorldY - state.cameraY);
+      ctx.lineTo(endX - state.cameraX, endY - state.cameraY);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 
@@ -1101,5 +1305,712 @@ function drawLizardPanicSweat(ctx: CanvasRenderingContext2D, time: number, seed:
   ctx.font = 'bold 10px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('!', 2, -45 - Math.abs(Math.sin(time * 12)) * 2.5);
+}
+
+export function drawDigworms(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.digworms.length === 0) return;
+  const vh = state.viewHeight || getViewHeight(ctx);
+  const minY = state.cameraY - 140;
+  const maxY = state.cameraY + vh + 140;
+  const minX = state.cameraX - 140;
+  const maxX = state.cameraX + CANVAS_WIDTH + 140;
+  const t = state.time;
+
+  for (const worm of state.digworms) {
+    if (worm.y < minY || worm.y > maxY || worm.x < minX || worm.x > maxX) continue;
+
+    // 1. Subtle high-visibility subterranean burrow glow & rumble ring around the head
+    const hx = worm.x - state.cameraX;
+    const hy = worm.y - state.cameraY;
+    const glowRadius = worm.alerted ? 34 : 24;
+    const halo = ctx.createRadialGradient(hx, hy, 4, hx, hy, glowRadius);
+    halo.addColorStop(
+      0,
+      worm.alerted ? 'rgba(244, 63, 94, 0.36)' : 'rgba(225, 29, 72, 0.2)'
+    );
+    halo.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(hx, hy, glowRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Draw segmented Digworm body from tail up to head so plates overlap forward naturally
+    const segCount = worm.segments.length;
+    for (let i = segCount - 1; i >= 0; i--) {
+      const seg = worm.segments[i];
+      const nextPos = i === 0 ? worm : worm.segments[i - 1];
+      const segAngle = Math.atan2(nextPos.y - seg.y, nextPos.x - seg.x);
+      const sx = seg.x - state.cameraX;
+      const sy = seg.y - state.cameraY;
+
+      // Taper tail smoothly while keeping torso thick and easy to spot
+      const taper = 1 - (i / segCount) * 0.48;
+      const radius = 11.2 * taper;
+      const wobble = Math.sin(worm.phase * 2.2 - i * 0.65) * 2.2 * taper;
+      const px = sx - Math.sin(segAngle) * wobble;
+      const py = sy + Math.cos(segAngle) * wobble;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(segAngle);
+
+      // Spiky parapodia bristles along both flanks (signature Digworm silhouette)
+      ctx.strokeStyle = i % 2 === 0 ? '#fda4af' : '#5eead4';
+      ctx.lineWidth = 1.8 * taper;
+      ctx.lineCap = 'round';
+      const bristleLen = (6.5 + Math.sin(worm.phase * 3 + i) * 1.4) * taper;
+      ctx.beginPath();
+      ctx.moveTo(-2, -radius * 0.7);
+      ctx.lineTo(-4.5, -radius - bristleLen);
+      ctx.moveTo(2, -radius * 0.7);
+      ctx.lineTo(0.5, -radius - bristleLen);
+      ctx.moveTo(-2, radius * 0.7);
+      ctx.lineTo(-4.5, radius + bristleLen);
+      ctx.moveTo(2, radius * 0.7);
+      ctx.lineTo(0.5, radius + bristleLen);
+      ctx.stroke();
+
+      // Iridescent chitin body ring
+      const bodyColor =
+        i % 3 === 0 ? '#9f1239' : i % 3 === 1 ? '#e11d48' : '#115e59';
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = '#1f0812';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius * 1.08, radius, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright high-contrast dorsal band so it pops against dark strata
+      ctx.fillStyle = i % 2 === 0 ? '#fb7185' : '#2dd4bf';
+      ctx.beginPath();
+      ctx.ellipse(1.5, -radius * 0.28, radius * 0.52, radius * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // 3. Armored Digworm head, 5 sensory antennae, glowing eyes & snapping scissor-mandibles
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(worm.angle);
+
+    // 5 spiky Digworm sensory antennae fanning from snout
+    ctx.strokeStyle = '#fecdd3';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    const antAngles = [-0.85, -0.45, 0, 0.45, 0.85];
+    for (let a = 0; a < antAngles.length; a++) {
+      const ang = antAngles[a] + Math.sin(t * 8 + a) * 0.08;
+      const len = a === 2 ? 17 : 14;
+      ctx.beginPath();
+      ctx.moveTo(6, Math.sin(ang) * 4);
+      ctx.lineTo(6 + Math.cos(ang) * len, Math.sin(ang) * (4 + len));
+      ctx.stroke();
+    }
+
+    // Giant curved ivory-gold scissor mandibles snapping rapidly when alerted
+    const snapCycle =
+      worm.jawSnapTimer > 0
+        ? Math.abs(Math.sin(t * 28)) * 0.65
+        : worm.alerted
+        ? 0.25 + Math.abs(Math.sin(t * 14)) * 0.42
+        : 0.16 + Math.sin(t * 3.5 + worm.phase) * 0.08;
+
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(9, side * 5.2);
+      ctx.rotate(side * snapCycle);
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -side * 2.2);
+      ctx.quadraticCurveTo(13, side * 2, 17, -side * 4.2);
+      ctx.quadraticCurveTo(9, -side * 4.5, 0, side * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Armored head capsule
+    ctx.fillStyle = '#4c0519';
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 13.5, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing predator eyes (or dizzy X-eyes while flare-blinded)
+    if (worm.blindTimer > 0) {
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 1.8;
+      for (const ey of [-5.2, 5.2]) {
+        ctx.beginPath();
+        ctx.moveTo(3.2, ey - 2.2);
+        ctx.lineTo(7, ey + 2.2);
+        ctx.moveTo(7, ey - 2.2);
+        ctx.lineTo(3.2, ey + 2.2);
+        ctx.stroke();
+      }
+    } else {
+      const eyeColor = worm.alerted ? '#fde047' : '#fb7185';
+      ctx.fillStyle = eyeColor;
+      ctx.beginPath();
+      ctx.arc(5, -5.2, 2.7, 0, Math.PI * 2);
+      ctx.arc(5, 5.2, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(5.8, -5.2, 1.1, 0, Math.PI * 2);
+      ctx.arc(5.8, 5.2, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    if (worm.blindTimer > 0) {
+      for (let sIdx = 0; sIdx < 3; sIdx++) {
+        const ang = t * 6.5 + (sIdx * Math.PI * 2) / 3;
+        const starX = hx + Math.cos(ang) * 14;
+        const starY = hy - 18 + Math.sin(ang) * 4;
+        ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(starX, starY, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (worm.alertFlashTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#4c0519';
+      ctx.lineWidth = 3;
+      ctx.font = '900 14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeText('!!', hx, hy - 22);
+      ctx.fillText('!!', hx, hy - 22);
+      ctx.restore();
+    }
+  }
+}
+
+export function drawLizardProjectiles(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.lizardProjectiles.length === 0) return;
+
+  for (const proj of state.lizardProjectiles) {
+    const sx = proj.x - state.cameraX;
+    const sy = proj.y - state.cameraY;
+    const angle = Math.atan2(proj.vy, proj.vx);
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(angle);
+
+    // Outer emerald plasma glow
+    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 14);
+    glow.addColorStop(0, 'rgba(134, 239, 172, 0.85)');
+    glow.addColorStop(0.45, 'rgba(34, 197, 94, 0.45)');
+    glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp bright laser-plasma bolt
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.roundRect(-10, -3.2, 18, 6.4, 3);
+    ctx.fill();
+    ctx.fillStyle = '#ecfccb';
+    ctx.beginPath();
+    ctx.roundRect(-6, -1.5, 13, 3, 1.5);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+export function drawCreatureGibs(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.creatureGibs.length === 0) return;
+
+  for (const g of state.creatureGibs) {
+    const sx = g.x - state.cameraX;
+    const sy = g.y - state.cameraY;
+    const lifeFrac = Math.max(0, g.life / g.maxLife);
+    const alpha = lifeFrac < 0.35 ? lifeFrac / 0.35 : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx, sy);
+    ctx.rotate(g.rot);
+
+    if (g.kind === 'bile_sac') {
+      // Ruptured pulsing yellow pus sac chunk with trailing crimson membrane
+      ctx.fillStyle = '#eab308';
+      ctx.strokeStyle = '#713f12';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.radius, g.radius * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.ellipse(-2, -2.5, g.radius * 0.45, g.radius * 0.28, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9f1239';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(2, 2);
+      ctx.lineTo(g.radius + 3, 4);
+      ctx.stroke();
+    } else if (g.kind === 'bile_eye') {
+      // Bulging detached MeatCanyon eyeball with trailing nerve stem
+      ctx.strokeStyle = '#be123c';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-g.radius, 0);
+      ctx.lineTo(-g.radius - 6, 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, g.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ca8a04';
+      ctx.beginPath();
+      ctx.arc(1.4, 0, g.radius * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#18181b';
+      ctx.beginPath();
+      ctx.arc(1.8, 0, g.radius * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (g.kind === 'bile_leg') {
+      // Jointed crimson-black spider leg segment with ivory claw tip
+      ctx.strokeStyle = g.colorIndex % 2 === 0 ? '#881337' : '#450a0a';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-g.radius * 0.8, 2);
+      ctx.lineTo(0, -4);
+      ctx.lineTo(g.radius * 0.9, 1);
+      ctx.stroke();
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(g.radius * 0.7, 0);
+      ctx.lineTo(g.radius + 2.5, 2.5);
+      ctx.stroke();
+    } else if (g.kind === 'head') {
+      ctx.fillStyle = '#4c0519';
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.radius, g.radius * 0.88, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Fading stunned eye + broken antenna
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(3.5, -4, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fecdd3';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(6, -3);
+      ctx.lineTo(13, -7);
+      ctx.stroke();
+    } else if (g.kind === 'jaw') {
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-6, 3);
+      ctx.quadraticCurveTo(4, -7, 9, -1);
+      ctx.quadraticCurveTo(2, 4, -6, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Severed segmented chitin ring + lateral bristles
+      const r = g.radius;
+      ctx.strokeStyle = g.colorIndex % 2 === 0 ? '#fda4af' : '#5eead4';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(-2, -r - 4.5);
+      ctx.moveTo(0, r * 0.7);
+      ctx.lineTo(-2, r + 4.5);
+      ctx.stroke();
+
+      ctx.fillStyle =
+        g.colorIndex % 3 === 0 ? '#9f1239' : g.colorIndex % 3 === 1 ? '#e11d48' : '#115e59';
+      ctx.strokeStyle = '#1f0812';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.05, r * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = g.colorIndex % 2 === 0 ? '#fb7185' : '#2dd4bf';
+      ctx.beginPath();
+      ctx.ellipse(1, -r * 0.25, r * 0.48, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.critters.length === 0) return;
+  const vh = state.viewHeight || getViewHeight(ctx);
+  const minY = state.cameraY - 90;
+  const maxY = state.cameraY + vh + 90;
+  const minX = state.cameraX - 90;
+  const maxX = state.cameraX + CANVAS_WIDTH + 90;
+  const t = state.time;
+  const pCx = state.player.x + PLAYER_WIDTH / 2;
+  const pCy = state.player.y + PLAYER_HEIGHT / 2;
+
+  for (const sp of state.critters) {
+    if (sp.kind !== 'bile_spider' || sp.squishedTimer !== undefined) continue;
+    if (sp.y < minY || sp.y > maxY || sp.x < minX || sp.x > maxX) continue;
+
+    const sx = sp.x - state.cameraX;
+    const sy = sp.y - state.cameraY;
+    const blinded = (sp.blindTimer ?? 0) > 0;
+    const windingUp = (sp.lungeWindupTimer ?? 0) > 0;
+    const lunging = (sp.lungeTimer ?? 0) > 0;
+    const angle = sp.aimAngle ?? (sp.dir >= 0 ? 0 : Math.PI);
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (windingUp) {
+      ctx.translate(Math.sin(t * 62) * 1.4, Math.cos(t * 54) * 1.4);
+    }
+
+    // Eerie toxic yellow-green glow so the bulbous sac & clustered eyes read through abyss darkness
+    const glowR = windingUp ? 34 : lunging ? 30 : sp.wallAlerted ? 26 : 20;
+    const aura = ctx.createRadialGradient(-4, 0, 3, 0, 0, glowR);
+    aura.addColorStop(
+      0,
+      blinded
+        ? 'rgba(251, 146, 60, 0.34)'
+        : windingUp
+        ? 'rgba(250, 204, 21, 0.56)'
+        : 'rgba(234, 179, 8, 0.34)'
+    );
+    aura.addColorStop(1, 'rgba(234, 179, 8, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.rotate(angle);
+
+    // 8 twitching jointed legs radiating out from beneath the tumorous core
+    const legSpecs: ReadonlyArray<readonly [number, number, number, number]> = [
+      [7, -1, 0.45, -1],
+      [2, 1, 0.85, -1],
+      [-4, 1, 1.75, -1],
+      [-9, 0, 2.45, -1],
+      [8, 1, -0.5, 1],
+      [1, -1, -0.95, 1],
+      [-5, 0, -1.8, 1],
+      [-10, 1, -2.5, 1],
+    ];
+    for (let i = 0; i < legSpecs.length; i++) {
+      const [ox, oy, baseA, side] = legSpecs[i];
+      const step = lunging
+        ? -0.22 * side
+        : Math.sin(sp.phase * 2.4 + i * 1.45) * (windingUp ? 0.08 : 0.24);
+      const a1 = baseA + step;
+      const a2 = baseA + step * 1.6 + side * 0.12;
+      const kneeX = ox + Math.cos(a1) * 14.5;
+      const kneeY = oy - Math.sin(a1) * 14.5;
+      const footX = ox + Math.cos(a2) * 23;
+      const footY = oy - Math.sin(a2) * 23;
+
+      ctx.strokeStyle = '#3b0714';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.lineTo(footX, footY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#9f1239';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.stroke();
+
+      // Pale bone claw gripping flesh wall
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.arc(footX, footY, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Gnarled, asymmetrical MeatCanyon fleshy tumor core (no neat head/abdomen segments)
+    const tumorLobes: ReadonlyArray<readonly [number, number, number, number, number, string]> = [
+      [-1, 0, 13.5, 10.5, 0.15, '#7f1d3a'],
+      [5.5, -1.5, 8.8, 7.6, -0.2, '#9f1239'],
+      [-5.5, 2.5, 8.4, 7.2, 0.4, '#881337'],
+      [1.5, 4.5, 7.5, 6.0, -0.3, '#be123c'],
+      [0.5, -4.5, 8.0, 5.8, 0.25, '#be123c'],
+    ];
+    for (const [lx, ly, rx, ry, rot, color] of tumorLobes) {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#2e0210';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Multiple independently pulsating bulbous yellow pus sacs erupting around the tumor
+    const sacCluster: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+      [-9.5, -5.5, 7.6, 6.2, -0.38, 0.0],
+      [-8.5, 6.2, 6.8, 5.8, 0.48, 1.4],
+      [-13.2, 0.4, 5.5, 6.5, 0.08, 2.7],
+      [1.8, -8.2, 5.2, 4.3, 0.28, 3.9],
+      [4.2, 7.6, 4.5, 3.8, -0.22, 5.1],
+    ];
+    const sacSpeed = windingUp ? 28 : sp.wallAlerted ? 11 : 5;
+    const sacAmp = windingUp ? 0.22 : 0.12;
+    for (const [bx, by, rx, ry, rot, pOff] of sacCluster) {
+      const sacPulse = 1 + Math.sin(t * sacSpeed + pOff) * sacAmp;
+      const prx = rx * sacPulse;
+      const pry = ry * sacPulse;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(rot);
+
+      const sacGrad = ctx.createRadialGradient(-prx * 0.2, -pry * 0.2, 1, 0, 0, Math.max(prx, pry) + 1);
+      sacGrad.addColorStop(0, '#fef9c3');
+      sacGrad.addColorStop(0.55, '#eab308');
+      sacGrad.addColorStop(1, '#854d0e');
+      ctx.fillStyle = sacGrad;
+      ctx.strokeStyle = '#422006';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, prx, pry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Thin capillary veins + glossy pus shine
+      ctx.strokeStyle = 'rgba(159, 18, 57, 0.65)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-prx * 0.7, -pry * 0.2);
+      ctx.quadraticCurveTo(0, -pry * 0.55, prx * 0.75, 0);
+      ctx.moveTo(-prx * 0.5, pry * 0.35);
+      ctx.quadraticCurveTo(0, 0, prx * 0.6, pry * 0.45);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+      ctx.beginPath();
+      ctx.ellipse(-prx * 0.25, -pry * 0.32, prx * 0.36, pry * 0.22, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Tumor mass of asymmetrical bloodshot Flesh-Abyss eyes that blink, glance around & track Rick
+    const eyeSpecs: ReadonlyArray<readonly [number, number, number, number, number]> = [
+      [7.4, -2.0, 3.8, 2.9, -0.15],
+      [2.2, 1.8, 3.4, 2.6, 0.2],
+      [-2.2, -3.5, 2.8, 2.2, -0.3],
+      [10.4, 3.2, 2.5, 2.0, 0.25],
+      [-1.4, 5.2, 2.4, 1.9, -0.1],
+      [5.4, -6.2, 2.1, 1.7, 0.35],
+      [11.6, -3.4, 2.0, 1.6, -0.25],
+      [-6.0, 0.2, 2.4, 1.9, 0.15],
+      [6.2, 2.8, 1.9, 1.5, -0.2],
+    ];
+    const lookDx = pCx - sp.x;
+    const lookDy = pCy - sp.y;
+    const lookDist = Math.hypot(lookDx, lookDy);
+    const localLookAngle = Math.atan2(lookDy, lookDx) - angle;
+
+    for (let ei = 0; ei < eyeSpecs.length; ei++) {
+      const [ex, ey, rx, ry, eRot] = eyeSpecs[ei];
+      const seed = Math.round(sp.phase * 7) + ei * 37;
+      const blinkCycle = (t * 0.28 + seed * 0.19) % 1;
+      const blinkAmt =
+        blinkCycle > 0.92 ? Math.sin(((blinkCycle - 0.92) / 0.08) * Math.PI) : 0;
+      const openScaleY = blinded ? 0.22 : Math.max(0.1, 1 - blinkAmt * 0.92);
+
+      const gazePhase = (t * 0.78 + ei * 0.83) % 4;
+      let targetAngle = localLookAngle - eRot;
+      if (windingUp) {
+        // Locked dead onto Rick during wind-up swell
+        targetAngle = localLookAngle - eRot;
+      } else if (gazePhase > 2.45 && gazePhase < 3.25) {
+        // Abrupt uncanny darting glance sideways
+        targetAngle += (ei % 2 === 0 ? 1 : -1) * 1.45 + Math.floor(t * 3.5 + ei) * 0.45;
+      } else if (gazePhase >= 3.25 || !sp.wallAlerted) {
+        // Slow nervous wandering sweep across the tunnel
+        targetAngle = Math.sin(t * 1.9 + ei * 1.7) * 2.3;
+      }
+
+      const twitchX = Math.sin(t * 19 + ei * 3.1) * 0.22;
+      const twitchY = Math.cos(t * 15 + ei * 2.3) * 0.18;
+      const pull = windingUp ? 0.95 : gazePhase <= 2.45 && sp.wallAlerted ? Math.min(1, lookDist / 90) : 0.8;
+      const pxRel = Math.cos(targetAngle) * (rx * 0.36) * pull + twitchX;
+      const pyRel = Math.sin(targetAngle) * (ry * 0.34) * pull + twitchY;
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(eRot);
+
+      // Dark wrinkled fleshy eyelid socket
+      ctx.fillStyle = '#3b0714';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx + 1.1, ry + 1.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Clipped blinking eyeball aperture
+      ctx.save();
+      ctx.scale(1, openScaleY);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Jaundiced off-white sclera + bloodshot inner rim (matching Flesh Abyss wall eyes)
+      ctx.fillStyle = blinded ? '#fdba74' : '#fef3c7';
+      ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+      const rimShade = ctx.createRadialGradient(0, 0, rx * 0.35, 0, 0, rx);
+      rimShade.addColorStop(0, 'rgba(220, 38, 38, 0)');
+      rimShade.addColorStop(1, 'rgba(153, 27, 27, 0.48)');
+      ctx.fillStyle = rimShade;
+      ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+      // Tiny bloodshot capillary veins
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.72)';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(-rx, -0.4);
+      ctx.lineTo(-rx * 0.5, -0.2);
+      ctx.moveTo(rx, 0.5);
+      ctx.lineTo(rx * 0.48, 0.2);
+      ctx.stroke();
+
+      // Blood-crimson or jaundiced-amber iris + tight dilating pupil + wet glint
+      const irisR = Math.max(0.95, ry * 0.56);
+      ctx.fillStyle = ei % 3 === 0 ? '#a16207' : '#991b1b';
+      ctx.beginPath();
+      ctx.arc(pxRel, pyRel, irisR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#450a0a';
+      ctx.lineWidth = 0.45;
+      ctx.stroke();
+
+      const dilate = Math.max(0.45, irisR * (0.42 + Math.sin(t * 4.5 + ei) * 0.1));
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(pxRel, pyRel, dilate, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(pxRel - irisR * 0.35, pyRel - irisR * 0.35, Math.max(0.35, irisR * 0.24), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Thick fleshy eyelid rim
+      ctx.strokeStyle = '#881337';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry * openScaleY, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    if (blinded) {
+      for (let sIdx = 0; sIdx < 3; sIdx++) {
+        const ang = t * 6.8 + (sIdx * Math.PI * 2) / 3;
+        ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 12, -20 + Math.sin(ang) * 3, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (sp.wallAlerted && !lunging) {
+      ctx.fillStyle = windingUp ? '#fde047' : '#fbbf24';
+      ctx.strokeStyle = '#422006';
+      ctx.lineWidth = 2.4;
+      ctx.font = 'bold 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      const bob = Math.abs(Math.sin(t * 14)) * 2.5;
+      ctx.strokeText(windingUp ? '!!' : '!', 0, -21 - bob);
+      ctx.fillText(windingUp ? '!!' : '!', 0, -21 - bob);
+    }
+
+    ctx.restore();
+  }
+}
+
+export function drawGasClouds(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.gasClouds.length === 0) return;
+  const t = state.time;
+
+  for (const cloud of state.gasClouds) {
+    const sx = cloud.x - state.cameraX;
+    const sy = cloud.y - state.cameraY;
+    const lifeFrac = Math.max(0, cloud.timer / cloud.duration);
+    const fadeIn = Math.min(1, (cloud.duration - cloud.timer) / 0.14);
+    const alpha = Math.min(1, lifeFrac / 0.5) * fadeIn;
+    const expand = 0.88 + (1 - lifeFrac) * 0.22;
+    const r = cloud.radius * expand;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx, sy);
+
+    const fog = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
+    fog.addColorStop(0, 'rgba(234, 179, 8, 0.34)');
+    fog.addColorStop(0.55, 'rgba(132, 204, 22, 0.22)');
+    fog.addColorStop(0.85, 'rgba(24, 24, 27, 0.2)');
+    fog.addColorStop(1, 'rgba(24, 24, 27, 0)');
+    ctx.fillStyle = fog;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Churning yellow-acid & tar-soot toxic cloud lobes
+    for (let i = 0; i < 6; i++) {
+      const ang = t * (i % 2 === 0 ? 0.9 : -0.75) + (i * Math.PI) / 3;
+      const dist = r * (0.34 + (i % 3) * 0.13);
+      const px = Math.cos(ang) * dist;
+      const py = Math.sin(ang) * dist * 0.82;
+      const puffR = r * (0.28 + Math.sin(t * 4 + i) * 0.04);
+      ctx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(250, 204, 21, 0.22)'
+          : i % 3 === 1
+          ? 'rgba(132, 204, 22, 0.2)'
+          : 'rgba(24, 24, 27, 0.24)';
+      ctx.beginPath();
+      ctx.arc(px, py, puffR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
 }
 

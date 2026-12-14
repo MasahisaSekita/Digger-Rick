@@ -212,6 +212,183 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
+        {cause === 'digworm' && (
+          <g>
+            {/* Subterranean burrow rim & flying dirt clods */}
+            <ellipse cx="86" cy="96" rx="44" ry="12" fill="#291a11" stroke="#573926" strokeWidth="2" />
+            <circle cx="52" cy="70" r="3" fill="#a8a29e" />
+            <circle cx="128" cy="64" r="3.5" fill="#78716c" />
+            <circle cx="62" cy="52" r="2.2" fill="#d6d3d1" />
+            {/* Segmented iridescent Digworm bursting upward */}
+            <path
+              d="M72 96 Q84 72 98 54"
+              stroke="#881337"
+              strokeWidth="22"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              d="M72 96 Q84 72 98 54"
+              stroke="#f43f5e"
+              strokeWidth="15"
+              strokeDasharray="6 5"
+              strokeLinecap="round"
+              fill="none"
+            />
+            {/* Bristle tufts along segments */}
+            <path
+              d="M66 86 L58 83 M74 74 L65 69 M84 62 L75 56 M88 90 L98 92 M96 78 L106 79"
+              stroke="#fda4af"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+            {/* Armored head, antennae & glowing crimson eyes */}
+            <circle cx="101" cy="50" r="11" fill="#4c0519" stroke="#fb7185" strokeWidth="1.8" />
+            <circle cx="98" cy="47" r="2.2" fill="#fde047" />
+            <circle cx="105" cy="48" r="2.2" fill="#fde047" />
+            <path d="M93 41 L82 28 M100 39 L98 22 M107 40 L116 25" stroke="#fda4af" strokeWidth="1.8" strokeLinecap="round" />
+            {/* Giant curved scissor mandibles clamping Rick's cap */}
+            <path d="M94 42 Q88 24 106 24 Q99 34 101 42 Z" fill="#fef08a" stroke="#78350f" strokeWidth="1.4" />
+            <path d="M108 42 Q122 28 118 46 Q111 40 105 44 Z" fill="#fef08a" stroke="#78350f" strokeWidth="1.4" />
+            {/* Rick's dropped flat cap & shovel */}
+            <ellipse cx="164" cy="88" rx="12" ry="4.5" fill="#475569" transform="rotate(18 164 88)" />
+            <path d="M150 96 L184 78" stroke="#92400e" strokeWidth="3.5" strokeLinecap="round" />
+            <polygon points="182,74 193,76 186,84" fill="#cbd5e1" />
+            <text x="164" y="34" textAnchor="middle" fill="#fb7185" fontSize="11.5" fontWeight="900">
+              CHOMP!!
+            </text>
+          </g>
+        )}
+
+        {cause === 'lizard_shot' && (
+          <g>
+            {/* Xeno-Station alloy deck */}
+            <rect x="0" y="90" width="240" height="26" fill="#0f172a" />
+            <rect x="0" y="90" width="240" height="3" fill="#38bdf8" />
+            {/* Armored Lizard Security firing plasma blaster from the right */}
+            <g transform="translate(184, 90)">
+              <path d="M4 -8 Q18 -4 22 -14" stroke="#166534" strokeWidth="4.5" strokeLinecap="round" fill="none" />
+              <rect x="-8" y="-28" width="16" height="20" rx="3" fill="#334155" stroke="#0f172a" strokeWidth="1.5" />
+              <rect x="-6" y="-8" width="5" height="8" fill="#1e293b" />
+              <rect x="1" y="-8" width="5" height="8" fill="#1e293b" />
+              <circle cx="0" cy="-35" r="6.5" fill="#16a34a" stroke="#052e16" strokeWidth="1.2" />
+              <rect x="-11" y="-37" width="10" height="5.5" rx="2.5" fill="#22c55e" />
+              <rect x="-9" y="-38" width="8" height="3" rx="1" fill="#f43f5e" />
+              {/* Blaster pistol */}
+              <rect x="-26" y="-24" width="18" height="5" rx="1.5" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
+              <circle cx="-28" cy="-21.5" r="4.5" fill="#4ade80" />
+            </g>
+            {/* Bright plasma bolt streak */}
+            <line x1="152" y1="68" x2="88" y2="68" stroke="#22c55e" strokeWidth="5" strokeLinecap="round" />
+            <line x1="152" y1="68" x2="88" y2="68" stroke="#bbf7d0" strokeWidth="2" strokeLinecap="round" />
+            {/* Zapped Rick reeling backward */}
+            <g transform="translate(66, 70) rotate(-18)">
+              <rect x="-10" y="-4" width="20" height="22" rx="5" fill="#334155" />
+              <circle cx="0" cy="-14" r="9" fill="#86efac" />
+              <rect x="-5.5" y="-13" width="11" height="3" fill="#cbd5e1" />
+            </g>
+            <ellipse cx="40" cy="40" rx="11" ry="4" fill="#475569" transform="rotate(-26 40 40)" />
+            <text x="114" y="34" textAnchor="middle" fill="#4ade80" fontSize="11.5" fontWeight="900">
+              ZAP!!
+            </text>
+          </g>
+        )}
+
+        {cause === 'spider_shock' && (
+          <g>
+            {/* Ancient Ruins stone floor */}
+            <rect x="0" y="90" width="240" height="26" fill="#291d12" />
+            <rect x="0" y="90" width="240" height="3" fill="#ca8a04" />
+            {/* Dwemer-style brass Clockwork Spider on the right */}
+            <g transform="translate(174, 88)">
+              <path d="M-14 -8 L-26 2 M-10 -6 L-20 4 M14 -8 L26 2 M10 -6 L20 4" stroke="#b45309" strokeWidth="3" strokeLinecap="round" />
+              <ellipse cx="0" cy="-12" rx="16" ry="11" fill="#d97706" stroke="#451a03" strokeWidth="2" />
+              <ellipse cx="-2" cy="-15" rx="10" ry="5" fill="#fbbf24" />
+              <circle cx="-11" cy="-12" r="4" fill="#22d3ee" stroke="#083344" strokeWidth="1.2" />
+              <line x1="-2" y1="-23" x2="-5" y2="-31" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+              <line x1="5" y1="-23" x2="8" y2="-31" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+              <circle cx="-5" cy="-31" r="2.2" fill="#67e8f9" />
+              <circle cx="8" cy="-31" r="2.2" fill="#67e8f9" />
+            </g>
+            {/* Crackling cyan-gold lightning arcs */}
+            <polyline
+              points="168,58 142,46 128,60 100,48 76,66"
+              fill="none"
+              stroke="#22d3ee"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <polyline
+              points="168,58 142,46 128,60 100,48 76,66"
+              fill="none"
+              stroke="#ecfeff"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Electrocuted Rick */}
+            <g transform="translate(64, 70)">
+              <rect x="-10" y="-4" width="20" height="22" rx="5" fill="#0e7490" />
+              <circle cx="0" cy="-14" r="9" fill="#cffafe" />
+              <rect x="-5.5" y="-13" width="11" height="3" fill="#0f172a" />
+            </g>
+            <ellipse cx="44" cy="36" rx="11" ry="4" fill="#475569" transform="rotate(-22 44 36)" />
+            <text x="116" y="30" textAnchor="middle" fill="#67e8f9" fontSize="11.5" fontWeight="900">
+              BZZZT!!
+            </text>
+          </g>
+        )}
+
+        {cause === 'bile_spider' && (
+          <g>
+            {/* Flesh Abyss meat wall & floor */}
+            <rect x="0" y="90" width="240" height="26" fill="#4c0519" />
+            <rect x="136" y="14" width="104" height="76" fill="#881337" opacity="0.55" />
+            {/* Toxic yellow-green + tar gas cloud billowing behind explosion */}
+            <circle cx="152" cy="56" r="34" fill="#eab308" opacity="0.25" />
+            <circle cx="136" cy="48" r="24" fill="#84cc16" opacity="0.22" />
+            <circle cx="164" cy="64" r="22" fill="#18181b" opacity="0.32" />
+            {/* Tumor of eyes & pulsating yellow sacs on twitching legs */}
+            <g transform="translate(168, 56)">
+              <path d="M-10 -6 L-24 -16 M-8 4 L-22 15 M8 -7 L22 -17 M9 5 L23 16" stroke="#450a0a" strokeWidth="3" strokeLinecap="round" />
+              {/* Gnarled crimson flesh tumor core */}
+              <ellipse cx="0" cy="0" rx="15" ry="11.5" fill="#881337" stroke="#2e0210" strokeWidth="1.8" />
+              <ellipse cx="-6" cy="-3" rx="9" ry="7.5" fill="#be123c" />
+              {/* Multiple bulbous yellow pus sacs erupting out of the tumor */}
+              <ellipse cx="11" cy="-6" rx="8" ry="6.5" fill="#eab308" stroke="#422006" strokeWidth="1.5" />
+              <ellipse cx="13" cy="-8" rx="3.5" ry="2" fill="#fef08a" />
+              <ellipse cx="10" cy="7" rx="7.2" ry="6" fill="#eab308" stroke="#422006" strokeWidth="1.5" />
+              <ellipse cx="-3" cy="-10" rx="6" ry="4.5" fill="#eab308" stroke="#422006" strokeWidth="1.4" />
+              <ellipse cx="-4" cy="9.5" rx="5.2" ry="4" fill="#eab308" stroke="#422006" strokeWidth="1.4" />
+              {/* Tumor cluster of bloodshot Flesh-Abyss eyes */}
+              <ellipse cx="-11" cy="-3.5" rx="3.8" ry="2.9" fill="#fef3c7" stroke="#881337" strokeWidth="1.2" />
+              <ellipse cx="-4" cy="1.8" rx="3.4" ry="2.6" fill="#fef3c7" stroke="#881337" strokeWidth="1.2" />
+              <ellipse cx="-13" cy="3.2" rx="2.8" ry="2.1" fill="#fef3c7" stroke="#881337" strokeWidth="1.1" />
+              <ellipse cx="3" cy="-2.2" rx="3.0" ry="2.3" fill="#fef3c7" stroke="#881337" strokeWidth="1.1" />
+              <ellipse cx="4" cy="4.2" rx="2.4" ry="1.9" fill="#fef3c7" stroke="#881337" strokeWidth="1.1" />
+              <circle cx="-12.2" cy="-3.3" r="1.6" fill="#991b1b" />
+              <circle cx="-12.2" cy="-3.3" r="0.7" fill="#09090b" />
+              <circle cx="-5.1" cy="2.0" r="1.45" fill="#a16207" />
+              <circle cx="-5.1" cy="2.0" r="0.65" fill="#09090b" />
+              <circle cx="-14.0" cy="3.3" r="1.2" fill="#991b1b" />
+              <circle cx="-14.0" cy="3.3" r="0.55" fill="#09090b" />
+              <circle cx="2.0" cy="-2.0" r="1.3" fill="#991b1b" />
+              <circle cx="2.0" cy="-2.0" r="0.55" fill="#09090b" />
+            </g>
+            {/* Bile & tar staggered Rick */}
+            <g transform="translate(64, 70)">
+              <rect x="-10" y="-4" width="20" height="22" rx="5" fill="#713f12" />
+              <circle cx="0" cy="-14" r="9" fill="#bef264" />
+              <rect x="-5.5" y="-14" width="11" height="4" fill="#18181b" />
+            </g>
+            <ellipse cx="44" cy="36" rx="11" ry="4" fill="#475569" transform="rotate(-22 44 36)" />
+            <text x="112" y="28" textAnchor="middle" fill="#facc15" fontSize="11.5" fontWeight="900">
+              RUPTURED!!
+            </text>
+          </g>
+        )}
+
         {cause === 'escaped' && (
           <g>
             {/* Glowing green exit hatch & escape tunnel */}

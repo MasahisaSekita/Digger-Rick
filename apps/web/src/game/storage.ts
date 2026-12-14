@@ -56,6 +56,10 @@ const ALL_CAUSES: readonly CauseOfEnd[] = [
   'cave_in',
   'steam_pipe',
   'falling_rubble',
+  'digworm',
+  'lizard_shot',
+  'spider_shock',
+  'bile_spider',
   'escaped',
 ];
 
@@ -84,6 +88,10 @@ export const DEATH_CAUSE_META: ReadonlyArray<{
   { cause: 'cave_in', label: 'Hit Squad', shortLabel: 'Hit Squad', color: '#f97316' },
   { cause: 'steam_pipe', label: 'Steam Pipe', shortLabel: 'Steam', color: '#38bdf8' },
   { cause: 'falling_rubble', label: 'Falling Gravel', shortLabel: 'Gravel', color: '#94a3b8' },
+  { cause: 'digworm', label: 'Digworm', shortLabel: 'Digworm', color: '#f43f5e' },
+  { cause: 'lizard_shot', label: 'Lizard Blaster', shortLabel: 'Lizard Shot', color: '#22c55e' },
+  { cause: 'spider_shock', label: 'Clockwork Spider', shortLabel: 'Spider Shock', color: '#06b6d4' },
+  { cause: 'bile_spider', label: 'Bile Spider', shortLabel: 'Bile Spider', color: '#eab308' },
 ];
 
 export const ZONE_META: ReadonlyArray<{
@@ -112,6 +120,10 @@ export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
     cave_in: 0,
     steam_pipe: 0,
     falling_rubble: 0,
+    digworm: 0,
+    lizard_shot: 0,
+    spider_shock: 0,
+    bile_spider: 0,
     escaped: 0,
   };
 }
@@ -182,7 +194,11 @@ function isDeathCause(cause: unknown): cause is Exclude<CauseOfEnd, 'escaped'> {
     cause === 'tommy_gun' ||
     cause === 'cave_in' ||
     cause === 'steam_pipe' ||
-    cause === 'falling_rubble'
+    cause === 'falling_rubble' ||
+    cause === 'digworm' ||
+    cause === 'lizard_shot' ||
+    cause === 'spider_shock' ||
+    cause === 'bile_spider'
   );
 }
 

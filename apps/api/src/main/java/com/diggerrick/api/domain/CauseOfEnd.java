@@ -11,6 +11,10 @@ public enum CauseOfEnd {
   DYNAMITE("dynamite"),
   TAR_FIRE("tar_fire"),
   FALLING_RUBBLE("falling_rubble"),
+  DIGWORM("digworm"),
+  LIZARD_SHOT("lizard_shot"),
+  SPIDER_SHOCK("spider_shock"),
+  BILE_SPIDER("bile_spider"),
   ESCAPED("escaped");
 
   private final String wireValue;

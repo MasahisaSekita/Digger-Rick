@@ -55,6 +55,8 @@ import {
   quantize4WayDirection,
   spawnParticles,
 } from './state';
+import { dischargeSpiderShock } from './critters';
+import { isPointNearDigworm, killDigworm } from './worms';
 
 export function updateKeyboardAimAngle(s: EngineState): void {
   const moveDir = (s.controls.right ? 1 : 0) - (s.controls.left ? 1 : 0);
@@ -282,6 +284,62 @@ export function carveBrushAt(s: EngineState, ops: EngineOps, brushX: number,
   const maxBrushPropDist = radius + TILE_SIZE * 0.45;
   const aimCos = Math.cos(aimAngle);
   const aimSin = Math.sin(aimAngle);
+
+  // Check if Rick's shovel/drill strike hits any Digworm or Clockwork Spider in range
+  for (let wi = s.digworms.length - 1; wi >= 0; wi--) {
+    const worm = s.digworms[wi];
+    if (isPointNearDigworm(worm, brushX, brushY, radius + 8)) {
+      if (isFullImmortal(s)) {
+        killDigworm(
+          s,
+          ops,
+          worm,
+          isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!',
+          160
+        );
+        hitAnything = true;
+      } else if (worm.clangCooldown <= 0) {
+        worm.clangCooldown = 0.55;
+        hitIndestructible = true;
+        addFloatingText(s, worm.x, worm.y - 22, 'ARMORED! USE TNT / ENLIGHTENED', '#fda4af');
+      }
+    }
+  }
+  for (let ci = s.critters.length - 1; ci >= 0; ci--) {
+    const cr = s.critters[ci];
+    if (!cr || cr.squishedTimer !== undefined) continue;
+    if (cr.kind === 'clockwork_spider') {
+      if (Math.hypot(cr.x - brushX, cr.y - 12 - brushY) <= radius + 14) {
+        if (isFullImmortal(s)) {
+          ops.crushCritter(cr, isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!', 100);
+          hitAnything = true;
+        } else {
+          hitIndestructible = true;
+          if ((cr.shotCooldown ?? 0) <= 0 && s.shockTimer <= 0) {
+            dischargeSpiderShock(s, ops, cr);
+          }
+        }
+      }
+    } else if (cr.kind === 'bile_spider') {
+      if (Math.hypot(cr.x - brushX, cr.y - brushY) <= radius + 15) {
+        if (isFullImmortal(s)) {
+          ops.detonateBileSac(
+            cr,
+            isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!',
+            150,
+            false,
+            0
+          );
+          hitAnything = true;
+        } else if ((cr.clangCooldown ?? 0) <= 0) {
+          cr.clangCooldown = 0.5;
+          cr.wallAlerted = true;
+          hitIndestructible = true;
+          addFloatingText(s, cr.x, cr.y - 24, 'VOLATILE! USE TNT / ENLIGHTENED', '#facc15');
+        }
+      }
+    }
+  }
 
   for (let r = minRow; r <= maxRow; r++) {
     const row = s.rows[r];

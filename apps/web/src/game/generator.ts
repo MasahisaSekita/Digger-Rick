@@ -1205,12 +1205,16 @@ export class WorldGenerator {
       t === 'loot' ||
       t === 'coffin';
 
-    const pickLaneCol = (lane: PickupLane, avoidCols: number[]): number => {
+    const pickLaneCol = (
+      lane: PickupLane,
+      avoidCols: number[],
+      requireEarth = false
+    ): number => {
       const candidates: number[] = [];
       for (let c = lane.minCol; c <= lane.maxCol; c++) {
         if (c >= protectedMinCol && c <= protectedMaxCol) continue;
         const t = row[c].type;
-        if (isProtectedFromPickupOverwrite(t)) continue;
+        if (requireEarth ? !isEarthTileType(t) : isProtectedFromPickupOverwrite(t)) continue;
         if (avoidCols.some((ac) => Math.abs(ac - c) < 3)) continue;
         candidates.push(c);
       }
@@ -1218,7 +1222,7 @@ export class WorldGenerator {
         for (let c = lane.minCol; c <= lane.maxCol; c++) {
           if (c >= protectedMinCol && c <= protectedMaxCol) continue;
           const t = row[c].type;
-          if (isProtectedFromPickupOverwrite(t)) continue;
+          if (requireEarth ? !isEarthTileType(t) : isProtectedFromPickupOverwrite(t)) continue;
           if (!avoidCols.includes(c)) candidates.push(c);
         }
       }
@@ -1348,7 +1352,7 @@ export class WorldGenerator {
             : this.rushLaneCursor++ % PICKUP_LANES.length;
         for (let attempt = 0; attempt < PICKUP_LANES.length; attempt++) {
           const laneIdx = (startLane + attempt) % PICKUP_LANES.length;
-          const col = pickLaneCol(PICKUP_LANES[laneIdx], usedRushCols);
+          const col = pickLaneCol(PICKUP_LANES[laneIdx], usedRushCols, true);
           if (col !== -1) {
             usedRushCols.push(col);
             return { col, laneIdx };

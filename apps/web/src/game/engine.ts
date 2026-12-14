@@ -32,6 +32,7 @@ import {
   populateCrittersForRows,
   updateCritters,
 } from './engine/critters';
+import { populateDigwormsForRows, updateDigworms } from './engine/worms';
 import {
   breakTile,
   collectPickup,
@@ -51,6 +52,7 @@ import {
   armShockRelic,
   checkTileOverlaps,
   collapseFloatingCoffinsInRegion,
+  detonateBileSacExplosion,
   detonateBoreBomb,
   detonateDynamite,
   releaseUnsupportedPickupsInRegion,
@@ -151,6 +153,8 @@ export class DiggerGameEngine {
         populateCrittersForRows(this.s, startRow, endRow),
       maybeUnearthCritter: (row, col) => maybeUnearthCritter(this.s, row, col),
       crushCritter: (cr, verb, basePoints) => crushCritter(this.s, this.ops, cr, verb, basePoints),
+      detonateBileSac: (cr, verb, basePoints, selfDetonated, chainDepth) =>
+        detonateBileSacExplosion(this.s, this.ops, cr, verb, basePoints, selfDetonated, chainDepth),
     };
     this.resetWorld('title');
   }
@@ -495,6 +499,10 @@ export class DiggerGameEngine {
     this.s.fallingPickups = [];
     this.s.critters = [];
     populateCrittersForRows(this.s, SURFACE_GROUND_ROW + 2, this.s.rows.length - 1);
+    this.s.digworms = [];
+    populateDigwormsForRows(this.s, SURFACE_GROUND_ROW + 4, this.s.rows.length - 1);
+    this.s.creatureGibs = [];
+    this.s.lizardProjectiles = [];
     this.s.activeFlares = [];
     this.s.flareBursts = [];
     this.s.discardedTools = [];
@@ -502,6 +510,7 @@ export class DiggerGameEngine {
     this.s.boreBlasts = [];
     this.s.tntBlasts = [];
     this.s.shockArcs = [];
+    this.s.gasClouds = [];
     this.s.pendingChainBlasts = [];
     this.s.knockbackVx = 0;
     this.s.mobShotCooldown = 0;
@@ -779,6 +788,7 @@ export class DiggerGameEngine {
     const landedHardOrDropped = !wasGroundedBeforeMove && this.s.player.grounded && preMoveVy > 40;
     updateWorldHazards(this.s, this.ops, dt);
     updateCritters(this.s, this.ops, dt, landedHardOrDropped);
+    updateDigworms(this.s, this.ops, dt);
     updatePressure(this.s, this.ops, dt);
     updateEffects(this.s, this.ops, dt);
 
@@ -817,6 +827,7 @@ export class DiggerGameEngine {
       );
       this.s.rows.push(...nextChunk);
       populateCrittersForRows(this.s, startRow, this.s.rows.length - 1);
+      populateDigwormsForRows(this.s, startRow, this.s.rows.length - 1);
     }
   }
 
@@ -898,6 +909,11 @@ export class DiggerGameEngine {
       this.s.player.grounded = false;
     } else if (cause === 'steam_pipe' || cause === 'tar_fire') {
       this.s.player.vy = cause === 'tar_fire' ? -245 : -210;
+      this.s.player.grounded = false;
+    } else if (cause === 'digworm' || cause === 'lizard_shot' || cause === 'bile_spider') {
+      const pushDir = px >= (impactX ?? px) ? 1 : -1;
+      this.s.knockbackVx = pushDir * (cause === 'bile_spider' ? 240 : 220);
+      this.s.player.vy = cause === 'bile_spider' ? -265 : cause === 'digworm' ? -245 : -195;
       this.s.player.grounded = false;
     } else if (cause === 'spotlight') {
       this.s.suspicion = 0;
@@ -1022,6 +1038,41 @@ export class DiggerGameEngine {
       this.s.shakeAmount = 10;
       spawnParticles(this.s, px, py, '#fde047', 12);
       addFloatingText(this.s, px, py - 28, 'RAT-A-TAT!!', '#fb7185');
+    } else if (cause === 'digworm') {
+      this.s.player.vx = 0;
+      this.s.player.vy = -85;
+      this.s.shakeAmount = 13;
+      soundFx.playWormKill();
+      spawnParticles(this.s, px, py, '#f43f5e', 20);
+      spawnParticles(this.s, px, py, '#fde047', 8);
+      addFloatingText(this.s, px, py - 26, 'CHOMPED!!', '#fb7185');
+    } else if (cause === 'lizard_shot') {
+      const dir = px >= (impactX ?? px) ? 1 : -1;
+      this.s.player.vx = dir * 130;
+      this.s.player.vy = -175;
+      this.s.shakeAmount = 10;
+      soundFx.playLizardShot();
+      spawnParticles(this.s, px, py, '#4ade80', 18);
+      spawnParticles(this.s, px, py, '#bbf7d0', 8);
+      addFloatingText(this.s, px, py - 26, 'ZAPPED!!', '#4ade80');
+    } else if (cause === 'spider_shock') {
+      this.s.player.vx = 0;
+      this.s.player.vy = -80;
+      this.s.shakeAmount = 11;
+      soundFx.playShockZap();
+      spawnParticles(this.s, px, py, '#22d3ee', 20);
+      spawnParticles(this.s, px, py, '#fde047', 10);
+      addFloatingText(this.s, px, py - 26, 'BZZZT!!', '#67e8f9');
+    } else if (cause === 'bile_spider') {
+      const dir = px >= (impactX ?? px) ? 1 : -1;
+      this.s.player.vx = dir * 150;
+      this.s.player.vy = -190;
+      this.s.shakeAmount = 13;
+      soundFx.playAcidSplash();
+      spawnParticles(this.s, px, py, '#eab308', 22);
+      spawnParticles(this.s, px, py, '#84cc16', 14);
+      spawnParticles(this.s, px, py, '#09090b', 10);
+      addFloatingText(this.s, px, py - 28, 'RUPTURED!!', '#facc15');
     } else if (cause === 'escaped') {
       spawnParticles(this.s, px, py, '#34d399', 22);
       addFloatingText(
@@ -1084,6 +1135,9 @@ export class DiggerGameEngine {
       fallingRubble: this.s.fallingRubble,
       fallingPickups: this.s.fallingPickups,
       critters: this.s.critters,
+      digworms: this.s.digworms,
+      creatureGibs: this.s.creatureGibs,
+      lizardProjectiles: this.s.lizardProjectiles,
       nearEscapeHatch: this.s.nearEscapeHatch,
       depthMeters,
       bestDepthMeters: this.s.initialBestDepth >= 20 ? this.s.initialBestDepth : 0,
@@ -1101,6 +1155,7 @@ export class DiggerGameEngine {
       boreBlasts: this.s.boreBlasts,
       tntBlasts: this.s.tntBlasts,
       shockArcs: this.s.shockArcs,
+      gasClouds: this.s.gasClouds,
       touchStick: this.s.touchStick,
       viewHeight: this.s.viewHeight,
     });

@@ -1392,8 +1392,8 @@ export function drawTile(
       if (tile.goldRushBonus && isGoldRush) {
         ctx.globalAlpha = 0.52 + 0.48 * goldRushIntensity;
       }
-      if (isGoldRush || tile.goldRushBonus) {
-        drawGoldVisionGlow(ctx, cx, cy, time, x + y, isGoldRush ? goldRushIntensity : 1);
+      if (isGoldRush) {
+        drawGoldVisionGlow(ctx, cx, cy, time, x + y, goldRushIntensity);
       } else {
         drawPositiveItemGlint(ctx, cx, cy, time, x + y, '250, 204, 21', '#fef9c3', 18);
       }
@@ -1439,8 +1439,8 @@ export function drawTile(
 
     case 'sharp_edge': {
       const buried = isBuriedInStratum(rows, r, c);
-      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
-      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const isGolden = goldRushIntensity > 0;
+      const glowScale = goldRushIntensity;
       let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
@@ -1488,8 +1488,8 @@ export function drawTile(
 
     case 'lantern_flare': {
       const buried = isBuriedInStratum(rows, r, c);
-      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
-      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const isGolden = goldRushIntensity > 0;
+      const glowScale = goldRushIntensity;
       let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
@@ -1552,8 +1552,8 @@ export function drawTile(
 
     case 'bore_bomb': {
       const buried = isBuriedInStratum(rows, r, c);
-      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
-      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const isGolden = goldRushIntensity > 0;
+      const glowScale = goldRushIntensity;
       let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
@@ -1594,8 +1594,8 @@ export function drawTile(
 
     case 'moonshine': {
       const buried = isBuriedInStratum(rows, r, c);
-      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
-      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const isGolden = goldRushIntensity > 0;
+      const glowScale = goldRushIntensity;
       let bgKind: EarthTileType = 'dirt';
       if (buried) {
         bgKind = drawEmbeddedStratumBg(ctx, rows, r, c, tile.variant, x, y, s, n);
@@ -1769,8 +1769,8 @@ export function drawTile(
     case 'astral_flask':
     case 'flare_pack': {
       const info = LOOT_ROOM_BUFF_INFO[tile.type];
-      const isGolden = goldRushIntensity > 0 || Boolean(tile.goldRushBonus);
-      const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+      const isGolden = goldRushIntensity > 0;
+      const glowScale = goldRushIntensity;
       const bob = Math.sin(time * 4.5 + x) * 2.5;
       const cx = x + s / 2;
       const cy = y + s / 2 + bob - 3;

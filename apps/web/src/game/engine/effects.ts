@@ -1,13 +1,25 @@
+import { soundFx } from '../audio';
 import {
   GRAVITY,
+  HANGOVER_DURATION,
   MAX_FALL_SPEED,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
+  SUB_SIZE,
   SURFACE_GROUND_ROW,
   TILE_SIZE,
+  TAR_BLIND_DURATION,
 } from '../constants';
-import { type EngineOps, type EngineState, MAX_PARTICLES, spawnParticles } from './state';
+import { isSubCellSolid } from '../generator';
+import {
+  type EngineOps,
+  type EngineState,
+  MAX_PARTICLES,
+  addFloatingText,
+  isFullImmortal,
+  spawnParticles,
+} from './state';
 
 export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void {
   if (s.mobBarkCooldown > 0) {
@@ -20,17 +32,38 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
     }
   }
 
-  // Update flying flare projectiles homing toward the light source
+  // Update flying flare projectiles homing toward the nearest worm or gangster light source
   for (let i = s.activeFlares.length - 1; i >= 0; i--) {
     const flare = s.activeFlares[i];
     flare.timer += dt;
     const p = Math.min(1, flare.timer / flare.duration);
     const eased = 1 - Math.pow(1 - p, 2);
 
-    const targetX = s.mobAlerted ? s.spotlightX : PLAYFIELD_WIDTH / 2 - 140;
-    const targetY = s.mobAlerted
-      ? Math.max(SURFACE_GROUND_ROW * TILE_SIZE, Math.max(s.cameraY + 12, s.collapseY + 4))
-      : SURFACE_GROUND_ROW * TILE_SIZE - 34;
+    let targetX: number;
+    let targetY: number;
+    if (flare.targetWorm) {
+      if (s.digworms.includes(flare.targetWorm)) {
+        flare.targetX = flare.targetWorm.x;
+        flare.targetY = flare.targetWorm.y;
+      }
+      targetX = flare.targetX ?? flare.startX;
+      targetY = flare.targetY ?? flare.startY;
+    } else if (flare.targetCritter) {
+      if (s.critters.includes(flare.targetCritter)) {
+        flare.targetX = flare.targetCritter.x;
+        flare.targetY =
+          flare.targetCritter.kind === 'bile_spider'
+            ? flare.targetCritter.y
+            : flare.targetCritter.y - 16;
+      }
+      targetX = flare.targetX ?? flare.startX;
+      targetY = flare.targetY ?? flare.startY;
+    } else {
+      targetX = s.mobAlerted ? s.spotlightX : PLAYFIELD_WIDTH / 2 - 140;
+      targetY = s.mobAlerted
+        ? Math.max(SURFACE_GROUND_ROW * TILE_SIZE, Math.max(s.cameraY + 12, s.collapseY + 4))
+        : SURFACE_GROUND_ROW * TILE_SIZE - 34;
+    }
 
     flare.x =
       flare.startX +
@@ -110,6 +143,40 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
     }
   }
 
+  // Lingering toxic bile/tar gas clouds from ruptured Bile Spiders
+  const pxCenter = s.player.x + PLAYER_WIDTH / 2;
+  const pyCenter = s.player.y + PLAYER_HEIGHT / 2;
+  for (let i = s.gasClouds.length - 1; i >= 0; i--) {
+    const cloud = s.gasClouds[i];
+    cloud.timer -= dt;
+    if (cloud.timer <= 0) {
+      s.gasClouds.splice(i, 1);
+      continue;
+    }
+    if (s.phase === 'playing' && Math.hypot(pxCenter - cloud.x, pyCenter - cloud.y) <= cloud.radius) {
+      if (isFullImmortal(s)) {
+        if (s.acidSplashCooldown <= 0) {
+          s.acidSplashCooldown = 1.0;
+          spawnParticles(s, pxCenter, pyCenter, '#bef264', 5);
+          addFloatingText(s, pxCenter, pyCenter - 18, 'TOXIN IGNORED!', '#bef264');
+        }
+      } else {
+        s.hangoverTimer = Math.max(s.hangoverTimer, HANGOVER_DURATION);
+        s.tarBlindTimer = Math.max(s.tarBlindTimer, TAR_BLIND_DURATION);
+        s.moonshineGrace = false;
+        if (s.acidSplashCooldown <= 0) {
+          s.acidSplashCooldown = 1.0;
+          soundFx.playAcidSplash();
+          soundFx.playTarSplash();
+          spawnParticles(s, pxCenter, pyCenter, '#eab308', 6);
+          spawnParticles(s, pxCenter, pyCenter, '#09090b', 5);
+          addFloatingText(s, pxCenter, pyCenter - 22, 'BILE CLOUD! HANGOVER + BLIND!', '#facc15');
+          ops.emitHud();
+        }
+      }
+    }
+  }
+
   for (let i = s.particles.length - 1; i >= 0; i--) {
     const p = s.particles[i];
     p.x += p.vx * dt;
@@ -122,6 +189,50 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
       if (i !== last) s.particles[i] = s.particles[last];
       s.particles.pop();
     }
+  }
+
+  for (let i = s.creatureGibs.length - 1; i >= 0; i--) {
+    const g = s.creatureGibs[i];
+    g.life -= dt;
+    if (g.life <= 0) {
+      const last = s.creatureGibs.length - 1;
+      if (i !== last) s.creatureGibs[i] = s.creatureGibs[last];
+      s.creatureGibs.pop();
+      continue;
+    }
+
+    g.vy = Math.min(540, g.vy + GRAVITY * 0.85 * dt);
+    const nextX = g.x + g.vx * dt;
+    const hitSide =
+      nextX < TILE_SIZE + 4 ||
+      nextX > PLAYFIELD_WIDTH - TILE_SIZE - 4 ||
+      isSubCellSolid(s.rows, Math.floor(g.y / SUB_SIZE), Math.floor(nextX / SUB_SIZE), true);
+    if (hitSide) {
+      g.vx *= -0.52;
+      g.vrot *= -0.7;
+    } else {
+      g.x = nextX;
+    }
+
+    const nextY = g.y + g.vy * dt;
+    const hitVert = isSubCellSolid(
+      s.rows,
+      Math.floor(nextY / SUB_SIZE),
+      Math.floor(g.x / SUB_SIZE),
+      true
+    );
+    if (hitVert) {
+      if (g.vy > 0) {
+        g.vy = Math.abs(g.vy) > 85 ? -g.vy * 0.4 : 0;
+        g.vx *= 0.72;
+        g.vrot *= 0.65;
+      } else {
+        g.vy = 0;
+      }
+    } else {
+      g.y = nextY;
+    }
+    g.rot += g.vrot * dt;
   }
 
   for (let i = s.floatingTexts.length - 1; i >= 0; i--) {
@@ -174,7 +285,7 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     }
   } else if (death.cause === 'spotlight') {
     s.spotlightX += (px - s.spotlightX) * Math.min(1, dt * 14);
-  } else if (death.cause === 'tommy_gun' || death.cause === 'cave_in') {
+  } else if (death.cause === 'tommy_gun' || death.cause === 'cave_in' || death.cause === 'lizard_shot') {
     s.player.vy = Math.min(MAX_FALL_SPEED, s.player.vy + GRAVITY * 0.75 * dt);
     s.player.x = Math.max(
       0,
@@ -185,6 +296,27 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     death.hatVy += 720 * dt;
     death.hatOffsetY += death.hatVy * dt;
     death.hatRot += 9 * dt;
+  } else if (death.cause === 'digworm') {
+    death.hatVy += 700 * dt;
+    death.hatOffsetY += death.hatVy * dt;
+    death.hatRot += 10 * dt;
+    if (Math.random() < 0.45) {
+      spawnParticles(s, px, py, '#fb7185', 2);
+    }
+  } else if (death.cause === 'spider_shock') {
+    death.hatVy += 700 * dt;
+    death.hatOffsetY += death.hatVy * dt;
+    death.hatRot += 10 * dt;
+    if (Math.random() < 0.55) {
+      spawnParticles(s, px, py, Math.random() < 0.5 ? '#22d3ee' : '#fde047', 2);
+    }
+  } else if (death.cause === 'bile_spider') {
+    death.hatVy += 700 * dt;
+    death.hatOffsetY += death.hatVy * dt;
+    death.hatRot += 10 * dt;
+    if (Math.random() < 0.55) {
+      spawnParticles(s, px, py, Math.random() < 0.5 ? '#eab308' : '#84cc16', 2);
+    }
   }
 
   if (death.timer >= death.duration) {

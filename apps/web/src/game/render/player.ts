@@ -99,6 +99,37 @@ export function drawPlayer(
       handsUp = true;
       drawHat = false;
       drawShovel = false;
+    } else if (death.cause === 'digworm') {
+      // Snatched by Digworm: startled flail & crimson shake
+      ctx.translate(Math.sin(t * 50) * 2.5, Math.sin(t * 36) * 2);
+      handsUp = true;
+      headTint = '#fda4af';
+      drawHat = false;
+      drawShovel = false;
+    } else if (death.cause === 'lizard_shot') {
+      // Zapped by Lizard Security blaster: green plasma singe & knockback tilt
+      ctx.rotate(-0.32 * Math.min(1, t / 0.22));
+      handsUp = true;
+      headTint = '#86efac';
+      drawHat = false;
+      drawShovel = false;
+    } else if (death.cause === 'spider_shock') {
+      // Electrocuted by Clockwork Spider: rapid cyan electric jitter
+      ctx.translate(Math.sin(t * 64) * 3, Math.cos(t * 52) * 1.5);
+      handsUp = true;
+      headTint = Math.sin(t * 48) > 0 ? '#cffafe' : '#22d3ee';
+      coatTint = '#0e7490';
+      drawHat = false;
+      drawShovel = false;
+    } else if (death.cause === 'bile_spider') {
+      // Ruptured by Bile Spider: toxic yellow-green + dark tar stagger
+      ctx.rotate(-0.28 * Math.min(1, t / 0.25));
+      ctx.translate(Math.sin(t * 38) * 2, Math.cos(t * 28) * 1.5);
+      handsUp = true;
+      headTint = '#bef264';
+      coatTint = '#713f12';
+      drawHat = false;
+      drawShovel = false;
     } else if (death.cause === 'escaped') {
       // Shrinking cleanly into the exit hatch
       const shrink = Math.max(0.15, 1 - t / death.duration);
@@ -734,6 +765,61 @@ export function drawDeathOverlayEffects(
       ctx.lineTo(px - 10, py - 20);
       ctx.moveTo(px + 14, 12);
       ctx.lineTo(px + 8, py - 18);
+      ctx.stroke();
+    }
+  } else if (death.cause === 'digworm') {
+    // Snapping ivory-gold Digworm mandibles clamping around Rick
+    const clamp = Math.min(1, t / 0.25);
+    const jawAngle = (1 - clamp) * 0.55 + 0.08;
+    ctx.save();
+    ctx.translate(px, py);
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(side * 22, 6);
+      ctx.rotate(side * jawAngle);
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-side * 10, -20, -side * 22, -24);
+      ctx.quadraticCurveTo(-side * 8, -10, 0, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (death.cause === 'lizard_shot') {
+    // Plasma burst halo & crackling green bolt impact
+    if (t < 0.65) {
+      const p = t / 0.65;
+      ctx.strokeStyle = `rgba(74, 222, 128, ${(1 - p).toFixed(2)})`;
+      ctx.lineWidth = 4 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(px, py, 10 + p * 46, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (death.cause === 'spider_shock') {
+    // Crackling cyan-gold lightning arcs jumping around electrocuted Rick
+    for (let i = 0; i < 3; i++) {
+      const a0 = t * 14 + i * 2.1;
+      ctx.strokeStyle = i % 2 === 0 ? '#67e8f9' : '#fde047';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px + Math.cos(a0) * 18, py + Math.sin(a0) * 18);
+      ctx.lineTo(px + Math.cos(a0 + 1.1) * 8, py + Math.sin(a0 + 1.1) * 10);
+      ctx.lineTo(px - Math.cos(a0) * 16, py - Math.sin(a0) * 16);
+      ctx.stroke();
+    }
+  } else if (death.cause === 'bile_spider') {
+    // Expanding toxic yellow-green bile cloud & tar-splat droplets around Rick
+    if (t < 0.7) {
+      const p = t / 0.7;
+      ctx.strokeStyle = `rgba(234, 179, 8, ${(1 - p).toFixed(2)})`;
+      ctx.lineWidth = 4.5 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(px, py, 12 + p * 48, 0, Math.PI * 2);
       ctx.stroke();
     }
   }

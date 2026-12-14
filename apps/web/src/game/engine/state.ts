@@ -24,8 +24,10 @@ import type {
   BoreBlastEffect,
   CauseOfEnd,
   ControlMode,
+  CreatureGib,
   Critter,
   DeathSequence,
+  Digworm,
   DiscardedTool,
   FallingPickup,
   FallingRubble,
@@ -33,8 +35,10 @@ import type {
   FlareProjectile,
   FloatingText,
   GamePhase,
+  GasCloudEffect,
   HudSnapshot,
   LifeBreakFx,
+  LizardProjectile,
   MobBark,
   MobBarkTone,
   Particle,
@@ -59,6 +63,7 @@ export interface ControlState {
 export const MAX_CHAIN_DEPTH = 4;
 export const MAX_PENDING_CHAIN_BLASTS = 6;
 export const MAX_PARTICLES = 220;
+export const MAX_CREATURE_GIBS = 70;
 export const MAX_FLOATING_TEXTS = 18;
 export const MAX_BLAST_EFFECTS = 14;
 export const MAX_RICOCHET_BULLETS = 14;
@@ -171,6 +176,9 @@ export interface EngineState {
   fallingRubble: FallingRubble[];
   fallingPickups: FallingPickup[];
   critters: Critter[];
+  digworms: Digworm[];
+  creatureGibs: CreatureGib[];
+  lizardProjectiles: LizardProjectile[];
   activeFlares: FlareProjectile[];
   flareBursts: FlareBurst[];
   discardedTools: DiscardedTool[];
@@ -178,6 +186,7 @@ export interface EngineState {
   boreBlasts: BoreBlastEffect[];
   tntBlasts: TntBlastEffect[];
   shockArcs: ShockArcEffect[];
+  gasClouds: GasCloudEffect[];
   pendingChainBlasts: PendingChainBlast[];
   knockbackVx: number;
   mobShotCooldown: number;
@@ -269,6 +278,13 @@ export interface EngineOps {
   populateCrittersForRows: (startRow: number, endRow: number) => void;
   maybeUnearthCritter: (row: number, col: number) => void;
   crushCritter: (cr: Critter, verb: string, basePoints?: number) => void;
+  detonateBileSac: (
+    cr: Critter,
+    verb: string,
+    basePoints?: number,
+    selfDetonated?: boolean,
+    chainDepth?: number
+  ) => void;
 }
 
 export function isPickupTileType(type: Tile['type']): type is PickupTileType {
@@ -391,6 +407,9 @@ export function createInitialEngineState(): EngineState {
     fallingRubble: [],
     fallingPickups: [],
     critters: [],
+    digworms: [],
+    creatureGibs: [],
+    lizardProjectiles: [],
     activeFlares: [],
     flareBursts: [],
     discardedTools: [],
@@ -398,6 +417,7 @@ export function createInitialEngineState(): EngineState {
     boreBlasts: [],
     tntBlasts: [],
     shockArcs: [],
+    gasClouds: [],
     pendingChainBlasts: [],
     knockbackVx: 0,
     mobShotCooldown: 0,

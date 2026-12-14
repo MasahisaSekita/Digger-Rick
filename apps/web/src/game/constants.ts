@@ -119,12 +119,15 @@ export const MOONSHINE_DURATION = 7.5;
 export const NAUSEA_DURATION = 7.0;
 export const SHARP_EDGE_DURATION = 7.5;
 export const FLARE_BLIND_DURATION = 5.5;
+export const FLARE_CREATURE_BLIND_RADIUS_PX = TILE_SIZE * 6.5;
 export const HANGOVER_DURATION = 15.0;
 export const TAR_BLIND_DURATION = 4.0;
 export const TAR_FIRE_DURATION = 5.0;
 export const SHOCK_WINDUP_DURATION = 0.85;
 export const SHOCK_STUN_DURATION = 1.05;
 export const SHOCK_RADIUS_PX = TILE_SIZE * 2.25;
+export const BILE_SPIDER_CHASE_SPEED = 185;
+export const BILE_GAS_CLOUD_DURATION = 2.8;
 export const MAX_ENLIGHTENED_CHAIN = 5;
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_CLUTCH_WINDOW = 2.0;
@@ -411,6 +414,42 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       'Rule #1 of grave digging: pebbles fall down, not sideways.',
       'Death by driveway gravel. Not quite the blaze of glory.',
       "That's what happens when you tickle an unstable gravel pocket.",
+    ],
+  },
+  digworm: {
+    title: 'Snatched by a Digworm',
+    quips: [
+      'Ten feet of subterranean scissor jaws beats one rusty shovel.',
+      'Pro tip: save your TNT, Bore Charges, or Enlightened drill for the big worms.',
+      'Heard the dirt rumbling behind you, then felt the snap.',
+      'Turns out you are not the only thing tunneling down here.',
+    ],
+  },
+  lizard_shot: {
+    title: 'Zapped by Lizard Security',
+    quips: [
+      'The Xeno-Station guards take trespassing way more seriously than the scientists.',
+      'Note to self: when the green guy in visor armor flashes red, duck or drop-stomp.',
+      'Thirty years dodging mobsters, done in by a subterranean plasma pistol.',
+      'Next time, stay out of security sightlines—or crump him from above.',
+    ],
+  },
+  spider_shock: {
+    title: 'Fried by a Clockwork Spider',
+    quips: [
+      'Ancients built those brass arachnids to guard the archives—still holding a charge.',
+      'Note to self: when the brass spider hisses, hop clear or drop-stomp its dome.',
+      'Poking a live Tesla automaton with an iron shovel was never going to end well.',
+      'Tasted like ozone and three thousand years of Dwarven engineering.',
+    ],
+  },
+  bile_spider: {
+    title: 'Ruptured by a Bile Spider',
+    quips: [
+      'Whatever crawled out of those meat walls carried a sack full of TNT and regrets.',
+      'Note to self: blind the many-eyed wall creeper with a Flare—or blow it up from afar.',
+      'Between the blast, the bile hangover, and tar in your eyes, Flesh Abyss takes no prisoners.',
+      'It lunged faster than a rusty shovel could dig through sinew.',
     ],
   },
   escaped: {

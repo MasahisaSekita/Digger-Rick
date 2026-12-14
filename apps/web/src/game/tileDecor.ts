@@ -2150,13 +2150,18 @@ export function drawLizardSecuritySprite(
   ctx.fillStyle = '#67e8f9';
   ctx.fillRect(cx + 2, floorY - 36.6 + idleBob, 5.5, 1.5);
 
-  // Glowing cyan shock baton held upright
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 2.4;
+  // Glowing plasma blaster held forward
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.moveTo(cx + 8, floorY - 16 + idleBob);
-  ctx.lineTo(cx + 10, floorY - 31 + idleBob);
+  ctx.roundRect(cx + 4, floorY - 24 + idleBob, 13, 5, 1.5);
+  ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#22d3ee';
-  ctx.fillRect(cx + 8.6, floorY - 35 + idleBob, 3, 6);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(cx + 5, floorY - 20 + idleBob, 4, 5);
+  ctx.fillStyle = '#4ade80';
+  ctx.beginPath();
+  ctx.arc(cx + 17.5, floorY - 21.5 + idleBob, 2.1, 0, Math.PI * 2);
+  ctx.fill();
 }

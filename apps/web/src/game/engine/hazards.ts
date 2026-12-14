@@ -1,5 +1,6 @@
 import { soundFx } from '../audio';
 import {
+  BILE_GAS_CLOUD_DURATION,
   GRID_COLS,
   HANGOVER_DURATION,
   PLAYER_HEIGHT,
@@ -26,12 +27,13 @@ import {
   isSolidTile,
   isSubCellSolid,
 } from '../generator';
-import type { GamePhase, Tile } from '../types';
+import type { Critter, GamePhase, Tile } from '../types';
 import {
   type EngineOps,
   type EngineState,
   MAX_BLAST_EFFECTS,
   MAX_CHAIN_DEPTH,
+  MAX_CREATURE_GIBS,
   MAX_PARTICLES,
   MAX_PENDING_CHAIN_BLASTS,
   addFloatingText,
@@ -39,12 +41,14 @@ import {
   colorForTile,
   isBoxOverlappingSubCells,
   isEnlightenedActive,
+  isFullImmortal,
   isInvulnerable,
   isPickupTileType,
   isTileNearPlayerView,
   quantize4WayDirection,
   spawnParticles,
 } from './state';
+import { isPointNearDigworm, killDigworm } from './worms';
 
 export function releaseUnsupportedPickupsInRegion(s: EngineState, minRow: number,
   maxRow: number,
@@ -1116,6 +1120,40 @@ export function detonateBoreBomb(s: EngineState, ops: EngineOps, centerRow: numb
   }
   addFloatingText(s, bx, by - 12, label, golden ? '#67e8f9' : '#38bdf8');
 
+  // Blast any critters, Bile Spiders, and Digworms caught in the Bore Charge corridor
+  for (let ci = s.critters.length - 1; ci >= 0; ci--) {
+    const cr = s.critters[ci];
+    if (!cr || cr.squishedTimer !== undefined) continue;
+    const crCy = cr.kind === 'bile_spider' ? cr.y : cr.y - 6;
+    for (const [dr, dc] of blastPattern) {
+      const cellCx = (centerCol + dc) * TILE_SIZE + TILE_SIZE / 2;
+      const cellCy = (centerRow + dr) * TILE_SIZE + TILE_SIZE / 2;
+      if (Math.hypot(cr.x - cellCx, crCy - cellCy) <= TILE_SIZE * 0.72) {
+        if (cr.kind === 'bile_spider') {
+          detonateBileSacExplosion(s, ops, cr, 'DETONATED!', 150, false, chainDepth + 1);
+        } else {
+          ops.crushCritter(cr, 'BLASTED!', 40);
+        }
+        break;
+      }
+    }
+  }
+  for (let wi = s.digworms.length - 1; wi >= 0; wi--) {
+    const worm = s.digworms[wi];
+    let hitWorm = false;
+    for (const [dr, dc] of blastPattern) {
+      const cellCx = (centerCol + dc) * TILE_SIZE + TILE_SIZE / 2;
+      const cellCy = (centerRow + dr) * TILE_SIZE + TILE_SIZE / 2;
+      if (isPointNearDigworm(worm, cellCx, cellCy, TILE_SIZE * 0.65)) {
+        hitWorm = true;
+        break;
+      }
+    }
+    if (hitWorm) {
+      killDigworm(s, ops, worm, 'DETONATED!', 180);
+    }
+  }
+
   // Drop any pickups & loose gravel blown unsupported inside or directly above the blast column
   releaseUnsupportedPickupsInRegion(s, 
     minBlastRow - 1,
@@ -1132,44 +1170,19 @@ export function detonateBoreBomb(s: EngineState, ops: EngineOps, centerRow: numb
   );
 }
 
-export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: number, centerCol: number, chainDepth = 0): void {
-  // Clear the detonating TNT tile first so it can never re-trigger itself
-  if (s.rows[centerRow]?.[centerCol]?.type === 'dynamite') {
-    s.rows[centerRow][centerCol] = {
-      type: 'empty',
-      hp: 0,
-      maxHp: 0,
-      variant: 0,
-      playerDug: true,
-    };
-  }
+const MAX_GAS_CLOUDS = 16;
 
-  soundFx.playExplosion();
-  s.shakeAmount = Math.max(s.shakeAmount, 13);
-  if (s.mobAlerted && Math.random() < 0.55) {
-    ops.triggerMobBark('dynamite', 'angry', 2.6);
-  }
-
-  const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
-  const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
-  const distToPlayer = Math.hypot(
-    s.player.x + PLAYER_WIDTH / 2 - ex,
-    s.player.y + PLAYER_HEIGHT / 2 - ey
-  );
-  if (distToPlayer <= TILE_SIZE * 5) {
-    s.flinchTimer = Math.max(s.flinchTimer, 0.45);
-  }
-  s.tntBlasts.push({ x: ex, y: ey, timer: 0, duration: 0.44 });
-  if (s.tntBlasts.length > MAX_BLAST_EFFECTS) {
-    s.tntBlasts.splice(0, s.tntBlasts.length - MAX_BLAST_EFFECTS);
-  }
-
-  // Distinct fiery crimson-red & blazing orange particles (danger palette)
-  spawnParticles(s, ex, ey, '#ef4444', chainDepth > 0 ? 14 : 22);
-  spawnParticles(s, ex, ey, '#f97316', chainDepth > 0 ? 10 : 16);
-  spawnParticles(s, ex, ey, '#3f3f46', chainDepth > 0 ? 5 : 8);
-
-  // Full 2-tile radial explosion & chain trigger radius
+function applyTntBlastCrater(
+  s: EngineState,
+  ops: EngineOps,
+  centerRow: number,
+  centerCol: number,
+  ex: number,
+  ey: number,
+  chainDepth: number,
+  skipRow = -1,
+  skipCol = -1
+): void {
   const blastRadiusTiles = 2.25;
   const burnedTarCoords: Array<{ r: number; c: number }> = [];
   for (let dr = -3; dr <= 3; dr++) {
@@ -1211,7 +1224,8 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
 
       if (tileDist <= blastRadiusTiles && (t.type === 'mushroom' || t.type === 'bounce_cap')) {
         s.rows[rr][cc] = { type: 'empty', hp: 0, maxHp: 0, variant: 0, playerDug: true };
-        spawnParticles(s, 
+        spawnParticles(
+          s,
           cc * TILE_SIZE + TILE_SIZE / 2,
           rr * TILE_SIZE + TILE_SIZE / 2,
           t.type === 'bounce_cap' ? '#3b82f6' : '#a855f7',
@@ -1222,7 +1236,8 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
 
       if (tileDist <= blastRadiusTiles && t.type === 'bore_bomb') {
         const { dirRow, dirCol } = quantize4WayDirection(dc, dr);
-        const queued = queueBoreChainBlast(s, 
+        const queued = queueBoreChainBlast(
+          s,
           rr,
           cc,
           Boolean(t.goldRushBonus) || s.goldRushTimer > 0,
@@ -1239,7 +1254,7 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
       if (
         tileDist <= blastRadiusTiles &&
         t.type === 'dynamite' &&
-        (rr !== centerRow || cc !== centerCol)
+        (rr !== skipRow || cc !== skipCol)
       ) {
         // Light neighboring TNT on a rapid visible fuse instead of instant detonation
         if (chainDepth < MAX_CHAIN_DEPTH) {
@@ -1253,13 +1268,15 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
         s.obstaclesCleared++;
         s.score += 30;
         burnedTarCoords.push({ r: rr, c: cc });
-        spawnParticles(s, 
+        spawnParticles(
+          s,
           cc * TILE_SIZE + TILE_SIZE / 2,
           rr * TILE_SIZE + TILE_SIZE / 2,
           '#09090b',
           8
         );
-        spawnParticles(s, 
+        spawnParticles(
+          s,
           cc * TILE_SIZE + TILE_SIZE / 2,
           rr * TILE_SIZE + TILE_SIZE / 2,
           '#f97316',
@@ -1290,7 +1307,7 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
       }
 
       if (isBrushCarvableTile(t.type)) {
-        const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * 2.25);
+        const carved = carveSubMaskCircle(t, rr, cc, ex, ey, TILE_SIZE * blastRadiusTiles);
         if (carved > 0) {
           t.playerDug = true;
           if (t.subMask === 0) {
@@ -1314,47 +1331,228 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
     igniteSurfacesAroundTar(s, tarPos.r, tarPos.c);
   }
 
-  if (chainDepth > 0) {
-    const rushMult = s.goldRushTimer > 0 ? 2 : 1;
-    const chainBonus = 100 * chainDepth * rushMult;
-    s.score += chainBonus;
-    addFloatingText(s, 
-      ex,
-      ey - 14,
-      `CHAIN REACTION! x${chainDepth + 1} +${chainBonus}`,
-      '#fde047'
-    );
-  }
-
-  for (const cr of s.critters) {
-    if (
-      cr.squishedTimer === undefined &&
-      Math.hypot(cr.x - ex, cr.y - 6 - ey) <= TILE_SIZE * blastRadiusTiles
-    ) {
-      ops.crushCritter(cr, 'BLASTED!', 40);
+  for (let ci = s.critters.length - 1; ci >= 0; ci--) {
+    const cr = s.critters[ci];
+    if (!cr || cr.squishedTimer !== undefined) continue;
+    const crCy = cr.kind === 'bile_spider' ? cr.y : cr.y - 6;
+    if (Math.hypot(cr.x - ex, crCy - ey) <= TILE_SIZE * blastRadiusTiles) {
+      if (cr.kind === 'bile_spider') {
+        if (chainDepth < MAX_CHAIN_DEPTH) {
+          detonateBileSacExplosion(s, ops, cr, 'BLASTED!', 150, false, chainDepth + 1);
+        } else {
+          s.critters.splice(ci, 1);
+        }
+      } else {
+        ops.crushCritter(cr, 'BLASTED!', 40);
+      }
     }
   }
 
-  // Drop any pickups & loose gravel blown unsupported inside or right above the TNT blast crater
-  releaseUnsupportedPickupsInRegion(s, 
+  for (let wi = s.digworms.length - 1; wi >= 0; wi--) {
+    const worm = s.digworms[wi];
+    if (isPointNearDigworm(worm, ex, ey, TILE_SIZE * blastRadiusTiles)) {
+      killDigworm(s, ops, worm, 'BLASTED!', 180);
+    }
+  }
+
+  // Drop any pickups & loose gravel blown unsupported inside or right above the blast crater
+  releaseUnsupportedPickupsInRegion(
+    s,
     centerRow - 3,
     centerRow + 3,
     centerCol - 3,
     centerCol + 3,
     true
   );
-  triggerUnsupportedGravelInRegion(s, 
+  triggerUnsupportedGravelInRegion(
+    s,
     centerRow - 4,
     centerRow + 3,
     centerCol - 3,
     centerCol + 3
   );
-  collapseFloatingCoffinsInRegion(s, 
+  collapseFloatingCoffinsInRegion(
+    s,
     centerRow - 4,
     centerRow + 3,
     centerCol - 3,
     centerCol + 3
   );
+}
+
+export function detonateBileSacExplosion(
+  s: EngineState,
+  ops: EngineOps,
+  spider: Critter,
+  verb: string,
+  basePoints = 150,
+  selfDetonated = false,
+  chainDepth = 0
+): void {
+  const idx = s.critters.indexOf(spider);
+  if (idx === -1) return;
+  // Remove spider immediately before crater/chain blast so it can never trigger twice
+  s.critters.splice(idx, 1);
+
+  const ex = spider.x;
+  const ey = spider.y;
+  const centerRow = Math.max(SURFACE_GROUND_ROW, Math.min(s.rows.length - 2, Math.floor(ey / TILE_SIZE)));
+  const centerCol = Math.max(1, Math.min(GRID_COLS - 2, Math.floor(ex / TILE_SIZE)));
+
+  soundFx.playExplosion();
+  soundFx.playAcidSplash();
+  s.shakeAmount = Math.max(s.shakeAmount, 12.5);
+
+  s.tntBlasts.push({ x: ex, y: ey, timer: 0, duration: 0.44 });
+  if (s.tntBlasts.length > MAX_BLAST_EFFECTS) {
+    s.tntBlasts.splice(0, s.tntBlasts.length - MAX_BLAST_EFFECTS);
+  }
+
+  // Momentary toxic bile + tar gas cloud that lingers and inflicts Hangover + Tar Blindness
+  s.gasClouds.push({
+    x: ex,
+    y: ey,
+    radius: TILE_SIZE * 2.1,
+    timer: BILE_GAS_CLOUD_DURATION,
+    duration: BILE_GAS_CLOUD_DURATION,
+  });
+  if (s.gasClouds.length > MAX_GAS_CLOUDS) {
+    s.gasClouds.splice(0, s.gasClouds.length - MAX_GAS_CLOUDS);
+  }
+
+  spawnParticles(s, ex, ey, '#eab308', 20);
+  spawnParticles(s, ex, ey, '#84cc16', 14);
+  spawnParticles(s, ex, ey, '#be123c', 12);
+  spawnParticles(s, ex, ey, '#09090b', 8);
+
+  // Scatter multi-eyed MeatCanyon Bile Spider gibs outward across the crater
+  const pushSpiderGib = (
+    kind: 'bile_sac' | 'bile_eye' | 'bile_leg',
+    radius: number,
+    colorIndex: number,
+    angle: number,
+    speedMin: number,
+    speedMax: number
+  ) => {
+    const spd = speedMin + Math.random() * (speedMax - speedMin);
+    const maxLife = 1.2 + Math.random() * 0.55;
+    s.creatureGibs.push({
+      kind,
+      x: ex + (Math.random() - 0.5) * 10,
+      y: ey + (Math.random() - 0.5) * 10,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd - (140 + Math.random() * 140),
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 9),
+      radius,
+      colorIndex,
+      life: maxLife,
+      maxLife,
+    });
+  };
+  pushSpiderGib('bile_sac', 11.5, 0, -Math.PI * 0.5 + (Math.random() - 0.5) * 0.9, 120, 220);
+  for (let eIdx = 0; eIdx < 3; eIdx++) {
+    pushSpiderGib('bile_eye', 5.2, eIdx, Math.random() * Math.PI * 2, 130, 260);
+  }
+  for (let lIdx = 0; lIdx < 4; lIdx++) {
+    pushSpiderGib('bile_leg', 9.5, lIdx, (lIdx * Math.PI) / 2 + (Math.random() - 0.5) * 0.6, 140, 275);
+  }
+  if (s.creatureGibs.length > MAX_CREATURE_GIBS) {
+    s.creatureGibs.splice(0, s.creatureGibs.length - MAX_CREATURE_GIBS);
+  }
+
+  if (basePoints > 0 && !selfDetonated) {
+    const rushMult = s.goldRushTimer > 0 ? 2 : 1;
+    const gain = basePoints * s.combo * rushMult;
+    s.score += gain;
+    s.combo = Math.min(8, s.combo + 1);
+    s.maxCombo = Math.max(s.maxCombo, s.combo);
+    s.comboTimer = 1.8;
+    ops.addGoldRushCharge(3);
+    addFloatingText(s, ex, ey - 22, `${verb} +${gain}`, '#facc15');
+  } else {
+    addFloatingText(s, ex, ey - 22, verb, '#facc15');
+  }
+
+  applyTntBlastCrater(s, ops, centerRow, centerCol, ex, ey, chainDepth);
+
+  const px = s.player.x + PLAYER_WIDTH / 2;
+  const py = s.player.y + PLAYER_HEIGHT / 2;
+  const distToPlayer = Math.hypot(px - ex, py - ey);
+  if (distToPlayer <= TILE_SIZE * 5) {
+    s.flinchTimer = Math.max(s.flinchTimer, 0.45);
+  }
+
+  if (selfDetonated || distToPlayer < TILE_SIZE * 2.05) {
+    if (isFullImmortal(s)) {
+      const shieldColor = s.goldRushTimer > 0 ? '#fde047' : '#34d399';
+      addFloatingText(s, px, py - 24, 'TOXIN SHED!', shieldColor);
+    } else {
+      triggerAcidHangover(s, ops, ex, ey, true);
+      triggerTarBlindness(s, ops, ex, ey, true);
+      if (isInvulnerable(s)) {
+        const pushDir = px >= ex ? 1 : -1;
+        s.knockbackVx = pushDir * 220;
+        s.player.vy = -245;
+        s.player.grounded = false;
+      } else {
+        ops.finishRun('bile_spider', ex, ey);
+      }
+    }
+  }
+}
+
+export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: number, centerCol: number, chainDepth = 0): void {
+  // Clear the detonating TNT tile first so it can never re-trigger itself
+  if (s.rows[centerRow]?.[centerCol]?.type === 'dynamite') {
+    s.rows[centerRow][centerCol] = {
+      type: 'empty',
+      hp: 0,
+      maxHp: 0,
+      variant: 0,
+      playerDug: true,
+    };
+  }
+
+  soundFx.playExplosion();
+  s.shakeAmount = Math.max(s.shakeAmount, 13);
+  if (s.mobAlerted && Math.random() < 0.55) {
+    ops.triggerMobBark('dynamite', 'angry', 2.6);
+  }
+
+  const ex = centerCol * TILE_SIZE + TILE_SIZE / 2;
+  const ey = centerRow * TILE_SIZE + TILE_SIZE / 2;
+  const distToPlayer = Math.hypot(
+    s.player.x + PLAYER_WIDTH / 2 - ex,
+    s.player.y + PLAYER_HEIGHT / 2 - ey
+  );
+  if (distToPlayer <= TILE_SIZE * 5) {
+    s.flinchTimer = Math.max(s.flinchTimer, 0.45);
+  }
+  s.tntBlasts.push({ x: ex, y: ey, timer: 0, duration: 0.44 });
+  if (s.tntBlasts.length > MAX_BLAST_EFFECTS) {
+    s.tntBlasts.splice(0, s.tntBlasts.length - MAX_BLAST_EFFECTS);
+  }
+
+  // Distinct fiery crimson-red & blazing orange particles (danger palette)
+  spawnParticles(s, ex, ey, '#ef4444', chainDepth > 0 ? 14 : 22);
+  spawnParticles(s, ex, ey, '#f97316', chainDepth > 0 ? 10 : 16);
+  spawnParticles(s, ex, ey, '#3f3f46', chainDepth > 0 ? 5 : 8);
+
+  applyTntBlastCrater(s, ops, centerRow, centerCol, ex, ey, chainDepth, centerRow, centerCol);
+
+  if (chainDepth > 0) {
+    const rushMult = s.goldRushTimer > 0 ? 2 : 1;
+    const chainBonus = 100 * chainDepth * rushMult;
+    s.score += chainBonus;
+    addFloatingText(
+      s,
+      ex,
+      ey - 14,
+      `CHAIN REACTION! x${chainDepth + 1} +${chainBonus}`,
+      '#fde047'
+    );
+  }
 
   const px = s.player.x + PLAYER_WIDTH / 2;
   const py = s.player.y + PLAYER_HEIGHT / 2;

@@ -1,10 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiggerGameEngine } from './engine';
 import { populateCrittersForRows, updateCritters } from './engine/critters';
-import { canDigTile, swingAtTile } from './engine/digging';
-import { checkTileOverlaps } from './engine/hazards';
+import { carveBrushAt, canDigTile, swingAtTile } from './engine/digging';
+import { checkTileOverlaps, detonateBoreBomb, detonateDynamite } from './engine/hazards';
+import { updateEffects } from './engine/effects';
+import { detonateFlareAtLight, launchFlare } from './engine/pressure';
+import {
+  createDigworm,
+  isDigwormEligibleStratum,
+  populateDigwormsForRows,
+  updateDigworms,
+} from './engine/worms';
 import type { EngineOps, EngineState } from './engine/state';
 import {
+  BILE_SPIDER_CHASE_SPEED,
   ESCAPE_SCORE_MULTIPLIER,
   GRID_COLS,
   HANGOVER_DURATION,
@@ -15,6 +24,7 @@ import {
   SHARP_EDGE_DURATION,
   STARTING_EXTRA_LIVES,
   SURFACE_LOITER_LIMIT_SECONDS,
+  TAR_BLIND_DURATION,
   TILE_SIZE,
   VAULT_BRICK_HP,
   VAULT_CHEST_GOLD_RUSH_CHARGE,
@@ -22,7 +32,7 @@ import {
 import { soundFx } from './audio';
 import { createTile } from './generator';
 import { clearGuestProfile } from './storage';
-import type { HudSnapshot, RunStats } from './types';
+import type { Critter, HudSnapshot, RunStats } from './types';
 
 function mockStorage(): Storage {
   const store = new Map<string, string>();
@@ -631,5 +641,545 @@ describe('DiggerGameEngine', () => {
         winRecord.AudioContext = prevAudioCtx;
       }
     }
+  });
+
+  it('spawns Digworms only in 460m+ deep biomes excluding alien_station', () => {
+    expect(isDigwormEligibleStratum('topsoil', 20)).toBe(false);
+    expect(isDigwormEligibleStratum('bedrock', 420)).toBe(false);
+    expect(isDigwormEligibleStratum('ancient_ruins', 460)).toBe(true);
+    expect(isDigwormEligibleStratum('hollow_earth', 680)).toBe(true);
+    expect(isDigwormEligibleStratum('infernal_core', 890)).toBe(true);
+    expect(isDigwormEligibleStratum('flesh_abyss', 1090)).toBe(true);
+    expect(isDigwormEligibleStratum('alien_station', 1290)).toBe(false);
+
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState };
+    const state = internal.s;
+    state.digworms = [];
+
+    // Mock stratum lookup to test row spawning deterministically
+    const spy = vi.spyOn(state.generator, 'getStratumForDepth');
+    spy.mockImplementation((depth: number) => (depth >= 460 ? 'alien_station' : 'bedrock'));
+    const nextRows = state.generator.generateRows(state.rows.length, 490, false);
+    state.rows.push(...nextRows);
+    populateDigwormsForRows(state, 460, 485);
+    expect(state.digworms).toHaveLength(0);
+
+    spy.mockImplementation((depth: number) => (depth >= 460 ? 'infernal_core' : 'bedrock'));
+    for (let c = 3; c <= GRID_COLS - 4; c++) {
+      state.rows[475][c] = createTile('hellstone');
+    }
+    populateDigwormsForRows(state, 470, 480);
+    expect(state.digworms.length).toBeGreaterThan(0);
+    spy.mockRestore();
+  });
+
+  it('Digworm digs toward nearby Rick, costs 1 HP, and dies to TNT, Bore Bomb, and Enlightened drill', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => {
+        completedRuns.push(run);
+      }
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    // 1. Place a Digworm nearby inside hellstone -> detects Rick & carves toward him
+    state.digworms = [];
+    state.extraLives = 1;
+    state.rows[6][8] = createTile('hellstone');
+    state.rows[6][7] = createTile('hellstone');
+    const worm = createDigworm(8 * TILE_SIZE + 26, 6 * TILE_SIZE + 26, Math.PI);
+    state.digworms.push(worm);
+
+    state.player.x = 5 * TILE_SIZE + 10;
+    state.player.y = 6 * TILE_SIZE + 10;
+    updateDigworms(state, internal.ops, 0.1);
+    expect(worm.alerted).toBe(true);
+    expect(worm.x).toBeLessThan(8 * TILE_SIZE + 26);
+
+    // 2. Hitting Rick costs 1 HP (1 -> 0) and triggers grace rescue, then 2nd hit ends run as digworm
+    worm.x = state.player.x + 14;
+    worm.y = state.player.y + 18;
+    updateDigworms(state, internal.ops, 1 / 60);
+    expect(state.extraLives).toBe(0);
+    expect(state.phase).toBe('playing');
+
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    worm.x = state.player.x + 14;
+    worm.y = state.player.y + 18;
+    updateDigworms(state, internal.ops, 1 / 60);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('digworm');
+
+    // 3. Enlightened drilling kills the worm without hurting Rick
+    engine.skipIntroToPlay();
+    const s2 = internal.s;
+    s2.digworms = [createDigworm(s2.player.x + 36, s2.player.y + 20, Math.PI)];
+    s2.moonshineTimer = 10;
+    s2.nauseaTimer = 10;
+    s2.enlightenedActive = true;
+    const scoreBeforeDrill = s2.score;
+    carveBrushAt(s2, internal.ops, s2.player.x + 34, s2.player.y + 20, 35, 2, false, 0.1);
+    expect(s2.digworms).toHaveLength(0);
+    expect(s2.score).toBeGreaterThan(scoreBeforeDrill);
+
+    // 4. TNT and Bore Bomb detonator kill Digworms
+    s2.digworms = [createDigworm(10 * TILE_SIZE + 26, 8 * TILE_SIZE + 26, 0)];
+    detonateDynamite(s2, internal.ops, 8, 9, 0);
+    expect(s2.digworms).toHaveLength(0);
+
+    s2.digworms = [createDigworm(9 * TILE_SIZE + 26, 12 * TILE_SIZE + 26, 0)];
+    detonateBoreBomb(s2, internal.ops, 9, 9, false, 0, 1, 0);
+    expect(s2.digworms).toHaveLength(0);
+  });
+
+  it('Lizard Security alerts on sight, fires plasma shot after wind-up, and costs 1 HP', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => {
+        completedRuns.push(run);
+      }
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+    state.critters = [];
+    state.lizardProjectiles = [];
+    state.extraLives = 1;
+
+    // Clear an open station corridor on row 6 with solid alloy floor on row 7
+    for (let r = 4; r <= 6; r++) {
+      for (let c = 3; c <= 12; c++) {
+        state.rows[r][c] = createTile('empty');
+      }
+    }
+    for (let c = 3; c <= 12; c++) {
+      state.rows[7][c] = createTile('station_alloy');
+    }
+
+    state.rows[6][10] = { ...createTile('empty'), decor: 'lizard_security', decorFlip: true };
+    populateCrittersForRows(state, 6, 6);
+    const guard = state.critters.find((c) => c.kind === 'lizard_security');
+    expect(guard).toBeDefined();
+    if (!guard) return;
+
+    state.player.x = 6 * TILE_SIZE + 8;
+    state.player.y = 6 * TILE_SIZE + 12;
+    state.player.grounded = true;
+    state.player.vy = 0;
+
+    // First frame: guard spots Rick and becomes alerted
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(guard.alertTimer).toBeGreaterThan(0);
+    expect(state.lizardProjectiles).toHaveLength(0);
+
+    // Advance past wind-up so guard fires plasma bolt
+    for (let step = 0; step < 60; step++) {
+      updateCritters(state, internal.ops, 1 / 60, false);
+    }
+    expect(state.lizardProjectiles.length).toBeGreaterThan(0);
+
+    // Step until projectile hits Rick -> costs 1 HP (1 -> 0)
+    for (let step = 0; step < 60 && state.extraLives === 1; step++) {
+      updateCritters(state, internal.ops, 1 / 60, false);
+    }
+    expect(state.extraLives).toBe(0);
+    expect(state.phase).toBe('playing');
+
+    // Second shot at 0 extra lives ends the run with lizard_shot
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    state.lizardProjectiles.push({
+      x: state.player.x + 14,
+      y: state.player.y + 18,
+      vx: 100,
+      vy: 0,
+      life: 1,
+    });
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('lizard_shot');
+  });
+
+  it('flares target the nearest nearby worm or gangsters and blind all worms and security lizards', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    state.mobAlerted = true;
+    state.collapseY = 2 * TILE_SIZE;
+    state.spotlightX = 8 * TILE_SIZE;
+    state.player.x = 8 * TILE_SIZE;
+    state.player.y = 14 * TILE_SIZE;
+    state.extraLives = 1;
+
+    // 1. With an alerted nearby worm, launchFlare targets the nearest worm
+    const nearWorm = createDigworm(10 * TILE_SIZE, 14 * TILE_SIZE, Math.PI);
+    nearWorm.alerted = true;
+    const farWorm = createDigworm(14 * TILE_SIZE, 28 * TILE_SIZE, Math.PI);
+    state.digworms = [nearWorm, farWorm];
+
+    launchFlare(state, state.player.x + 14, state.player.y + 8);
+    expect(state.activeFlares).toHaveLength(1);
+    expect(state.activeFlares[0].targetWorm).toBe(nearWorm);
+
+    // Clear hallway with an alerted Lizard Security guard nearby and another guard many floors below
+    for (let r = 12; r <= 14; r++) {
+      for (let c = 6; c <= 12; c++) {
+        state.rows[r][c] = createTile('empty');
+      }
+    }
+    for (let c = 6; c <= 12; c++) {
+      state.rows[15][c] = createTile('station_alloy');
+    }
+    state.critters = [
+      {
+        x: 11 * TILE_SIZE,
+        y: 15 * TILE_SIZE,
+        vx: 0,
+        vy: 0,
+        dir: -1,
+        kind: 'lizard_security',
+        speed: 40,
+        phase: 0,
+        squishColor: '#22c55e',
+        alertTimer: 0.5,
+        alertMaxTimer: 0.85,
+        aimAngle: Math.PI,
+      },
+      {
+        x: 11 * TILE_SIZE,
+        y: 28 * TILE_SIZE,
+        vx: 0,
+        vy: 0,
+        dir: -1,
+        kind: 'lizard_security',
+        speed: 40,
+        phase: 0,
+        squishColor: '#22c55e',
+      },
+    ];
+
+    // 2. Detonating flare blinds nearby worms & security lizards around Rick, leaving far-away ones unblinded
+    detonateFlareAtLight(state, internal.ops, nearWorm.x, nearWorm.y);
+    expect(state.flareBlindTimer).toBeGreaterThan(0);
+    expect(nearWorm.blindTimer).toBeGreaterThan(0);
+    expect(farWorm.blindTimer).toBe(0);
+    expect(nearWorm.alerted).toBe(false);
+    expect(state.critters[0].blindTimer).toBeGreaterThan(0);
+    expect(state.critters[0].alertTimer).toBeUndefined();
+    expect(state.critters[1].blindTimer).toBeUndefined();
+
+    // Newly populated guards below during an active flare do NOT spawn pre-blinded
+    state.rows[29][8] = { ...createTile('empty'), decor: 'lizard_security' };
+    state.rows[30][8] = createTile('station_alloy');
+    populateCrittersForRows(state, 29, 29);
+    const lowerGuard = state.critters.find((c) => Math.abs(c.y - 30 * TILE_SIZE) < 4);
+    expect(lowerGuard?.blindTimer).toBeUndefined();
+
+    // 3. Blinded worm does not damage Rick and blinded guard does not re-alert/shoot
+    nearWorm.x = state.player.x + 14;
+    nearWorm.y = state.player.y + 18;
+    updateDigworms(state, internal.ops, 1 / 60);
+    expect(state.extraLives).toBe(1);
+    expect(nearWorm.alerted).toBe(false);
+
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(state.critters[0].alertTimer).toBeUndefined();
+
+    // 4. With no nearby worms, flare travels up to the gangsters instead
+    state.digworms = [];
+    state.activeFlares = [];
+    launchFlare(state, state.player.x + 14, state.player.y + 8);
+    expect(state.activeFlares[0].targetWorm).toBeUndefined();
+  });
+
+  it('Digworm death scatters head, jaws, and segment gibs across the screen before fading out', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+    state.creatureGibs = [];
+
+    // Clear an open chamber so gibs fly unimpeded
+    for (let r = 6; r <= 11; r++) {
+      for (let c = 4; c <= 14; c++) {
+        state.rows[r][c] = createTile('empty');
+      }
+    }
+    state.digworms = [createDigworm(9 * TILE_SIZE, 8 * TILE_SIZE, 0)];
+    detonateDynamite(state, internal.ops, 8, 9, 0);
+    expect(state.digworms).toHaveLength(0);
+
+    // 1 head + 2 jaws + 10 segments = 13 gib pieces
+    expect(state.creatureGibs).toHaveLength(13);
+    expect(state.creatureGibs.some((g) => g.kind === 'head')).toBe(true);
+    expect(state.creatureGibs.filter((g) => g.kind === 'jaw')).toHaveLength(2);
+    expect(state.creatureGibs.filter((g) => g.kind === 'segment')).toHaveLength(10);
+
+    const sampleGib = state.creatureGibs[0];
+    const startX = sampleGib.x;
+    const startY = sampleGib.y;
+    updateEffects(state, internal.ops, 0.12);
+    expect(Math.hypot(sampleGib.x - startX, sampleGib.y - startY)).toBeGreaterThan(2);
+
+    // Advance past max lifetime so gibs disappear cleanly
+    for (let i = 0; i < 45; i++) {
+      updateEffects(state, internal.ops, 0.05);
+    }
+    expect(state.creatureGibs).toHaveLength(0);
+  });
+
+  it('Clockwork Spider spawns in open ancient_ruins, hisses before shocking for 1 HP, avoids stunlock, and dies normally', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => {
+        completedRuns.push(run);
+      }
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    // 1. Spawns in open ancient_ruins floor spans
+    const spy = vi.spyOn(state.generator, 'getStratumForDepth').mockReturnValue('ancient_ruins');
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    state.critters = [];
+    for (let c = 4; c <= 10; c++) {
+      state.rows[10][c] = createTile('empty');
+      state.rows[11][c] = createTile('ruin_stone');
+    }
+    populateCrittersForRows(state, 10, 10);
+    const spider = state.critters.find((c) => c.kind === 'clockwork_spider');
+    expect(spider).toBeDefined();
+    spy.mockRestore();
+    randSpy.mockRestore();
+    if (!spider) return;
+
+    // 2. Proximity triggers hiss wind-up, then shock costs 1 HP and sets shockTimer + graceInvulnTimer
+    state.extraLives = 1;
+    state.player.x = spider.x - 36;
+    state.player.y = spider.y - 36;
+    state.player.grounded = true;
+    state.player.vy = 0;
+
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(spider.alertTimer).toBeGreaterThan(0);
+
+    for (let i = 0; i < 50 && state.extraLives === 1; i++) {
+      updateCritters(state, internal.ops, 1 / 60, false);
+    }
+    expect(state.extraLives).toBe(0);
+    expect(state.phase).toBe('playing');
+    expect(state.shockTimer).toBeGreaterThan(0);
+    expect(state.graceInvulnTimer).toBeGreaterThan(0);
+
+    // 3. Anti-stunlock: even after spider shotCooldown ends, it will NOT re-arm while Rick is still recovering
+    spider.shotCooldown = 0;
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(spider.alertTimer).toBeUndefined();
+
+    // 4. After recovery, poking the spider with a sober shovel shocks Rick immediately (ending run at 0 lives)
+    state.shockTimer = 0;
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    carveBrushAt(state, internal.ops, spider.x, spider.y - 12, 35, 2, false, 0.1);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('spider_shock');
+
+    // 5. Dies normally to drop-stomp, TNT, Bore Bomb, and Enlightened drill
+    engine.skipIntroToPlay();
+    const s2 = internal.s;
+    const makeSpider = (x: number, y: number): Critter => ({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      dir: 1 as const,
+      kind: 'clockwork_spider' as const,
+      speed: 52,
+      phase: 0,
+      squishColor: '#d97706',
+    });
+
+    const spStomp = makeSpider(8 * TILE_SIZE, 8 * TILE_SIZE);
+    s2.critters = [spStomp];
+    s2.player.x = spStomp.x - 14;
+    s2.player.y = spStomp.y - 40;
+    s2.player.vy = 180;
+    s2.player.grounded = false;
+    updateCritters(s2, internal.ops, 1 / 60, true);
+    expect(spStomp.squishedTimer).toBeGreaterThan(0);
+
+    const spTnt = makeSpider(9 * TILE_SIZE + 26, 9 * TILE_SIZE + 26);
+    s2.critters = [spTnt];
+    detonateDynamite(s2, internal.ops, 9, 9, 0);
+    expect(spTnt.squishedTimer).toBeGreaterThan(0);
+
+    const spBore = makeSpider(9 * TILE_SIZE + 26, 12 * TILE_SIZE + 26);
+    s2.critters = [spBore];
+    detonateBoreBomb(s2, internal.ops, 9, 9, false, 0, 1, 0);
+    expect(spBore.squishedTimer).toBeGreaterThan(0);
+
+    const spDrill = makeSpider(s2.player.x + 30, s2.player.y + 18);
+    s2.critters = [spDrill];
+    s2.moonshineTimer = 10;
+    s2.nauseaTimer = 10;
+    s2.enlightenedActive = true;
+    carveBrushAt(s2, internal.ops, s2.player.x + 30, s2.player.y + 18, 35, 2, false, 0.1);
+    expect(spDrill.squishedTimer).toBeGreaterThan(0);
+  });
+
+  it('spawns Bile Spiders on flesh_abyss walls, crawls at 185 px/s, lunges & explodes with TNT blast + gas cloud, blinds by flares, and dies to TNT/Bore/Enlightened', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => completedRuns.push(run)
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    // 1. Spawns on solid flesh_mass walls in flesh_abyss
+    const stratumSpy = vi.spyOn(state.generator, 'getStratumForDepth').mockReturnValue('flesh_abyss');
+    for (let r = 6; r <= 30; r++) {
+      for (let c = 1; c < GRID_COLS - 1; c++) {
+        state.rows[r][c] = createTile('flesh_mass');
+      }
+    }
+    const rngSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    state.critters = [];
+    populateCrittersForRows(state, 6, 29);
+    rngSpy.mockRestore();
+    stratumSpy.mockRestore();
+    const spawnedSpider = state.critters.find((c) => c.kind === 'bile_spider');
+    expect(spawnedSpider).toBeDefined();
+    expect(spawnedSpider?.speed).toBe(BILE_SPIDER_CHASE_SPEED);
+
+    // 2. Crawls toward Rick along solid meat wall at 185 px/s (and can be blinded by Flare)
+    const makeBileSpider = (x: number, y: number): Critter => ({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      dir: -1,
+      kind: 'bile_spider',
+      speed: BILE_SPIDER_CHASE_SPEED,
+      phase: 0,
+      squishColor: '#eab308',
+      aimAngle: Math.PI,
+    });
+
+    state.player.x = 6 * TILE_SIZE + 12;
+    state.player.y = 8 * TILE_SIZE + 8;
+    const crawler = makeBileSpider(11 * TILE_SIZE + 26, 8 * TILE_SIZE + 26);
+    state.critters = [crawler];
+    const startX = crawler.x;
+    updateCritters(state, internal.ops, 0.25, false);
+    expect(crawler.wallAlerted).toBe(true);
+    expect(crawler.x).toBeLessThan(startX - 40); // ~46px at 185 px/s over 0.25s
+
+    // Flare blinds Bile Spider & clears lunge state
+    crawler.lungeWindupTimer = 0.2;
+    detonateFlareAtLight(state, internal.ops, state.player.x + 14, state.player.y + 18);
+    expect(crawler.blindTimer).toBeGreaterThan(0);
+    expect(crawler.wallAlerted).toBe(false);
+    expect(crawler.lungeWindupTimer).toBeUndefined();
+
+    // 3. Lunge & rupture deals 1 HP (grace rescue then death), TNT crater, gibs, gas cloud + Hangover + Tar blindness
+    state.extraLives = 1;
+    state.moonshineTimer = 0;
+    state.moonshineGrace = false;
+    state.hangoverTimer = 0;
+    state.tarBlindTimer = 0;
+    state.gasClouds = [];
+    state.creatureGibs = [];
+
+    const lunger = makeBileSpider(state.player.x + 68, state.player.y + 18);
+    lunger.wallAlerted = true;
+    state.critters = [lunger];
+    // Step until windup finishes & lunge explodes against Rick
+    for (let step = 0; step < 30 && state.critters.length > 0; step++) {
+      updateCritters(state, internal.ops, 1 / 30, false);
+    }
+    expect(state.critters).toHaveLength(0);
+    expect(state.extraLives).toBe(0);
+    expect(state.hangoverTimer).toBeGreaterThanOrEqual(HANGOVER_DURATION);
+    expect(state.tarBlindTimer).toBeGreaterThanOrEqual(TAR_BLIND_DURATION);
+    expect(state.tntBlasts.length).toBeGreaterThan(0);
+    expect(state.gasClouds).toHaveLength(1);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_sac')).toBe(true);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_eye')).toBe(true);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_leg')).toBe(true);
+
+    // Cloud lingers temporarily and inflicts Hangover + Tar blindness while active, then dissipates
+    state.hangoverTimer = 0;
+    state.tarBlindTimer = 0;
+    state.acidSplashCooldown = 0;
+    updateEffects(state, internal.ops, 0.2);
+    expect(state.hangoverTimer).toBeGreaterThan(0);
+    expect(state.tarBlindTimer).toBeGreaterThan(0);
+    updateEffects(state, internal.ops, 3.2);
+    expect(state.gasClouds).toHaveLength(0);
+
+    // Second rupture at 0 extraLives ends the run with 'bile_spider'
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    const finisher = makeBileSpider(state.player.x + 14, state.player.y + 18);
+    state.critters = [finisher];
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('bile_spider');
+
+    // 4. Dies to TNT, Bore Bomb, and Enlightened drill (sac explodes cleanly while Enlightened protects Rick)
+    engine.skipIntroToPlay();
+    const s2 = internal.s;
+    const spTnt = makeBileSpider(12 * TILE_SIZE + 26, 12 * TILE_SIZE + 26);
+    s2.critters = [spTnt];
+    s2.gasClouds = [];
+    detonateDynamite(s2, internal.ops, 12, 12, 0);
+    expect(s2.critters).toHaveLength(0);
+    expect(s2.gasClouds.length).toBeGreaterThan(0);
+
+    const spBore = makeBileSpider(12 * TILE_SIZE + 26, 15 * TILE_SIZE + 26);
+    s2.critters = [spBore];
+    s2.gasClouds = [];
+    detonateBoreBomb(s2, internal.ops, 12, 12, false, 0, 1, 0);
+    expect(s2.critters).toHaveLength(0);
+    expect(s2.gasClouds.length).toBeGreaterThan(0);
+
+    const spDrill = makeBileSpider(s2.player.x + 30, s2.player.y + 18);
+    s2.critters = [spDrill];
+    s2.hangoverTimer = 0;
+    s2.tarBlindTimer = 0;
+    s2.moonshineTimer = 10;
+    s2.nauseaTimer = 10;
+    s2.enlightenedActive = true;
+    carveBrushAt(s2, internal.ops, s2.player.x + 30, s2.player.y + 18, 35, 2, false, 0.1);
+    expect(s2.critters).toHaveLength(0);
+    expect(s2.hangoverTimer).toBe(0);
+    expect(s2.tarBlindTimer).toBe(0);
   });
 });
