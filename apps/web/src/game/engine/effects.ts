@@ -174,7 +174,7 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     }
   } else if (death.cause === 'spotlight') {
     s.spotlightX += (px - s.spotlightX) * Math.min(1, dt * 14);
-  } else if (death.cause === 'tommy_gun' || death.cause === 'cave_in') {
+  } else if (death.cause === 'tommy_gun' || death.cause === 'cave_in' || death.cause === 'lizard_shot') {
     s.player.vy = Math.min(MAX_FALL_SPEED, s.player.vy + GRAVITY * 0.75 * dt);
     s.player.x = Math.max(
       0,
@@ -185,6 +185,13 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     death.hatVy += 720 * dt;
     death.hatOffsetY += death.hatVy * dt;
     death.hatRot += 9 * dt;
+  } else if (death.cause === 'bobbit_worm') {
+    death.hatVy += 700 * dt;
+    death.hatOffsetY += death.hatVy * dt;
+    death.hatRot += 10 * dt;
+    if (Math.random() < 0.45) {
+      spawnParticles(s, px, py, '#fb7185', 2);
+    }
   }
 
   if (death.timer >= death.duration) {

@@ -99,6 +99,20 @@ export function drawPlayer(
       handsUp = true;
       drawHat = false;
       drawShovel = false;
+    } else if (death.cause === 'bobbit_worm') {
+      // Snatched by Bobbit Worm: startled flail & crimson shake
+      ctx.translate(Math.sin(t * 50) * 2.5, Math.sin(t * 36) * 2);
+      handsUp = true;
+      headTint = '#fda4af';
+      drawHat = false;
+      drawShovel = false;
+    } else if (death.cause === 'lizard_shot') {
+      // Zapped by Lizard Security blaster: green plasma singe & knockback tilt
+      ctx.rotate(-0.32 * Math.min(1, t / 0.22));
+      handsUp = true;
+      headTint = '#86efac';
+      drawHat = false;
+      drawShovel = false;
     } else if (death.cause === 'escaped') {
       // Shrinking cleanly into the exit hatch
       const shrink = Math.max(0.15, 1 - t / death.duration);
@@ -734,6 +748,39 @@ export function drawDeathOverlayEffects(
       ctx.lineTo(px - 10, py - 20);
       ctx.moveTo(px + 14, 12);
       ctx.lineTo(px + 8, py - 18);
+      ctx.stroke();
+    }
+  } else if (death.cause === 'bobbit_worm') {
+    // Snapping ivory-gold Bobbit mandibles clamping around Rick
+    const clamp = Math.min(1, t / 0.25);
+    const jawAngle = (1 - clamp) * 0.55 + 0.08;
+    ctx.save();
+    ctx.translate(px, py);
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(side * 22, 6);
+      ctx.rotate(side * jawAngle);
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-side * 10, -20, -side * 22, -24);
+      ctx.quadraticCurveTo(-side * 8, -10, 0, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (death.cause === 'lizard_shot') {
+    // Plasma burst halo & crackling green bolt impact
+    if (t < 0.65) {
+      const p = t / 0.65;
+      ctx.strokeStyle = `rgba(74, 222, 128, ${(1 - p).toFixed(2)})`;
+      ctx.lineWidth = 4 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(px, py, 10 + p * 46, 0, Math.PI * 2);
       ctx.stroke();
     }
   }

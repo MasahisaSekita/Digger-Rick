@@ -212,6 +212,88 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
+        {cause === 'bobbit_worm' && (
+          <g>
+            {/* Subterranean burrow rim & flying dirt clods */}
+            <ellipse cx="86" cy="96" rx="44" ry="12" fill="#291a11" stroke="#573926" strokeWidth="2" />
+            <circle cx="52" cy="70" r="3" fill="#a8a29e" />
+            <circle cx="128" cy="64" r="3.5" fill="#78716c" />
+            <circle cx="62" cy="52" r="2.2" fill="#d6d3d1" />
+            {/* Segmented iridescent Bobbit Worm bursting upward */}
+            <path
+              d="M72 96 Q84 72 98 54"
+              stroke="#881337"
+              strokeWidth="22"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              d="M72 96 Q84 72 98 54"
+              stroke="#f43f5e"
+              strokeWidth="15"
+              strokeDasharray="6 5"
+              strokeLinecap="round"
+              fill="none"
+            />
+            {/* Bristle tufts along segments */}
+            <path
+              d="M66 86 L58 83 M74 74 L65 69 M84 62 L75 56 M88 90 L98 92 M96 78 L106 79"
+              stroke="#fda4af"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+            {/* Armored head, antennae & glowing crimson eyes */}
+            <circle cx="101" cy="50" r="11" fill="#4c0519" stroke="#fb7185" strokeWidth="1.8" />
+            <circle cx="98" cy="47" r="2.2" fill="#fde047" />
+            <circle cx="105" cy="48" r="2.2" fill="#fde047" />
+            <path d="M93 41 L82 28 M100 39 L98 22 M107 40 L116 25" stroke="#fda4af" strokeWidth="1.8" strokeLinecap="round" />
+            {/* Giant curved scissor mandibles clamping Rick's cap */}
+            <path d="M94 42 Q88 24 106 24 Q99 34 101 42 Z" fill="#fef08a" stroke="#78350f" strokeWidth="1.4" />
+            <path d="M108 42 Q122 28 118 46 Q111 40 105 44 Z" fill="#fef08a" stroke="#78350f" strokeWidth="1.4" />
+            {/* Rick's dropped flat cap & shovel */}
+            <ellipse cx="164" cy="88" rx="12" ry="4.5" fill="#475569" transform="rotate(18 164 88)" />
+            <path d="M150 96 L184 78" stroke="#92400e" strokeWidth="3.5" strokeLinecap="round" />
+            <polygon points="182,74 193,76 186,84" fill="#cbd5e1" />
+            <text x="164" y="34" textAnchor="middle" fill="#fb7185" fontSize="11.5" fontWeight="900">
+              CHOMP!!
+            </text>
+          </g>
+        )}
+
+        {cause === 'lizard_shot' && (
+          <g>
+            {/* Xeno-Station alloy deck */}
+            <rect x="0" y="90" width="240" height="26" fill="#0f172a" />
+            <rect x="0" y="90" width="240" height="3" fill="#38bdf8" />
+            {/* Armored Lizard Security firing plasma blaster from the right */}
+            <g transform="translate(184, 90)">
+              <path d="M4 -8 Q18 -4 22 -14" stroke="#166534" strokeWidth="4.5" strokeLinecap="round" fill="none" />
+              <rect x="-8" y="-28" width="16" height="20" rx="3" fill="#334155" stroke="#0f172a" strokeWidth="1.5" />
+              <rect x="-6" y="-8" width="5" height="8" fill="#1e293b" />
+              <rect x="1" y="-8" width="5" height="8" fill="#1e293b" />
+              <circle cx="0" cy="-35" r="6.5" fill="#16a34a" stroke="#052e16" strokeWidth="1.2" />
+              <rect x="-11" y="-37" width="10" height="5.5" rx="2.5" fill="#22c55e" />
+              <rect x="-9" y="-38" width="8" height="3" rx="1" fill="#f43f5e" />
+              {/* Blaster pistol */}
+              <rect x="-26" y="-24" width="18" height="5" rx="1.5" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
+              <circle cx="-28" cy="-21.5" r="4.5" fill="#4ade80" />
+            </g>
+            {/* Bright plasma bolt streak */}
+            <line x1="152" y1="68" x2="88" y2="68" stroke="#22c55e" strokeWidth="5" strokeLinecap="round" />
+            <line x1="152" y1="68" x2="88" y2="68" stroke="#bbf7d0" strokeWidth="2" strokeLinecap="round" />
+            {/* Zapped Rick reeling backward */}
+            <g transform="translate(66, 70) rotate(-18)">
+              <rect x="-10" y="-4" width="20" height="22" rx="5" fill="#334155" />
+              <circle cx="0" cy="-14" r="9" fill="#86efac" />
+              <rect x="-5.5" y="-13" width="11" height="3" fill="#cbd5e1" />
+            </g>
+            <ellipse cx="40" cy="40" rx="11" ry="4" fill="#475569" transform="rotate(-26 40 40)" />
+            <text x="114" y="34" textAnchor="middle" fill="#4ade80" fontSize="11.5" fontWeight="900">
+              ZAP!!
+            </text>
+          </g>
+        )}
+
         {cause === 'escaped' && (
           <g>
             {/* Glowing green exit hatch & escape tunnel */}

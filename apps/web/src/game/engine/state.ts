@@ -21,6 +21,7 @@ import { WorldGenerator, isSubCellSolid } from '../generator';
 import { loadControlMode, loadGuestProfile } from '../storage';
 import type {
   AimTarget,
+  BobbitWorm,
   BoreBlastEffect,
   CauseOfEnd,
   ControlMode,
@@ -35,6 +36,7 @@ import type {
   GamePhase,
   HudSnapshot,
   LifeBreakFx,
+  LizardProjectile,
   MobBark,
   MobBarkTone,
   Particle,
@@ -171,6 +173,8 @@ export interface EngineState {
   fallingRubble: FallingRubble[];
   fallingPickups: FallingPickup[];
   critters: Critter[];
+  bobbitWorms: BobbitWorm[];
+  lizardProjectiles: LizardProjectile[];
   activeFlares: FlareProjectile[];
   flareBursts: FlareBurst[];
   discardedTools: DiscardedTool[];
@@ -391,6 +395,8 @@ export function createInitialEngineState(): EngineState {
     fallingRubble: [],
     fallingPickups: [],
     critters: [],
+    bobbitWorms: [],
+    lizardProjectiles: [],
     activeFlares: [],
     flareBursts: [],
     discardedTools: [],

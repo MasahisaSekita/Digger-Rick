@@ -32,6 +32,7 @@ import {
   populateCrittersForRows,
   updateCritters,
 } from './engine/critters';
+import { populateBobbitWormsForRows, updateBobbitWorms } from './engine/worms';
 import {
   breakTile,
   collectPickup,
@@ -495,6 +496,9 @@ export class DiggerGameEngine {
     this.s.fallingPickups = [];
     this.s.critters = [];
     populateCrittersForRows(this.s, SURFACE_GROUND_ROW + 2, this.s.rows.length - 1);
+    this.s.bobbitWorms = [];
+    populateBobbitWormsForRows(this.s, SURFACE_GROUND_ROW + 4, this.s.rows.length - 1);
+    this.s.lizardProjectiles = [];
     this.s.activeFlares = [];
     this.s.flareBursts = [];
     this.s.discardedTools = [];
@@ -779,6 +783,7 @@ export class DiggerGameEngine {
     const landedHardOrDropped = !wasGroundedBeforeMove && this.s.player.grounded && preMoveVy > 40;
     updateWorldHazards(this.s, this.ops, dt);
     updateCritters(this.s, this.ops, dt, landedHardOrDropped);
+    updateBobbitWorms(this.s, this.ops, dt);
     updatePressure(this.s, this.ops, dt);
     updateEffects(this.s, this.ops, dt);
 
@@ -817,6 +822,7 @@ export class DiggerGameEngine {
       );
       this.s.rows.push(...nextChunk);
       populateCrittersForRows(this.s, startRow, this.s.rows.length - 1);
+      populateBobbitWormsForRows(this.s, startRow, this.s.rows.length - 1);
     }
   }
 
@@ -898,6 +904,11 @@ export class DiggerGameEngine {
       this.s.player.grounded = false;
     } else if (cause === 'steam_pipe' || cause === 'tar_fire') {
       this.s.player.vy = cause === 'tar_fire' ? -245 : -210;
+      this.s.player.grounded = false;
+    } else if (cause === 'bobbit_worm' || cause === 'lizard_shot') {
+      const pushDir = px >= (impactX ?? px) ? 1 : -1;
+      this.s.knockbackVx = pushDir * 220;
+      this.s.player.vy = cause === 'bobbit_worm' ? -245 : -195;
       this.s.player.grounded = false;
     } else if (cause === 'spotlight') {
       this.s.suspicion = 0;
@@ -1022,6 +1033,23 @@ export class DiggerGameEngine {
       this.s.shakeAmount = 10;
       spawnParticles(this.s, px, py, '#fde047', 12);
       addFloatingText(this.s, px, py - 28, 'RAT-A-TAT!!', '#fb7185');
+    } else if (cause === 'bobbit_worm') {
+      this.s.player.vx = 0;
+      this.s.player.vy = -85;
+      this.s.shakeAmount = 13;
+      soundFx.playWormKill();
+      spawnParticles(this.s, px, py, '#f43f5e', 20);
+      spawnParticles(this.s, px, py, '#fde047', 8);
+      addFloatingText(this.s, px, py - 26, 'CHOMPED!!', '#fb7185');
+    } else if (cause === 'lizard_shot') {
+      const dir = px >= (impactX ?? px) ? 1 : -1;
+      this.s.player.vx = dir * 130;
+      this.s.player.vy = -175;
+      this.s.shakeAmount = 10;
+      soundFx.playLizardShot();
+      spawnParticles(this.s, px, py, '#4ade80', 18);
+      spawnParticles(this.s, px, py, '#bbf7d0', 8);
+      addFloatingText(this.s, px, py - 26, 'ZAPPED!!', '#4ade80');
     } else if (cause === 'escaped') {
       spawnParticles(this.s, px, py, '#34d399', 22);
       addFloatingText(
@@ -1084,6 +1112,8 @@ export class DiggerGameEngine {
       fallingRubble: this.s.fallingRubble,
       fallingPickups: this.s.fallingPickups,
       critters: this.s.critters,
+      bobbitWorms: this.s.bobbitWorms,
+      lizardProjectiles: this.s.lizardProjectiles,
       nearEscapeHatch: this.s.nearEscapeHatch,
       depthMeters,
       bestDepthMeters: this.s.initialBestDepth >= 20 ? this.s.initialBestDepth : 0,

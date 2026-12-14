@@ -413,6 +413,24 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       "That's what happens when you tickle an unstable gravel pocket.",
     ],
   },
+  bobbit_worm: {
+    title: 'Snatched by a Bobbit Worm',
+    quips: [
+      'Ten feet of subterranean scissor jaws beats one rusty shovel.',
+      'Pro tip: save your TNT, Bore Charges, or Enlightened drill for the big worms.',
+      'Heard the dirt rumbling behind you, then felt the snap.',
+      'Turns out you are not the only thing tunneling down here.',
+    ],
+  },
+  lizard_shot: {
+    title: 'Zapped by Lizard Security',
+    quips: [
+      'The Xeno-Station guards take trespassing way more seriously than the scientists.',
+      'Note to self: when the green guy in visor armor flashes red, duck or drop-stomp.',
+      'Thirty years dodging mobsters, done in by a subterranean plasma pistol.',
+      'Next time, stay out of security sightlines—or crump him from above.',
+    ],
+  },
   escaped: {
     title: 'Clean Getaway!',
     quips: [

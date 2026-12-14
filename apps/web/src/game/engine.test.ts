@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiggerGameEngine } from './engine';
 import { populateCrittersForRows, updateCritters } from './engine/critters';
-import { canDigTile, swingAtTile } from './engine/digging';
-import { checkTileOverlaps } from './engine/hazards';
+import { carveBrushAt, canDigTile, swingAtTile } from './engine/digging';
+import { checkTileOverlaps, detonateBoreBomb, detonateDynamite } from './engine/hazards';
+import {
+  createBobbitWorm,
+  isBobbitWormEligibleStratum,
+  populateBobbitWormsForRows,
+  updateBobbitWorms,
+} from './engine/worms';
 import type { EngineOps, EngineState } from './engine/state';
 import {
   ESCAPE_SCORE_MULTIPLIER,
@@ -631,5 +637,174 @@ describe('DiggerGameEngine', () => {
         winRecord.AudioContext = prevAudioCtx;
       }
     }
+  });
+
+  it('spawns Bobbit Worms only in 460m+ deep biomes excluding alien_station', () => {
+    expect(isBobbitWormEligibleStratum('topsoil', 20)).toBe(false);
+    expect(isBobbitWormEligibleStratum('bedrock', 420)).toBe(false);
+    expect(isBobbitWormEligibleStratum('ancient_ruins', 460)).toBe(true);
+    expect(isBobbitWormEligibleStratum('hollow_earth', 680)).toBe(true);
+    expect(isBobbitWormEligibleStratum('infernal_core', 890)).toBe(true);
+    expect(isBobbitWormEligibleStratum('flesh_abyss', 1090)).toBe(true);
+    expect(isBobbitWormEligibleStratum('alien_station', 1290)).toBe(false);
+
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState };
+    const state = internal.s;
+    state.bobbitWorms = [];
+
+    // Mock stratum lookup to test row spawning deterministically
+    const spy = vi.spyOn(state.generator, 'getStratumForDepth');
+    spy.mockImplementation((depth: number) => (depth >= 460 ? 'alien_station' : 'bedrock'));
+    const nextRows = state.generator.generateRows(state.rows.length, 490, false);
+    state.rows.push(...nextRows);
+    populateBobbitWormsForRows(state, 460, 485);
+    expect(state.bobbitWorms).toHaveLength(0);
+
+    spy.mockImplementation((depth: number) => (depth >= 460 ? 'infernal_core' : 'bedrock'));
+    for (let c = 3; c <= GRID_COLS - 4; c++) {
+      state.rows[475][c] = createTile('hellstone');
+    }
+    populateBobbitWormsForRows(state, 470, 480);
+    expect(state.bobbitWorms.length).toBeGreaterThan(0);
+    spy.mockRestore();
+  });
+
+  it('Bobbit Worm digs toward nearby Rick, costs 1 HP, and dies to TNT, Bore Bomb, and Enlightened drill', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => {
+        completedRuns.push(run);
+      }
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    // 1. Place a Bobbit Worm nearby inside hellstone -> detects Rick & carves toward him
+    state.bobbitWorms = [];
+    state.extraLives = 1;
+    state.rows[6][8] = createTile('hellstone');
+    state.rows[6][7] = createTile('hellstone');
+    const worm = createBobbitWorm(8 * TILE_SIZE + 26, 6 * TILE_SIZE + 26, Math.PI);
+    state.bobbitWorms.push(worm);
+
+    state.player.x = 5 * TILE_SIZE + 10;
+    state.player.y = 6 * TILE_SIZE + 10;
+    updateBobbitWorms(state, internal.ops, 0.1);
+    expect(worm.alerted).toBe(true);
+    expect(worm.x).toBeLessThan(8 * TILE_SIZE + 26);
+
+    // 2. Hitting Rick costs 1 HP (1 -> 0) and triggers grace rescue, then 2nd hit ends run as bobbit_worm
+    worm.x = state.player.x + 14;
+    worm.y = state.player.y + 18;
+    updateBobbitWorms(state, internal.ops, 1 / 60);
+    expect(state.extraLives).toBe(0);
+    expect(state.phase).toBe('playing');
+
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    worm.x = state.player.x + 14;
+    worm.y = state.player.y + 18;
+    updateBobbitWorms(state, internal.ops, 1 / 60);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('bobbit_worm');
+
+    // 3. Enlightened drilling kills the worm without hurting Rick
+    engine.skipIntroToPlay();
+    const s2 = internal.s;
+    s2.bobbitWorms = [createBobbitWorm(s2.player.x + 36, s2.player.y + 20, Math.PI)];
+    s2.moonshineTimer = 10;
+    s2.nauseaTimer = 10;
+    s2.enlightenedActive = true;
+    const scoreBeforeDrill = s2.score;
+    carveBrushAt(s2, internal.ops, s2.player.x + 34, s2.player.y + 20, 35, 2, false, 0.1);
+    expect(s2.bobbitWorms).toHaveLength(0);
+    expect(s2.score).toBeGreaterThan(scoreBeforeDrill);
+
+    // 4. TNT and Bore Bomb detonator kill Bobbit Worms
+    s2.bobbitWorms = [createBobbitWorm(10 * TILE_SIZE + 26, 8 * TILE_SIZE + 26, 0)];
+    detonateDynamite(s2, internal.ops, 8, 9, 0);
+    expect(s2.bobbitWorms).toHaveLength(0);
+
+    s2.bobbitWorms = [createBobbitWorm(9 * TILE_SIZE + 26, 12 * TILE_SIZE + 26, 0)];
+    detonateBoreBomb(s2, internal.ops, 9, 9, false, 0, 1, 0);
+    expect(s2.bobbitWorms).toHaveLength(0);
+  });
+
+  it('Lizard Security alerts on sight, fires plasma shot after wind-up, and costs 1 HP', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => {
+        completedRuns.push(run);
+      }
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+    state.critters = [];
+    state.lizardProjectiles = [];
+    state.extraLives = 1;
+
+    // Clear an open station corridor on row 6 with solid alloy floor on row 7
+    for (let r = 4; r <= 6; r++) {
+      for (let c = 3; c <= 12; c++) {
+        state.rows[r][c] = createTile('empty');
+      }
+    }
+    for (let c = 3; c <= 12; c++) {
+      state.rows[7][c] = createTile('station_alloy');
+    }
+
+    state.rows[6][10] = { ...createTile('empty'), decor: 'lizard_security', decorFlip: true };
+    populateCrittersForRows(state, 6, 6);
+    const guard = state.critters.find((c) => c.kind === 'lizard_security');
+    expect(guard).toBeDefined();
+    if (!guard) return;
+
+    state.player.x = 6 * TILE_SIZE + 8;
+    state.player.y = 6 * TILE_SIZE + 12;
+    state.player.grounded = true;
+    state.player.vy = 0;
+
+    // First frame: guard spots Rick and becomes alerted
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(guard.alertTimer).toBeGreaterThan(0);
+    expect(state.lizardProjectiles).toHaveLength(0);
+
+    // Advance past wind-up so guard fires plasma bolt
+    for (let step = 0; step < 60; step++) {
+      updateCritters(state, internal.ops, 1 / 60, false);
+    }
+    expect(state.lizardProjectiles.length).toBeGreaterThan(0);
+
+    // Step until projectile hits Rick -> costs 1 HP (1 -> 0)
+    for (let step = 0; step < 60 && state.extraLives === 1; step++) {
+      updateCritters(state, internal.ops, 1 / 60, false);
+    }
+    expect(state.extraLives).toBe(0);
+    expect(state.phase).toBe('playing');
+
+    // Second shot at 0 extra lives ends the run with lizard_shot
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    state.lizardProjectiles.push({
+      x: state.player.x + 14,
+      y: state.player.y + 18,
+      vx: 100,
+      vy: 0,
+      life: 1,
+    });
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('lizard_shot');
   });
 });

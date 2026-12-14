@@ -55,6 +55,7 @@ import {
   quantize4WayDirection,
   spawnParticles,
 } from './state';
+import { isPointNearBobbitWorm, killBobbitWorm } from './worms';
 
 export function updateKeyboardAimAngle(s: EngineState): void {
   const moveDir = (s.controls.right ? 1 : 0) - (s.controls.left ? 1 : 0);
@@ -282,6 +283,27 @@ export function carveBrushAt(s: EngineState, ops: EngineOps, brushX: number,
   const maxBrushPropDist = radius + TILE_SIZE * 0.45;
   const aimCos = Math.cos(aimAngle);
   const aimSin = Math.sin(aimAngle);
+
+  // Check if Rick's shovel/drill strike hits any Bobbit Worm in range
+  for (let wi = s.bobbitWorms.length - 1; wi >= 0; wi--) {
+    const worm = s.bobbitWorms[wi];
+    if (isPointNearBobbitWorm(worm, brushX, brushY, radius + 8)) {
+      if (isFullImmortal(s)) {
+        killBobbitWorm(
+          s,
+          ops,
+          worm,
+          isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!',
+          160
+        );
+        hitAnything = true;
+      } else if (worm.clangCooldown <= 0) {
+        worm.clangCooldown = 0.55;
+        hitIndestructible = true;
+        addFloatingText(s, worm.x, worm.y - 22, 'ARMORED! USE TNT / ENLIGHTENED', '#fda4af');
+      }
+    }
+  }
 
   for (let r = minRow; r <= maxRow; r++) {
     const row = s.rows[r];

@@ -25,11 +25,13 @@ import {
 import { drawDepthGaugeFixture } from './render/depthGauge';
 import { drawAimTarget, getNeighborMask } from './render/earthTerrain';
 import {
+  drawBobbitWorms,
   drawCritters,
   drawDiscardedTools,
   drawFallingPickups,
   drawGoldVisionBeacons,
   drawLanternAndDarkness,
+  drawLizardProjectiles,
   drawSteamPipeJets,
   drawSurfaceFires,
   drawTarBlindOverlay,
@@ -577,6 +579,9 @@ function renderWorldScene(
     );
   }
 
+  // 9c. Long, high-visibility Bobbit Worms tunneling through deep strata
+  drawBobbitWorms(ctx, state);
+
   // 10. Gangster spotlight cone & rappelling hit-squad pursuit line (only once alerted!)
   if (
     state.mobAlerted &&
@@ -592,6 +597,7 @@ function renderWorldScene(
   drawTntBlasts(ctx, state);
   drawShockArcs(ctx, state);
   drawRicochetBullets(ctx, state);
+  drawLizardProjectiles(ctx, state);
   drawCheckpointRoomSignage(ctx, state, firstRow, lastRow, firstCol, lastCol);
 
   // 11. Floating combat/score popups & escape prompt

@@ -1066,14 +1066,74 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
 
       case 'lizard_security': {
         const panicking = (cr.panicTimer ?? 0) > 0;
+        const alerting = (cr.alertTimer ?? 0) > 0;
         if (panicking) ctx.translate(Math.sin(t * 48 + cr.phase) * 0.85, 0);
         drawLizardSecuritySprite(ctx, 0, 0, t, cr.phase, cr.phase);
         if (panicking) drawLizardPanicSweat(ctx, t, cr.phase);
+        if (alerting) {
+          // Red alert visor glint & exclamation badge
+          ctx.fillStyle = Math.sin(t * 28) > 0 ? '#f43f5e' : '#fbbf24';
+          ctx.fillRect(1, -37.2, 7.5, 3);
+          ctx.save();
+          ctx.scale(cr.dir, 1); // Keep "!" unmirrored
+          ctx.fillStyle = '#f43f5e';
+          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 2.5;
+          ctx.font = '900 13px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          const bounce = Math.abs(Math.sin(t * 16)) * 2.5;
+          ctx.strokeText('!', 0, -47 - bounce);
+          ctx.fillText('!', 0, -47 - bounce);
+          ctx.restore();
+        }
         break;
       }
     }
 
     ctx.restore();
+
+    // Draw telegraphed targeting laser sight in world-aligned space while Lizard Security is aiming
+    if (
+      cr.kind === 'lizard_security' &&
+      cr.alertTimer !== undefined &&
+      cr.alertTimer > 0 &&
+      cr.aimAngle !== undefined
+    ) {
+      const gunWorldX = cr.x + cr.dir * 12;
+      const gunWorldY = cr.y - 22;
+      const maxRay = TILE_SIZE * 8;
+      let endX = gunWorldX + Math.cos(cr.aimAngle) * maxRay;
+      let endY = gunWorldY + Math.sin(cr.aimAngle) * maxRay;
+      const raySteps = 44;
+      for (let rs = 1; rs <= raySteps; rs++) {
+        const dist = (rs / raySteps) * maxRay;
+        const wx = gunWorldX + Math.cos(cr.aimAngle) * dist;
+        const wy = gunWorldY + Math.sin(cr.aimAngle) * dist;
+        const sr = Math.floor(wy / SUB_SIZE);
+        const sc = Math.floor(wx / SUB_SIZE);
+        if (isSubCellSolid(state.rows, sr, sc, true)) {
+          endX = wx;
+          endY = wy;
+          break;
+        }
+      }
+
+      const locked = cr.alertTimer <= 0.28;
+      const pulse = locked ? 0.85 + 0.15 * Math.sin(t * 40) : 0.45 + 0.25 * Math.sin(t * 18);
+      ctx.save();
+      ctx.strokeStyle = locked
+        ? `rgba(244, 63, 94, ${pulse.toFixed(2)})`
+        : `rgba(74, 222, 128, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = locked ? 2.4 : 1.5;
+      if (!locked) {
+        ctx.setLineDash([6, 5]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(gunWorldX - state.cameraX, gunWorldY - state.cameraY);
+      ctx.lineTo(endX - state.cameraX, endY - state.cameraY);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 
@@ -1101,5 +1161,206 @@ function drawLizardPanicSweat(ctx: CanvasRenderingContext2D, time: number, seed:
   ctx.font = 'bold 10px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('!', 2, -45 - Math.abs(Math.sin(time * 12)) * 2.5);
+}
+
+export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.bobbitWorms.length === 0) return;
+  const vh = state.viewHeight || getViewHeight(ctx);
+  const minY = state.cameraY - 140;
+  const maxY = state.cameraY + vh + 140;
+  const minX = state.cameraX - 140;
+  const maxX = state.cameraX + CANVAS_WIDTH + 140;
+  const t = state.time;
+
+  for (const worm of state.bobbitWorms) {
+    if (worm.y < minY || worm.y > maxY || worm.x < minX || worm.x > maxX) continue;
+
+    // 1. Subtle high-visibility subterranean burrow glow & rumble ring around the head
+    const hx = worm.x - state.cameraX;
+    const hy = worm.y - state.cameraY;
+    const glowRadius = worm.alerted ? 34 : 24;
+    const halo = ctx.createRadialGradient(hx, hy, 4, hx, hy, glowRadius);
+    halo.addColorStop(
+      0,
+      worm.alerted ? 'rgba(244, 63, 94, 0.36)' : 'rgba(225, 29, 72, 0.2)'
+    );
+    halo.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(hx, hy, glowRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Draw segmented Bobbit body from tail up to head so plates overlap forward naturally
+    const segCount = worm.segments.length;
+    for (let i = segCount - 1; i >= 0; i--) {
+      const seg = worm.segments[i];
+      const nextPos = i === 0 ? worm : worm.segments[i - 1];
+      const segAngle = Math.atan2(nextPos.y - seg.y, nextPos.x - seg.x);
+      const sx = seg.x - state.cameraX;
+      const sy = seg.y - state.cameraY;
+
+      // Taper tail smoothly while keeping torso thick and easy to spot
+      const taper = 1 - (i / segCount) * 0.48;
+      const radius = 11.2 * taper;
+      const wobble = Math.sin(worm.phase * 2.2 - i * 0.65) * 2.2 * taper;
+      const px = sx - Math.sin(segAngle) * wobble;
+      const py = sy + Math.cos(segAngle) * wobble;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(segAngle);
+
+      // Spiky parapodia bristles along both flanks (signature Bobbit worm silhouette)
+      ctx.strokeStyle = i % 2 === 0 ? '#fda4af' : '#5eead4';
+      ctx.lineWidth = 1.8 * taper;
+      ctx.lineCap = 'round';
+      const bristleLen = (6.5 + Math.sin(worm.phase * 3 + i) * 1.4) * taper;
+      ctx.beginPath();
+      ctx.moveTo(-2, -radius * 0.7);
+      ctx.lineTo(-4.5, -radius - bristleLen);
+      ctx.moveTo(2, -radius * 0.7);
+      ctx.lineTo(0.5, -radius - bristleLen);
+      ctx.moveTo(-2, radius * 0.7);
+      ctx.lineTo(-4.5, radius + bristleLen);
+      ctx.moveTo(2, radius * 0.7);
+      ctx.lineTo(0.5, radius + bristleLen);
+      ctx.stroke();
+
+      // Iridescent chitin body ring
+      const bodyColor =
+        i % 3 === 0 ? '#9f1239' : i % 3 === 1 ? '#e11d48' : '#115e59';
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = '#1f0812';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, radius * 1.08, radius, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright high-contrast dorsal band so it pops against dark strata
+      ctx.fillStyle = i % 2 === 0 ? '#fb7185' : '#2dd4bf';
+      ctx.beginPath();
+      ctx.ellipse(1.5, -radius * 0.28, radius * 0.52, radius * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // 3. Armored Bobbit head, 5 sensory antennae, glowing eyes & snapping scissor-mandibles
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(worm.angle);
+
+    // 5 spiky Bobbit worm sensory antennae fanning from snout
+    ctx.strokeStyle = '#fecdd3';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    const antAngles = [-0.85, -0.45, 0, 0.45, 0.85];
+    for (let a = 0; a < antAngles.length; a++) {
+      const ang = antAngles[a] + Math.sin(t * 8 + a) * 0.08;
+      const len = a === 2 ? 17 : 14;
+      ctx.beginPath();
+      ctx.moveTo(6, Math.sin(ang) * 4);
+      ctx.lineTo(6 + Math.cos(ang) * len, Math.sin(ang) * (4 + len));
+      ctx.stroke();
+    }
+
+    // Giant curved ivory-gold scissor mandibles snapping rapidly when alerted
+    const snapCycle =
+      worm.jawSnapTimer > 0
+        ? Math.abs(Math.sin(t * 28)) * 0.65
+        : worm.alerted
+        ? 0.25 + Math.abs(Math.sin(t * 14)) * 0.42
+        : 0.16 + Math.sin(t * 3.5 + worm.phase) * 0.08;
+
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(9, side * 5.2);
+      ctx.rotate(side * snapCycle);
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -side * 2.2);
+      ctx.quadraticCurveTo(13, side * 2, 17, -side * 4.2);
+      ctx.quadraticCurveTo(9, -side * 4.5, 0, side * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Armored head capsule
+    ctx.fillStyle = '#4c0519';
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 13.5, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing predator eyes
+    const eyeColor = worm.alerted ? '#fde047' : '#fb7185';
+    ctx.fillStyle = eyeColor;
+    ctx.beginPath();
+    ctx.arc(5, -5.2, 2.7, 0, Math.PI * 2);
+    ctx.arc(5, 5.2, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.arc(5.8, -5.2, 1.1, 0, Math.PI * 2);
+    ctx.arc(5.8, 5.2, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    if (worm.alertFlashTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#4c0519';
+      ctx.lineWidth = 3;
+      ctx.font = '900 14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeText('!!', hx, hy - 22);
+      ctx.fillText('!!', hx, hy - 22);
+      ctx.restore();
+    }
+  }
+}
+
+export function drawLizardProjectiles(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.lizardProjectiles.length === 0) return;
+
+  for (const proj of state.lizardProjectiles) {
+    const sx = proj.x - state.cameraX;
+    const sy = proj.y - state.cameraY;
+    const angle = Math.atan2(proj.vy, proj.vx);
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(angle);
+
+    // Outer emerald plasma glow
+    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 14);
+    glow.addColorStop(0, 'rgba(134, 239, 172, 0.85)');
+    glow.addColorStop(0.45, 'rgba(34, 197, 94, 0.45)');
+    glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp bright laser-plasma bolt
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.roundRect(-10, -3.2, 18, 6.4, 3);
+    ctx.fill();
+    ctx.fillStyle = '#ecfccb';
+    ctx.beginPath();
+    ctx.roundRect(-6, -1.5, 13, 3, 1.5);
+    ctx.fill();
+
+    ctx.restore();
+  }
 }
 

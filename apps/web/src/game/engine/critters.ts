@@ -18,6 +18,7 @@ import {
   addFloatingText,
   isBoxOverlappingSubCells,
   isEnlightenedActive,
+  isInvulnerable,
   spawnParticles,
 } from './state';
 
@@ -242,6 +243,114 @@ function hasClearHorizontalSight(rows: Tile[][], x0: number, y: number, x1: numb
   return true;
 }
 
+export function hasClearLineOfSight(
+  rows: Tile[][],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): boolean {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist <= SUB_SIZE) return true;
+  const steps = Math.ceil(dist / (SUB_SIZE * 0.75));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const sx = x0 + (x1 - x0) * t;
+    const sy = y0 + (y1 - y0) * t;
+    const sr = Math.floor(sy / SUB_SIZE);
+    const sc = Math.floor(sx / SUB_SIZE);
+    if (isSubCellSolid(rows, sr, sc, true)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const LIZARD_SIGHT_RANGE_PX = TILE_SIZE * 7.5;
+const LIZARD_ALERT_WINDUP_SEC = 0.85;
+const LIZARD_LOCK_FINAL_SEC = 0.28;
+const LIZARD_SHOT_COOLDOWN_SEC = 1.6;
+const LIZARD_PROJECTILE_SPEED = 430;
+
+function updateLizardProjectiles(s: EngineState, ops: EngineOps, dt: number): void {
+  const pLeft = s.player.x;
+  const pRight = s.player.x + PLAYER_WIDTH;
+  const pTop = s.player.y;
+  const pBottom = s.player.y + PLAYER_HEIGHT;
+
+  for (let i = s.lizardProjectiles.length - 1; i >= 0; i--) {
+    const proj = s.lizardProjectiles[i];
+    proj.life -= dt;
+    if (
+      proj.life <= 0 ||
+      proj.y < s.cameraY - 260 ||
+      proj.y > s.cameraY + s.viewHeight + 260
+    ) {
+      s.lizardProjectiles.splice(i, 1);
+      continue;
+    }
+
+    const totalDx = proj.vx * dt;
+    const totalDy = proj.vy * dt;
+    const subSteps = Math.max(1, Math.ceil(Math.hypot(totalDx, totalDy) / 8));
+    const stepDx = totalDx / subSteps;
+    const stepDy = totalDy / subSteps;
+
+    let hitWall = false;
+    let hitPlayer = false;
+
+    for (let st = 0; st < subSteps; st++) {
+      proj.x += stepDx;
+      proj.y += stepDy;
+
+      const sr = Math.floor(proj.y / SUB_SIZE);
+      const sc = Math.floor(proj.x / SUB_SIZE);
+      if (isSubCellSolid(s.rows, sr, sc, true)) {
+        hitWall = true;
+        break;
+      }
+
+      if (
+        proj.x >= pLeft - 3 &&
+        proj.x <= pRight + 3 &&
+        proj.y >= pTop - 3 &&
+        proj.y <= pBottom + 3
+      ) {
+        hitPlayer = true;
+        break;
+      }
+    }
+
+    if (hitWall) {
+      spawnParticles(s, proj.x, proj.y, '#4ade80', 7);
+      s.lizardProjectiles.splice(i, 1);
+      continue;
+    }
+
+    if (hitPlayer) {
+      const impactX = proj.x;
+      const impactY = proj.y;
+      s.lizardProjectiles.splice(i, 1);
+      if (isInvulnerable(s)) {
+        const pingColor = s.goldRushTimer > 0 ? '#fde047' : '#34d399';
+        soundFx.playRicochet();
+        spawnParticles(s, impactX, impactY, pingColor, 8);
+        addFloatingText(s, impactX, impactY - 14, 'ZAP DEFLECTED!', pingColor);
+      } else {
+        ops.finishRun('lizard_shot', impactX, impactY);
+        if (s.phase !== 'playing') {
+          return;
+        }
+      }
+      continue;
+    }
+
+    if (Math.random() < 0.45) {
+      spawnParticles(s, proj.x, proj.y, '#86efac', 1);
+    }
+  }
+}
+
 export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playerDropStomping = false): void {
   const CRITTER_HALF_W = 11;
   const pLeft = s.player.x;
@@ -332,11 +441,14 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
       cr.x = Math.max(TILE_SIZE + CRITTER_HALF_W, cr.x - 2);
     }
 
-    // Lizard Men panic & flee away when they face Digger Rick on the same horizontal Y axis
+    // Lizard Scientists panic & flee when facing Rick on the same horizontal Y axis.
+    // Lizard Security guards spot Rick, get alerted with a laser telegraph, and fire a plasma shot!
     const humanoidLizard = isHumanoidLizard(cr.kind);
     const dxToPlayer = pCx - cr.x;
     const sameYAxis = Math.abs(cr.y - 18 - pCy) <= TILE_SIZE * 0.9;
-    if (humanoidLizard) {
+    let holdingPositionToShoot = false;
+
+    if (cr.kind === 'lizard_scientist') {
       const facingPlayer =
         (cr.dir === 1 && dxToPlayer >= -4) || (cr.dir === -1 && dxToPlayer <= 4);
       const inRange = Math.abs(dxToPlayer) <= TILE_SIZE * 6.5;
@@ -351,10 +463,68 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
       } else if (cr.panicTimer !== undefined && cr.panicTimer > 0) {
         cr.panicTimer = Math.max(0, cr.panicTimer - dt);
       }
+    } else if (cr.kind === 'lizard_security') {
+      if (cr.shotCooldown !== undefined && cr.shotCooldown > 0) {
+        cr.shotCooldown = Math.max(0, cr.shotCooldown - dt);
+      }
+      const gunX = cr.x + cr.dir * 8;
+      const gunY = cr.y - 22;
+      const dyToPlayer = pCy - gunY;
+      const distToPlayer = Math.hypot(pCx - gunX, dyToPlayer);
+      const facingPlayer =
+        (cr.dir === 1 && dxToPlayer >= -14) || (cr.dir === -1 && dxToPlayer <= 14);
+      const inSightBox =
+        distToPlayer <= LIZARD_SIGHT_RANGE_PX && Math.abs(dyToPlayer) <= TILE_SIZE * 2.5;
+      const clearSight =
+        inSightBox && hasClearLineOfSight(s.rows, gunX, gunY, pCx, pCy);
+
+      if (cr.alertTimer !== undefined && cr.alertTimer > 0) {
+        holdingPositionToShoot = true;
+        cr.dir = dxToPlayer >= 0 ? 1 : -1;
+        cr.alertTimer = Math.max(0, cr.alertTimer - dt);
+
+        // Track Rick during initial wind-up; lock final angle before firing so Rick can dodge!
+        if (cr.alertTimer > LIZARD_LOCK_FINAL_SEC) {
+          if (!clearSight && cr.alertTimer > LIZARD_LOCK_FINAL_SEC + 0.12) {
+            // Rick ducked out of sight early before lock-on
+            cr.alertTimer = undefined;
+            cr.alertMaxTimer = undefined;
+            cr.shotCooldown = 0.45;
+          } else {
+            cr.aimAngle = Math.atan2(pCy - gunY, pCx - (cr.x + cr.dir * 8));
+          }
+        }
+
+        if (cr.alertTimer !== undefined && cr.alertTimer <= 0) {
+          const angle = cr.aimAngle ?? (cr.dir === 1 ? 0 : Math.PI);
+          const muzzleX = cr.x + cr.dir * 12 + Math.cos(angle) * 6;
+          const muzzleY = gunY + Math.sin(angle) * 6;
+          s.lizardProjectiles.push({
+            x: muzzleX,
+            y: muzzleY,
+            vx: Math.cos(angle) * LIZARD_PROJECTILE_SPEED,
+            vy: Math.sin(angle) * LIZARD_PROJECTILE_SPEED,
+            life: 1.8,
+          });
+          soundFx.playLizardShot();
+          spawnParticles(s, muzzleX, muzzleY, '#4ade80', 6);
+          cr.alertTimer = undefined;
+          cr.alertMaxTimer = undefined;
+          cr.shotCooldown = LIZARD_SHOT_COOLDOWN_SEC;
+        }
+      } else if ((cr.shotCooldown ?? 0) <= 0 && facingPlayer && clearSight) {
+        holdingPositionToShoot = true;
+        cr.dir = dxToPlayer >= 0 ? 1 : -1;
+        cr.alertMaxTimer = LIZARD_ALERT_WINDUP_SEC;
+        cr.alertTimer = LIZARD_ALERT_WINDUP_SEC;
+        cr.aimAngle = Math.atan2(pCy - gunY, pCx - (cr.x + cr.dir * 8));
+        soundFx.playLizardAlert();
+        addFloatingText(s, cr.x, cr.y - 44, 'INTRUDER!', '#4ade80');
+      }
     }
 
     const isPanicking = (cr.panicTimer ?? 0) > 0;
-    const moveSpeed = isPanicking ? cr.speed * 2.35 : cr.speed;
+    const moveSpeed = holdingPositionToShoot ? 0 : isPanicking ? cr.speed * 2.35 : cr.speed;
 
     // Sub-stepped horizontal scuttling using leading-edge box against solid & buried blocks
     const totalDx = cr.dir * moveSpeed * dt;
@@ -425,4 +595,6 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
       }
     }
   }
+
+  updateLizardProjectiles(s, ops, dt);
 }

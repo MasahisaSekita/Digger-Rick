@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  DEATH_CAUSE_META,
   clearGuestProfile,
   cloudStatsToRecordProfile,
   formatPlaytestSummary,
@@ -310,6 +311,8 @@ describe('Guest storage', () => {
         cave_in: 0,
         steam_pipe: 0,
         falling_rubble: 0,
+        bobbit_worm: 0,
+        lizard_shot: 0,
         escaped: 1,
       },
       depthByCause: {
@@ -320,6 +323,8 @@ describe('Guest storage', () => {
         cave_in: 0,
         steam_pipe: 0,
         falling_rubble: 0,
+        bobbit_worm: 0,
+        lizard_shot: 0,
         escaped: 210,
       },
       deathsByZone: {
@@ -389,5 +394,45 @@ describe('Guest storage', () => {
     expect(record.deathLog).toHaveLength(1);
     expect(record.deathLog[0].cause).toBe('dynamite');
     expect(record.recentRuns).toHaveLength(2);
+  });
+
+  it('tracks bobbit_worm and lizard_shot death causes in profile stats and DEATH_CAUSE_META', () => {
+    saveGuestRun({
+      id: 'run-worm',
+      depthMeters: 520,
+      durationSeconds: 70,
+      obstaclesCleared: 45,
+      coffinsSmashed: 2,
+      score: 4800,
+      maxCombo: 4,
+      escaped: false,
+      checkpointsReached: 2,
+      endStratum: 'infernal_core',
+      causeOfEnd: 'bobbit_worm',
+      playedAt: '2026-12-14T08:00:00.000Z',
+    });
+    saveGuestRun({
+      id: 'run-lizard',
+      depthMeters: 690,
+      durationSeconds: 95,
+      obstaclesCleared: 60,
+      coffinsSmashed: 3,
+      score: 7200,
+      maxCombo: 5,
+      escaped: false,
+      checkpointsReached: 3,
+      endStratum: 'alien_station',
+      causeOfEnd: 'lizard_shot',
+      playedAt: '2026-12-14T08:10:00.000Z',
+    });
+
+    const profile = loadGuestProfile();
+    expect(profile.causeCounts.bobbit_worm).toBe(1);
+    expect(profile.depthByCause.bobbit_worm).toBe(520);
+    expect(profile.causeCounts.lizard_shot).toBe(1);
+    expect(profile.depthByCause.lizard_shot).toBe(690);
+    expect(profile.deathLog.map((d) => d.cause)).toEqual(['lizard_shot', 'bobbit_worm']);
+    expect(DEATH_CAUSE_META.some((m) => m.cause === 'bobbit_worm')).toBe(true);
+    expect(DEATH_CAUSE_META.some((m) => m.cause === 'lizard_shot')).toBe(true);
   });
 });

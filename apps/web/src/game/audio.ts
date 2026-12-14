@@ -612,6 +612,8 @@ class SoundFX {
   private lastRicochetAt = 0;
   private lastFuseAt = 0;
   private lastCritterAt = 0;
+  private lastWormAlertAt = 0;
+  private lastLizardAlertAt = 0;
   private noiseCache = new Map<string, AudioBuffer>();
   private musicBus: GainNode | null = null;
   private musicActive = false;
@@ -1195,6 +1197,114 @@ class SoundFX {
     filter.connect(ng);
     ng.connect(this.getSfxOut(ctx));
     crunch.start(now);
+  }
+
+  playWormAlert(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastWormAlertAt < 250) return;
+    this.lastWormAlertAt = nowMs;
+
+    const now = ctx.currentTime;
+    // Low subterranean rumble + mandible click
+    const rumble = ctx.createOscillator();
+    const rg = ctx.createGain();
+    rumble.type = 'sawtooth';
+    rumble.frequency.setValueAtTime(92, now);
+    rumble.frequency.exponentialRampToValueAtTime(52, now + 0.22);
+    rg.gain.setValueAtTime(0.11, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+    rumble.connect(rg);
+    rg.connect(this.getSfxOut(ctx));
+    rumble.start(now);
+    rumble.stop(now + 0.24);
+
+    const click = ctx.createOscillator();
+    const cg = ctx.createGain();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(620, now + 0.03);
+    click.frequency.exponentialRampToValueAtTime(190, now + 0.09);
+    cg.gain.setValueAtTime(0.09, now + 0.03);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    click.connect(cg);
+    cg.connect(this.getSfxOut(ctx));
+    click.start(now + 0.03);
+    click.stop(now + 0.1);
+  }
+
+  playWormKill(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.2);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    osc.connect(gain);
+    gain.connect(this.getSfxOut(ctx));
+    osc.start(now);
+    osc.stop(now + 0.22);
+
+    const crunch = this.createNoiseSource(ctx, 0.16, 0.35);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(1.5, now);
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    crunch.connect(filter);
+    filter.connect(ng);
+    ng.connect(this.getSfxOut(ctx));
+    crunch.start(now);
+  }
+
+  playLizardAlert(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastLizardAlertAt < 250) return;
+    this.lastLizardAlertAt = nowMs;
+
+    const now = ctx.currentTime;
+    // Sharp two-tone reptilian scanner chirp
+    [680, 960].forEach((freq, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.065, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      osc.connect(gain);
+      gain.connect(this.getSfxOut(ctx));
+      osc.start(t);
+      osc.stop(t + 0.07);
+    });
+  }
+
+  playLizardShot(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.14);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(this.getSfxOut(ctx));
+    osc.start(now);
+    osc.stop(now + 0.16);
   }
 
   playGoldRush(): void {

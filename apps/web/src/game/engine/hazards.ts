@@ -45,6 +45,7 @@ import {
   quantize4WayDirection,
   spawnParticles,
 } from './state';
+import { isPointNearBobbitWorm, killBobbitWorm } from './worms';
 
 export function releaseUnsupportedPickupsInRegion(s: EngineState, minRow: number,
   maxRow: number,
@@ -1116,6 +1117,34 @@ export function detonateBoreBomb(s: EngineState, ops: EngineOps, centerRow: numb
   }
   addFloatingText(s, bx, by - 12, label, golden ? '#67e8f9' : '#38bdf8');
 
+  // Blast any critters and Bobbit Worms caught in the Bore Charge corridor
+  for (const cr of s.critters) {
+    if (cr.squishedTimer !== undefined) continue;
+    for (const [dr, dc] of blastPattern) {
+      const cellCx = (centerCol + dc) * TILE_SIZE + TILE_SIZE / 2;
+      const cellCy = (centerRow + dr) * TILE_SIZE + TILE_SIZE / 2;
+      if (Math.hypot(cr.x - cellCx, cr.y - 6 - cellCy) <= TILE_SIZE * 0.72) {
+        ops.crushCritter(cr, 'BLASTED!', 40);
+        break;
+      }
+    }
+  }
+  for (let wi = s.bobbitWorms.length - 1; wi >= 0; wi--) {
+    const worm = s.bobbitWorms[wi];
+    let hitWorm = false;
+    for (const [dr, dc] of blastPattern) {
+      const cellCx = (centerCol + dc) * TILE_SIZE + TILE_SIZE / 2;
+      const cellCy = (centerRow + dr) * TILE_SIZE + TILE_SIZE / 2;
+      if (isPointNearBobbitWorm(worm, cellCx, cellCy, TILE_SIZE * 0.65)) {
+        hitWorm = true;
+        break;
+      }
+    }
+    if (hitWorm) {
+      killBobbitWorm(s, ops, worm, 'DETONATED!', 180);
+    }
+  }
+
   // Drop any pickups & loose gravel blown unsupported inside or directly above the blast column
   releaseUnsupportedPickupsInRegion(s, 
     minBlastRow - 1,
@@ -1332,6 +1361,13 @@ export function detonateDynamite(s: EngineState, ops: EngineOps, centerRow: numb
       Math.hypot(cr.x - ex, cr.y - 6 - ey) <= TILE_SIZE * blastRadiusTiles
     ) {
       ops.crushCritter(cr, 'BLASTED!', 40);
+    }
+  }
+
+  for (let wi = s.bobbitWorms.length - 1; wi >= 0; wi--) {
+    const worm = s.bobbitWorms[wi];
+    if (isPointNearBobbitWorm(worm, ex, ey, TILE_SIZE * blastRadiusTiles)) {
+      killBobbitWorm(s, ops, worm, 'BLASTED!', 180);
     }
   }
 
