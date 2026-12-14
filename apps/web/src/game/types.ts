@@ -387,10 +387,11 @@ export interface Critter {
   aimAngle?: number;
   shotCooldown?: number;
   blindTimer?: number;
-  /** Bile Spider wall-aggro, pre-lunge swell, lunge timer, and melee clang throttle */
+  /** Bile Spider wall-aggro, pre-lunge swell, lunge timer, TNT-style fuse timer, and melee clang throttle */
   wallAlerted?: boolean;
   lungeWindupTimer?: number;
   lungeTimer?: number;
+  fuseTimer?: number;
   clangCooldown?: number;
 }
 

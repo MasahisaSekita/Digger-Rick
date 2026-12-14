@@ -28,6 +28,7 @@ import {
   SUB_RES,
   SUB_SIZE,
   TILE_SIZE,
+  TNT_FUSE_DURATION,
   VAULT_CHEST_GOLD_RUSH_CHARGE,
   VAULT_CHEST_SCORE,
   getEnlightenedChainTier,
@@ -591,7 +592,7 @@ export function swingAtTile(s: EngineState, ops: EngineOps, row: number,
       return;
     }
     if (tile.fuseTimer === undefined) {
-      tile.fuseTimer = 1.05;
+      tile.fuseTimer = TNT_FUSE_DURATION;
       soundFx.playFuseHiss();
       addFloatingText(s, col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE, 'FUSE LIT!', '#f97316');
     }

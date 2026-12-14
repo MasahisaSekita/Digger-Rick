@@ -39,7 +39,12 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - run: chmod +x mvnw && ./mvnw -B package
+      - run: |
+          if command -v mvn >/dev/null 2>&1; then
+            mvn -B package
+          else
+            chmod +x mvnw && ./mvnw -B package
+          fi
 
   infra:
     name: Infra (Terraform Format & Validate)
