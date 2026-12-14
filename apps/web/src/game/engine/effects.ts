@@ -4,9 +4,11 @@ import {
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
+  SUB_SIZE,
   SURFACE_GROUND_ROW,
   TILE_SIZE,
 } from '../constants';
+import { isSubCellSolid } from '../generator';
 import { type EngineOps, type EngineState, MAX_PARTICLES, spawnParticles } from './state';
 
 export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void {
@@ -133,6 +135,50 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
       if (i !== last) s.particles[i] = s.particles[last];
       s.particles.pop();
     }
+  }
+
+  for (let i = s.creatureGibs.length - 1; i >= 0; i--) {
+    const g = s.creatureGibs[i];
+    g.life -= dt;
+    if (g.life <= 0) {
+      const last = s.creatureGibs.length - 1;
+      if (i !== last) s.creatureGibs[i] = s.creatureGibs[last];
+      s.creatureGibs.pop();
+      continue;
+    }
+
+    g.vy = Math.min(540, g.vy + GRAVITY * 0.85 * dt);
+    const nextX = g.x + g.vx * dt;
+    const hitSide =
+      nextX < TILE_SIZE + 4 ||
+      nextX > PLAYFIELD_WIDTH - TILE_SIZE - 4 ||
+      isSubCellSolid(s.rows, Math.floor(g.y / SUB_SIZE), Math.floor(nextX / SUB_SIZE), true);
+    if (hitSide) {
+      g.vx *= -0.52;
+      g.vrot *= -0.7;
+    } else {
+      g.x = nextX;
+    }
+
+    const nextY = g.y + g.vy * dt;
+    const hitVert = isSubCellSolid(
+      s.rows,
+      Math.floor(nextY / SUB_SIZE),
+      Math.floor(g.x / SUB_SIZE),
+      true
+    );
+    if (hitVert) {
+      if (g.vy > 0) {
+        g.vy = Math.abs(g.vy) > 85 ? -g.vy * 0.4 : 0;
+        g.vx *= 0.72;
+        g.vrot *= 0.65;
+      } else {
+        g.vy = 0;
+      }
+    } else {
+      g.y = nextY;
+    }
+    g.rot += g.vrot * dt;
   }
 
   for (let i = s.floatingTexts.length - 1; i >= 0; i--) {

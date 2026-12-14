@@ -14,6 +14,7 @@ import type { Digworm, DigwormSegment, StratumId } from '../types';
 import {
   type EngineOps,
   type EngineState,
+  MAX_CREATURE_GIBS,
   addFloatingText,
   colorForTile,
   isEnlightenedActive,
@@ -112,11 +113,7 @@ export function populateDigwormsForRows(
       if (s.digworms.length >= DIGWORM_MAX_ACTIVE) break;
       const wx = col * TILE_SIZE + TILE_SIZE / 2;
       const wy = r * TILE_SIZE + TILE_SIZE / 2;
-      const worm = createDigworm(wx, wy);
-      if (s.flareBlindTimer > 0) {
-        worm.blindTimer = s.flareBlindTimer;
-      }
-      s.digworms.push(worm);
+      s.digworms.push(createDigworm(wx, wy));
     }
   }
 }
@@ -149,6 +146,50 @@ export function killDigworm(
     const seg = worm.segments[i];
     spawnParticles(s, seg.x, seg.y, i % 4 === 0 ? '#be123c' : '#2dd4bf', 5);
   }
+
+  // Terraria-style gib scatter: launch severed head, jaws & segments outward in spinning arcs
+  const pushGib = (
+    kind: 'head' | 'segment' | 'jaw',
+    gx: number,
+    gy: number,
+    radius: number,
+    colorIndex: number,
+    spreadAngle: number,
+    speedMin: number,
+    speedMax: number
+  ) => {
+    const launchSpeed = speedMin + Math.random() * (speedMax - speedMin);
+    const maxLife = 1.35 + Math.random() * 0.55;
+    s.creatureGibs.push({
+      kind,
+      x: gx,
+      y: gy,
+      vx: Math.cos(spreadAngle) * launchSpeed,
+      vy: Math.sin(spreadAngle) * launchSpeed - (155 + Math.random() * 145),
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * (6.5 + Math.random() * 8.5),
+      radius,
+      colorIndex,
+      life: maxLife,
+      maxLife,
+    });
+  };
+
+  pushGib('head', worm.x, worm.y, 12.5, 0, Math.random() * Math.PI * 2, 120, 230);
+  pushGib('jaw', worm.x + 4, worm.y - 4, 8, 0, -Math.PI * 0.75 + Math.random() * 0.6, 175, 295);
+  pushGib('jaw', worm.x - 4, worm.y + 4, 8, 1, -Math.PI * 0.25 - Math.random() * 0.6, 175, 295);
+
+  const segCount = worm.segments.length;
+  for (let i = 0; i < segCount; i++) {
+    const seg = worm.segments[i];
+    const taper = 1 - (i / segCount) * 0.45;
+    const outAngle = Math.atan2(seg.y - worm.y, seg.x - worm.x) + (Math.random() - 0.5) * 1.1;
+    pushGib('segment', seg.x, seg.y, 10.5 * taper, i, outAngle, 110, 275);
+  }
+  if (s.creatureGibs.length > MAX_CREATURE_GIBS) {
+    s.creatureGibs.splice(0, s.creatureGibs.length - MAX_CREATURE_GIBS);
+  }
+
   addFloatingText(s, worm.x, worm.y - 22, `${verb} +${gain}`, '#fb7185');
 }
 

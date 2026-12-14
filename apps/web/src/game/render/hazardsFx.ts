@@ -582,8 +582,8 @@ export function drawFallingPickups(
     const sy = p.y - state.cameraY;
     if (sx < -40 || sx > CANVAS_WIDTH + 40 || sy < -40 || sy > vh + 40) continue;
 
-    const isGolden = goldRushIntensity > 0 || Boolean(p.goldRushBonus);
-    const glowScale = goldRushIntensity > 0 ? goldRushIntensity : 1;
+    const isGolden = goldRushIntensity > 0;
+    const glowScale = goldRushIntensity;
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -1397,6 +1397,83 @@ export function drawLizardProjectiles(ctx: CanvasRenderingContext2D, state: Rend
     ctx.beginPath();
     ctx.roundRect(-6, -1.5, 13, 3, 1.5);
     ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+export function drawCreatureGibs(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.creatureGibs.length === 0) return;
+
+  for (const g of state.creatureGibs) {
+    const sx = g.x - state.cameraX;
+    const sy = g.y - state.cameraY;
+    const lifeFrac = Math.max(0, g.life / g.maxLife);
+    const alpha = lifeFrac < 0.35 ? lifeFrac / 0.35 : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx, sy);
+    ctx.rotate(g.rot);
+
+    if (g.kind === 'head') {
+      ctx.fillStyle = '#4c0519';
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.radius, g.radius * 0.88, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Fading stunned eye + broken antenna
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(3.5, -4, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fecdd3';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(6, -3);
+      ctx.lineTo(13, -7);
+      ctx.stroke();
+    } else if (g.kind === 'jaw') {
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-6, 3);
+      ctx.quadraticCurveTo(4, -7, 9, -1);
+      ctx.quadraticCurveTo(2, 4, -6, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Severed segmented chitin ring + lateral bristles
+      const r = g.radius;
+      ctx.strokeStyle = g.colorIndex % 2 === 0 ? '#fda4af' : '#5eead4';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(-2, -r - 4.5);
+      ctx.moveTo(0, r * 0.7);
+      ctx.lineTo(-2, r + 4.5);
+      ctx.stroke();
+
+      ctx.fillStyle =
+        g.colorIndex % 3 === 0 ? '#9f1239' : g.colorIndex % 3 === 1 ? '#e11d48' : '#115e59';
+      ctx.strokeStyle = '#1f0812';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.05, r * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = g.colorIndex % 2 === 0 ? '#fb7185' : '#2dd4bf';
+      ctx.beginPath();
+      ctx.ellipse(1, -r * 0.25, r * 0.48, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
   }

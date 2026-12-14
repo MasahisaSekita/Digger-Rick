@@ -2,8 +2,10 @@ import { soundFx } from '../audio';
 import {
   CANVAS_HEIGHT,
   FLARE_BLIND_DURATION,
+  FLARE_CREATURE_BLIND_RADIUS_PX,
   MOB_ALERT_DEPTH_METERS,
   MOB_BARKS,
+  PLAYER_HEIGHT,
   PLAYER_WIDTH,
   PLAYFIELD_WIDTH,
   STALL_CREEP_BASE_SPEED,
@@ -312,29 +314,31 @@ export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number,
     triggerMobBark(s, 'blinded', 'blinded', 3.4, true);
   }
 
-  // Blind ALL Digworms and ALL Lizard Security guards
-  const viewTop = s.cameraY - 80;
-  const viewBot = s.cameraY + s.viewHeight + 80;
+  // Blind Digworms and Lizard Security guards within a limited diameter around Digger Rick
+  const rickX = s.player.x + PLAYER_WIDTH / 2;
+  const rickY = s.player.y + PLAYER_HEIGHT / 2;
 
   for (const worm of s.digworms) {
+    if (Math.hypot(worm.x - rickX, worm.y - rickY) > FLARE_CREATURE_BLIND_RADIUS_PX) {
+      continue;
+    }
     worm.blindTimer = FLARE_BLIND_DURATION;
     worm.alerted = false;
     worm.alertFlashTimer = 0;
-    if (worm.y >= viewTop && worm.y <= viewBot) {
-      spawnParticles(s, worm.x, worm.y, '#fde047', 10);
-      addFloatingText(s, worm.x, worm.y - 22, 'BLINDED!', '#fb923c');
-    }
+    spawnParticles(s, worm.x, worm.y, '#fde047', 10);
+    addFloatingText(s, worm.x, worm.y - 22, 'BLINDED!', '#fb923c');
   }
 
   for (const cr of s.critters) {
     if (cr.kind !== 'lizard_security' || cr.squishedTimer !== undefined) continue;
+    if (Math.hypot(cr.x - rickX, cr.y - 18 - rickY) > FLARE_CREATURE_BLIND_RADIUS_PX) {
+      continue;
+    }
     cr.blindTimer = FLARE_BLIND_DURATION;
     cr.alertTimer = undefined;
     cr.alertMaxTimer = undefined;
     cr.aimAngle = undefined;
-    if (cr.y >= viewTop && cr.y <= viewBot) {
-      spawnParticles(s, cr.x, cr.y - 24, '#fde047', 8);
-      addFloatingText(s, cr.x, cr.y - 44, 'BLINDED!', '#fb923c');
-    }
+    spawnParticles(s, cr.x, cr.y - 24, '#fde047', 8);
+    addFloatingText(s, cr.x, cr.y - 44, 'BLINDED!', '#fb923c');
   }
 }

@@ -25,6 +25,7 @@ import {
 import { drawDepthGaugeFixture } from './render/depthGauge';
 import { drawAimTarget, getNeighborMask } from './render/earthTerrain';
 import {
+  drawCreatureGibs,
   drawCritters,
   drawDigworms,
   drawDiscardedTools,
@@ -579,8 +580,9 @@ function renderWorldScene(
     );
   }
 
-  // 9c. Long, high-visibility Digworms tunneling through deep strata
+  // 9c. Long, high-visibility Digworms & scattered worm gibs
   drawDigworms(ctx, state);
+  drawCreatureGibs(ctx, state);
 
   // 10. Gangster spotlight cone & rappelling hit-squad pursuit line (only once alerted!)
   if (

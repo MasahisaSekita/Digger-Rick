@@ -83,9 +83,6 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
             speed: lizardKind === 'lizard_security' ? 40 : 28,
             phase: Math.random() * Math.PI * 2,
             squishColor: '#22c55e',
-            ...(lizardKind === 'lizard_security' && s.flareBlindTimer > 0
-              ? { blindTimer: s.flareBlindTimer }
-              : {}),
           });
         }
       }

@@ -407,6 +407,22 @@ export interface Digworm {
   segments: DigwormSegment[];
 }
 
+export type CreatureGibKind = 'head' | 'segment' | 'jaw';
+
+export interface CreatureGib {
+  kind: CreatureGibKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vrot: number;
+  radius: number;
+  colorIndex: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface LizardProjectile {
   x: number;
   y: number;
@@ -545,6 +561,7 @@ export interface RenderState {
   fallingPickups: FallingPickup[];
   critters: Critter[];
   digworms: Digworm[];
+  creatureGibs: CreatureGib[];
   lizardProjectiles: LizardProjectile[];
   nearEscapeHatch: boolean;
   depthMeters: number;

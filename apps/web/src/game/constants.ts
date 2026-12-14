@@ -119,6 +119,7 @@ export const MOONSHINE_DURATION = 7.5;
 export const NAUSEA_DURATION = 7.0;
 export const SHARP_EDGE_DURATION = 7.5;
 export const FLARE_BLIND_DURATION = 5.5;
+export const FLARE_CREATURE_BLIND_RADIUS_PX = TILE_SIZE * 6.5;
 export const HANGOVER_DURATION = 15.0;
 export const TAR_BLIND_DURATION = 4.0;
 export const TAR_FIRE_DURATION = 5.0;

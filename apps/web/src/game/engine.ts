@@ -498,6 +498,7 @@ export class DiggerGameEngine {
     populateCrittersForRows(this.s, SURFACE_GROUND_ROW + 2, this.s.rows.length - 1);
     this.s.digworms = [];
     populateDigwormsForRows(this.s, SURFACE_GROUND_ROW + 4, this.s.rows.length - 1);
+    this.s.creatureGibs = [];
     this.s.lizardProjectiles = [];
     this.s.activeFlares = [];
     this.s.flareBursts = [];
@@ -1113,6 +1114,7 @@ export class DiggerGameEngine {
       fallingPickups: this.s.fallingPickups,
       critters: this.s.critters,
       digworms: this.s.digworms,
+      creatureGibs: this.s.creatureGibs,
       lizardProjectiles: this.s.lizardProjectiles,
       nearEscapeHatch: this.s.nearEscapeHatch,
       depthMeters,

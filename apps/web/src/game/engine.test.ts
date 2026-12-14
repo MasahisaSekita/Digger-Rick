@@ -3,6 +3,7 @@ import { DiggerGameEngine } from './engine';
 import { populateCrittersForRows, updateCritters } from './engine/critters';
 import { carveBrushAt, canDigTile, swingAtTile } from './engine/digging';
 import { checkTileOverlaps, detonateBoreBomb, detonateDynamite } from './engine/hazards';
+import { updateEffects } from './engine/effects';
 import { detonateFlareAtLight, launchFlare } from './engine/pressure';
 import {
   createDigworm,
@@ -828,14 +829,14 @@ describe('DiggerGameEngine', () => {
     // 1. With an alerted nearby worm, launchFlare targets the nearest worm
     const nearWorm = createDigworm(10 * TILE_SIZE, 14 * TILE_SIZE, Math.PI);
     nearWorm.alerted = true;
-    const farWorm = createDigworm(14 * TILE_SIZE, 20 * TILE_SIZE, Math.PI);
+    const farWorm = createDigworm(14 * TILE_SIZE, 28 * TILE_SIZE, Math.PI);
     state.digworms = [nearWorm, farWorm];
 
     launchFlare(state, state.player.x + 14, state.player.y + 8);
     expect(state.activeFlares).toHaveLength(1);
     expect(state.activeFlares[0].targetWorm).toBe(nearWorm);
 
-    // Clear hallway with an alerted Lizard Security guard mid-aim
+    // Clear hallway with an alerted Lizard Security guard nearby and another guard many floors below
     for (let r = 12; r <= 14; r++) {
       for (let c = 6; c <= 12; c++) {
         state.rows[r][c] = createTile('empty');
@@ -859,16 +860,35 @@ describe('DiggerGameEngine', () => {
         alertMaxTimer: 0.85,
         aimAngle: Math.PI,
       },
+      {
+        x: 11 * TILE_SIZE,
+        y: 28 * TILE_SIZE,
+        vx: 0,
+        vy: 0,
+        dir: -1,
+        kind: 'lizard_security',
+        speed: 40,
+        phase: 0,
+        squishColor: '#22c55e',
+      },
     ];
 
-    // 2. Detonating flare blinds ALL worms and ALL security lizards (canceling active aim!)
+    // 2. Detonating flare blinds nearby worms & security lizards around Rick, leaving far-away ones unblinded
     detonateFlareAtLight(state, internal.ops, nearWorm.x, nearWorm.y);
     expect(state.flareBlindTimer).toBeGreaterThan(0);
     expect(nearWorm.blindTimer).toBeGreaterThan(0);
-    expect(farWorm.blindTimer).toBeGreaterThan(0);
+    expect(farWorm.blindTimer).toBe(0);
     expect(nearWorm.alerted).toBe(false);
     expect(state.critters[0].blindTimer).toBeGreaterThan(0);
     expect(state.critters[0].alertTimer).toBeUndefined();
+    expect(state.critters[1].blindTimer).toBeUndefined();
+
+    // Newly populated guards below during an active flare do NOT spawn pre-blinded
+    state.rows[29][8] = { ...createTile('empty'), decor: 'lizard_security' };
+    state.rows[30][8] = createTile('station_alloy');
+    populateCrittersForRows(state, 29, 29);
+    const lowerGuard = state.critters.find((c) => Math.abs(c.y - 30 * TILE_SIZE) < 4);
+    expect(lowerGuard?.blindTimer).toBeUndefined();
 
     // 3. Blinded worm does not damage Rick and blinded guard does not re-alert/shoot
     nearWorm.x = state.player.x + 14;
@@ -885,5 +905,44 @@ describe('DiggerGameEngine', () => {
     state.activeFlares = [];
     launchFlare(state, state.player.x + 14, state.player.y + 8);
     expect(state.activeFlares[0].targetWorm).toBeUndefined();
+  });
+
+  it('Digworm death scatters head, jaws, and segment gibs across the screen before fading out', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+    state.creatureGibs = [];
+
+    // Clear an open chamber so gibs fly unimpeded
+    for (let r = 6; r <= 11; r++) {
+      for (let c = 4; c <= 14; c++) {
+        state.rows[r][c] = createTile('empty');
+      }
+    }
+    state.digworms = [createDigworm(9 * TILE_SIZE, 8 * TILE_SIZE, 0)];
+    detonateDynamite(state, internal.ops, 8, 9, 0);
+    expect(state.digworms).toHaveLength(0);
+
+    // 1 head + 2 jaws + 10 segments = 13 gib pieces
+    expect(state.creatureGibs).toHaveLength(13);
+    expect(state.creatureGibs.some((g) => g.kind === 'head')).toBe(true);
+    expect(state.creatureGibs.filter((g) => g.kind === 'jaw')).toHaveLength(2);
+    expect(state.creatureGibs.filter((g) => g.kind === 'segment')).toHaveLength(10);
+
+    const sampleGib = state.creatureGibs[0];
+    const startX = sampleGib.x;
+    const startY = sampleGib.y;
+    updateEffects(state, internal.ops, 0.12);
+    expect(Math.hypot(sampleGib.x - startX, sampleGib.y - startY)).toBeGreaterThan(2);
+
+    // Advance past max lifetime so gibs disappear cleanly
+    for (let i = 0; i < 45; i++) {
+      updateEffects(state, internal.ops, 0.05);
+    }
+    expect(state.creatureGibs).toHaveLength(0);
   });
 });

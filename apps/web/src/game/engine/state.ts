@@ -24,6 +24,7 @@ import type {
   BoreBlastEffect,
   CauseOfEnd,
   ControlMode,
+  CreatureGib,
   Critter,
   DeathSequence,
   Digworm,
@@ -61,6 +62,7 @@ export interface ControlState {
 export const MAX_CHAIN_DEPTH = 4;
 export const MAX_PENDING_CHAIN_BLASTS = 6;
 export const MAX_PARTICLES = 220;
+export const MAX_CREATURE_GIBS = 70;
 export const MAX_FLOATING_TEXTS = 18;
 export const MAX_BLAST_EFFECTS = 14;
 export const MAX_RICOCHET_BULLETS = 14;
@@ -174,6 +176,7 @@ export interface EngineState {
   fallingPickups: FallingPickup[];
   critters: Critter[];
   digworms: Digworm[];
+  creatureGibs: CreatureGib[];
   lizardProjectiles: LizardProjectile[];
   activeFlares: FlareProjectile[];
   flareBursts: FlareBurst[];
@@ -396,6 +399,7 @@ export function createInitialEngineState(): EngineState {
     fallingPickups: [],
     critters: [],
     digworms: [],
+    creatureGibs: [],
     lizardProjectiles: [],
     activeFlares: [],
     flareBursts: [],
