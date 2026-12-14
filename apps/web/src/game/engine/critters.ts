@@ -1,5 +1,6 @@
 import { soundFx } from '../audio';
 import {
+  BILE_SPIDER_CHASE_SPEED,
   CHECKPOINT_INTERVAL_ROWS,
   GRAVITY,
   GRID_COLS,
@@ -204,6 +205,51 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
         }
       }
     }
+
+    // Spawn wall-crawling Bile Spiders on solid meat walls in The Flesh Abyss
+    if (stratum === 'flesh_abyss') {
+      const activeBileSpiders = s.critters.filter((cr) => cr.kind === 'bile_spider').length;
+      if (activeBileSpiders < 12 && r % 7 === 0 && Math.random() < 0.42) {
+        const wallCandidates: number[] = [];
+        for (let wc = 3; wc < GRID_COLS - 3; wc++) {
+          const cell = row[wc];
+          const prevRow = s.rows[r - 1];
+          if (
+            !cell ||
+            !prevRow ||
+            !isSolidTile(cell.type) ||
+            cell.type === 'dynamite' ||
+            cell.type === 'escape_hatch'
+          ) {
+            continue;
+          }
+          const solidNeighbors =
+            (isSolidTile(row[wc - 1]?.type ?? 'empty') ? 1 : 0) +
+            (isSolidTile(row[wc + 1]?.type ?? 'empty') ? 1 : 0) +
+            (isSolidTile(prevRow[wc]?.type ?? 'empty') ? 1 : 0) +
+            (isSolidTile(belowRow[wc]?.type ?? 'empty') ? 1 : 0);
+          if (solidNeighbors >= 2) {
+            wallCandidates.push(wc);
+          }
+        }
+        if (wallCandidates.length > 0) {
+          const chosenCol =
+            wallCandidates[Math.floor(Math.random() * wallCandidates.length)];
+          s.critters.push({
+            x: chosenCol * TILE_SIZE + TILE_SIZE / 2,
+            y: r * TILE_SIZE + TILE_SIZE / 2,
+            vx: 0,
+            vy: 0,
+            dir: Math.random() < 0.5 ? -1 : 1,
+            kind: 'bile_spider',
+            speed: BILE_SPIDER_CHASE_SPEED,
+            phase: Math.random() * Math.PI * 2,
+            squishColor: '#eab308',
+            aimAngle: Math.random() < 0.5 ? 0 : Math.PI,
+          });
+        }
+      }
+    }
   }
 }
 
@@ -310,6 +356,267 @@ export const SPIDER_SHOCK_RANGE_PX = TILE_SIZE * 2.3;
 export const SPIDER_HISS_WINDUP_SEC = 0.7;
 export const SPIDER_SHOCK_COOLDOWN_SEC = 1.6;
 export const SPIDER_SHOCK_STUN_SEC = 0.6;
+
+export const BILE_SPIDER_DETECT_RANGE_PX = TILE_SIZE * 6.5;
+export const BILE_SPIDER_CHASE_LOST_RANGE_PX = TILE_SIZE * 10.5;
+export const BILE_SPIDER_LUNGE_RANGE_PX = TILE_SIZE * 2.65;
+export const BILE_SPIDER_EDGE_LUNGE_RANGE_PX = TILE_SIZE * 4.2;
+export const BILE_SPIDER_LUNGE_WINDUP_SEC = 0.26;
+export const BILE_SPIDER_LUNGE_DURATION_SEC = 0.55;
+export const BILE_SPIDER_LUNGE_SPEED = 320;
+const BILE_SPIDER_HALF_BOUND = 14;
+const BILE_SPIDER_FORWARD_OFFSETS = [0, 0.4, -0.4, 0.85, -0.85];
+const BILE_SPIDER_FLANK_OFFSETS = [1.3, -1.3, 1.75, -1.75];
+
+export function isBileSpiderWallSupported(rows: Tile[][], x: number, y: number): boolean {
+  const offsets: ReadonlyArray<readonly [number, number]> = [
+    [0, 0],
+    [-9, 0],
+    [9, 0],
+    [0, -9],
+    [0, 9],
+  ];
+  for (const [ox, oy] of offsets) {
+    const sr = Math.floor((y + oy) / SUB_SIZE);
+    const sc = Math.floor((x + ox) / SUB_SIZE);
+    if (isSubCellSolid(rows, sr, sc, true)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function tryStepBileSpiderOnWall(
+  rows: Tile[][],
+  sp: Critter,
+  baseAngle: number,
+  moveDist: number,
+  offsets: readonly number[],
+  minX: number,
+  maxX: number,
+  minY: number,
+  dt: number,
+  crawlSpeed: number
+): boolean {
+  for (const offset of offsets) {
+    const candAngle = baseAngle + offset;
+    const nx = Math.max(minX, Math.min(maxX, sp.x + Math.cos(candAngle) * moveDist));
+    const ny = Math.max(minY, sp.y + Math.sin(candAngle) * moveDist);
+    if (isBileSpiderWallSupported(rows, nx, ny)) {
+      sp.x = nx;
+      sp.y = ny;
+      sp.aimAngle = candAngle;
+      sp.dir = Math.cos(candAngle) >= 0 ? 1 : -1;
+      sp.phase += dt * (crawlSpeed * 0.085);
+      return true;
+    }
+  }
+  return false;
+}
+
+function updateBileSpider(
+  s: EngineState,
+  ops: EngineOps,
+  sp: Critter,
+  dt: number,
+  pCx: number,
+  pCy: number
+): void {
+  if (sp.blindTimer !== undefined && sp.blindTimer > 0) {
+    sp.blindTimer = Math.max(0, sp.blindTimer - dt);
+    if (sp.blindTimer === 0) sp.blindTimer = undefined;
+    sp.wallAlerted = false;
+    sp.lungeWindupTimer = undefined;
+  }
+  if (sp.shotCooldown !== undefined && sp.shotCooldown > 0) {
+    sp.shotCooldown = Math.max(0, sp.shotCooldown - dt);
+  }
+  if (sp.clangCooldown !== undefined && sp.clangCooldown > 0) {
+    sp.clangCooldown = Math.max(0, sp.clangCooldown - dt);
+  }
+
+  const isBlinded = (sp.blindTimer ?? 0) > 0;
+  const distToPlayer = Math.hypot(pCx - sp.x, pCy - sp.y);
+  const minX = TILE_SIZE + BILE_SPIDER_HALF_BOUND;
+  const maxX = PLAYFIELD_WIDTH - TILE_SIZE - BILE_SPIDER_HALF_BOUND;
+  const minY = SURFACE_GROUND_ROW * TILE_SIZE + BILE_SPIDER_HALF_BOUND;
+
+  if (isFullImmortal(s) && distToPlayer <= 28) {
+    ops.detonateBileSac(sp, isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!', 150, false, 0);
+    return;
+  }
+
+  // Active airborne lunge toward Rick
+  if (sp.lungeTimer !== undefined && sp.lungeTimer > 0) {
+    sp.lungeTimer = Math.max(0, sp.lungeTimer - dt);
+    sp.vy = Math.min(480, sp.vy + GRAVITY * 0.55 * dt);
+    sp.x = Math.max(minX, Math.min(maxX, sp.x + sp.vx * dt));
+    sp.y = Math.max(minY, sp.y + sp.vy * dt);
+    sp.phase += dt * 18;
+    sp.aimAngle = Math.atan2(sp.vy, sp.vx);
+    sp.dir = sp.vx >= 0 ? 1 : -1;
+
+    if (Math.random() < 0.45) {
+      spawnParticles(s, sp.x, sp.y, '#eab308', 1);
+    }
+
+    if (Math.hypot(pCx - sp.x, pCy - sp.y) <= 30) {
+      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      return;
+    }
+
+    const elapsed = BILE_SPIDER_LUNGE_DURATION_SEC - sp.lungeTimer;
+    if (
+      sp.lungeTimer <= 0 ||
+      (elapsed >= 0.14 && isBileSpiderWallSupported(s.rows, sp.x, sp.y))
+    ) {
+      sp.lungeTimer = undefined;
+      sp.vx = 0;
+      sp.vy = 0;
+      sp.shotCooldown = 0.75;
+    }
+    return;
+  }
+
+  // Pre-lunge bulbous sac swell & quiver telegraph
+  if (sp.lungeWindupTimer !== undefined && sp.lungeWindupTimer > 0) {
+    sp.lungeWindupTimer = Math.max(0, sp.lungeWindupTimer - dt);
+    const dx = pCx - sp.x;
+    const dy = pCy - sp.y;
+    sp.aimAngle = Math.atan2(dy, dx);
+    sp.dir = dx >= 0 ? 1 : -1;
+    sp.phase += dt * 22;
+
+    if (distToPlayer <= 22) {
+      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      return;
+    }
+
+    if (sp.lungeWindupTimer <= 0) {
+      sp.lungeWindupTimer = undefined;
+      sp.lungeTimer = BILE_SPIDER_LUNGE_DURATION_SEC;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      sp.vx = (dx / len) * BILE_SPIDER_LUNGE_SPEED;
+      sp.vy = (dy / len) * BILE_SPIDER_LUNGE_SPEED - 75;
+      soundFx.playBileSpiderLunge();
+      spawnParticles(s, sp.x, sp.y, '#eab308', 7);
+    }
+    return;
+  }
+
+  const wallSupported = isBileSpiderWallSupported(s.rows, sp.x, sp.y);
+  if (!wallSupported) {
+    // Wall below/behind was dug away -> drops until clinging onto another solid wall
+    sp.vy = Math.min(480, sp.vy + GRAVITY * 0.78 * dt);
+    sp.vx *= 0.9;
+    sp.x = Math.max(minX, Math.min(maxX, sp.x + sp.vx * dt));
+    sp.y = Math.max(minY, sp.y + sp.vy * dt);
+    sp.phase += dt * 10;
+
+    if (isBileSpiderWallSupported(s.rows, sp.x, sp.y)) {
+      sp.vy = 0;
+      sp.vx = 0;
+    }
+    if (!isBlinded && Math.hypot(pCx - sp.x, pCy - sp.y) <= 24) {
+      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+    }
+    return;
+  }
+
+  sp.vx = 0;
+  sp.vy = 0;
+
+  if (!isBlinded) {
+    if (!sp.wallAlerted && distToPlayer <= BILE_SPIDER_DETECT_RANGE_PX) {
+      sp.wallAlerted = true;
+      soundFx.playBileSpiderAlert();
+      addFloatingText(s, sp.x, sp.y - 22, 'BILE SPIDER!', '#facc15');
+    } else if (sp.wallAlerted && distToPlayer > BILE_SPIDER_CHASE_LOST_RANGE_PX) {
+      sp.wallAlerted = false;
+    }
+  } else {
+    sp.wallAlerted = false;
+  }
+
+  if (!isBlinded && distToPlayer <= 22) {
+    ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+    return;
+  }
+
+  if (
+    !isBlinded &&
+    sp.wallAlerted &&
+    (sp.shotCooldown ?? 0) <= 0 &&
+    distToPlayer <= BILE_SPIDER_LUNGE_RANGE_PX
+  ) {
+    sp.lungeWindupTimer = BILE_SPIDER_LUNGE_WINDUP_SEC;
+    sp.aimAngle = Math.atan2(pCy - sp.y, pCx - sp.x);
+    sp.dir = pCx >= sp.x ? 1 : -1;
+    soundFx.playBileSpiderAlert();
+    addFloatingText(s, sp.x, sp.y - 22, 'SWELL..!', '#eab308');
+    return;
+  }
+
+  const dx = pCx - sp.x;
+  const dy = pCy - sp.y;
+  const crawlSpeed = isBlinded
+    ? sp.speed * 0.35
+    : sp.wallAlerted
+    ? sp.speed
+    : 38;
+  const moveDist = crawlSpeed * dt;
+  const baseAngle = isBlinded
+    ? Math.atan2(-dy, -dx)
+    : sp.wallAlerted
+    ? Math.atan2(dy, dx)
+    : (sp.aimAngle ?? (sp.dir > 0 ? 0 : Math.PI)) + Math.sin(sp.phase * 0.65) * 0.12;
+
+  const movedForward = tryStepBileSpiderOnWall(
+    s.rows,
+    sp,
+    baseAngle,
+    moveDist,
+    BILE_SPIDER_FORWARD_OFFSETS,
+    minX,
+    maxX,
+    minY,
+    dt,
+    crawlSpeed
+  );
+
+  if (!movedForward) {
+    if (
+      !isBlinded &&
+      sp.wallAlerted &&
+      (sp.shotCooldown ?? 0) <= 0 &&
+      distToPlayer <= BILE_SPIDER_EDGE_LUNGE_RANGE_PX
+    ) {
+      sp.lungeWindupTimer = BILE_SPIDER_LUNGE_WINDUP_SEC;
+      sp.aimAngle = Math.atan2(dy, dx);
+      sp.dir = dx >= 0 ? 1 : -1;
+      soundFx.playBileSpiderAlert();
+      addFloatingText(s, sp.x, sp.y - 22, 'SWELL..!', '#eab308');
+      return;
+    }
+
+    const movedFlank = tryStepBileSpiderOnWall(
+      s.rows,
+      sp,
+      baseAngle,
+      moveDist,
+      BILE_SPIDER_FLANK_OFFSETS,
+      minX,
+      maxX,
+      minY,
+      dt,
+      crawlSpeed
+    );
+    if (!movedFlank && !sp.wallAlerted) {
+      sp.aimAngle = (sp.aimAngle ?? 0) + Math.PI * 0.85;
+      sp.dir = Math.cos(sp.aimAngle) >= 0 ? 1 : -1;
+    }
+  }
+}
 
 export function dischargeSpiderShock(s: EngineState, ops: EngineOps, cr: Critter): void {
   if (cr.squishedTimer !== undefined) return;
@@ -471,6 +778,11 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
     }
 
     if (cr.y > s.cameraY + s.viewHeight + 280) {
+      continue;
+    }
+
+    if (cr.kind === 'bile_spider') {
+      updateBileSpider(s, ops, cr, dt, pCx, pCy);
       continue;
     }
 

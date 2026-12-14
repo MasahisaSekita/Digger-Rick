@@ -1,5 +1,7 @@
+import { soundFx } from '../audio';
 import {
   GRAVITY,
+  HANGOVER_DURATION,
   MAX_FALL_SPEED,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
@@ -7,9 +9,17 @@ import {
   SUB_SIZE,
   SURFACE_GROUND_ROW,
   TILE_SIZE,
+  TAR_BLIND_DURATION,
 } from '../constants';
 import { isSubCellSolid } from '../generator';
-import { type EngineOps, type EngineState, MAX_PARTICLES, spawnParticles } from './state';
+import {
+  type EngineOps,
+  type EngineState,
+  MAX_PARTICLES,
+  addFloatingText,
+  isFullImmortal,
+  spawnParticles,
+} from './state';
 
 export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void {
   if (s.mobBarkCooldown > 0) {
@@ -35,6 +45,16 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
       if (s.digworms.includes(flare.targetWorm)) {
         flare.targetX = flare.targetWorm.x;
         flare.targetY = flare.targetWorm.y;
+      }
+      targetX = flare.targetX ?? flare.startX;
+      targetY = flare.targetY ?? flare.startY;
+    } else if (flare.targetCritter) {
+      if (s.critters.includes(flare.targetCritter)) {
+        flare.targetX = flare.targetCritter.x;
+        flare.targetY =
+          flare.targetCritter.kind === 'bile_spider'
+            ? flare.targetCritter.y
+            : flare.targetCritter.y - 16;
       }
       targetX = flare.targetX ?? flare.startX;
       targetY = flare.targetY ?? flare.startY;
@@ -120,6 +140,40 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
     arc.timer += dt;
     if (arc.timer >= arc.duration) {
       s.shockArcs.splice(i, 1);
+    }
+  }
+
+  // Lingering toxic bile/tar gas clouds from ruptured Bile Spiders
+  const pxCenter = s.player.x + PLAYER_WIDTH / 2;
+  const pyCenter = s.player.y + PLAYER_HEIGHT / 2;
+  for (let i = s.gasClouds.length - 1; i >= 0; i--) {
+    const cloud = s.gasClouds[i];
+    cloud.timer -= dt;
+    if (cloud.timer <= 0) {
+      s.gasClouds.splice(i, 1);
+      continue;
+    }
+    if (s.phase === 'playing' && Math.hypot(pxCenter - cloud.x, pyCenter - cloud.y) <= cloud.radius) {
+      if (isFullImmortal(s)) {
+        if (s.acidSplashCooldown <= 0) {
+          s.acidSplashCooldown = 1.0;
+          spawnParticles(s, pxCenter, pyCenter, '#bef264', 5);
+          addFloatingText(s, pxCenter, pyCenter - 18, 'TOXIN IGNORED!', '#bef264');
+        }
+      } else {
+        s.hangoverTimer = Math.max(s.hangoverTimer, HANGOVER_DURATION);
+        s.tarBlindTimer = Math.max(s.tarBlindTimer, TAR_BLIND_DURATION);
+        s.moonshineGrace = false;
+        if (s.acidSplashCooldown <= 0) {
+          s.acidSplashCooldown = 1.0;
+          soundFx.playAcidSplash();
+          soundFx.playTarSplash();
+          spawnParticles(s, pxCenter, pyCenter, '#eab308', 6);
+          spawnParticles(s, pxCenter, pyCenter, '#09090b', 5);
+          addFloatingText(s, pxCenter, pyCenter - 22, 'BILE CLOUD! HANGOVER + BLIND!', '#facc15');
+          ops.emitHud();
+        }
+      }
     }
   }
 
@@ -255,6 +309,13 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     death.hatRot += 10 * dt;
     if (Math.random() < 0.55) {
       spawnParticles(s, px, py, Math.random() < 0.5 ? '#22d3ee' : '#fde047', 2);
+    }
+  } else if (death.cause === 'bile_spider') {
+    death.hatVy += 700 * dt;
+    death.hatOffsetY += death.hatVy * dt;
+    death.hatRot += 10 * dt;
+    if (Math.random() < 0.55) {
+      spawnParticles(s, px, py, Math.random() < 0.5 ? '#eab308' : '#84cc16', 2);
     }
   }
 

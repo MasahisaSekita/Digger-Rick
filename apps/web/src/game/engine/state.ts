@@ -35,6 +35,7 @@ import type {
   FlareProjectile,
   FloatingText,
   GamePhase,
+  GasCloudEffect,
   HudSnapshot,
   LifeBreakFx,
   LizardProjectile,
@@ -185,6 +186,7 @@ export interface EngineState {
   boreBlasts: BoreBlastEffect[];
   tntBlasts: TntBlastEffect[];
   shockArcs: ShockArcEffect[];
+  gasClouds: GasCloudEffect[];
   pendingChainBlasts: PendingChainBlast[];
   knockbackVx: number;
   mobShotCooldown: number;
@@ -276,6 +278,13 @@ export interface EngineOps {
   populateCrittersForRows: (startRow: number, endRow: number) => void;
   maybeUnearthCritter: (row: number, col: number) => void;
   crushCritter: (cr: Critter, verb: string, basePoints?: number) => void;
+  detonateBileSac: (
+    cr: Critter,
+    verb: string,
+    basePoints?: number,
+    selfDetonated?: boolean,
+    chainDepth?: number
+  ) => void;
 }
 
 export function isPickupTileType(type: Tile['type']): type is PickupTileType {
@@ -408,6 +417,7 @@ export function createInitialEngineState(): EngineState {
     boreBlasts: [],
     tntBlasts: [],
     shockArcs: [],
+    gasClouds: [],
     pendingChainBlasts: [],
     knockbackVx: 0,
     mobShotCooldown: 0,

@@ -306,9 +306,11 @@ class RunPlausibilityValidatorTest {
     assertEquals(CauseOfEnd.DIGWORM, CauseOfEnd.fromWire("digworm"));
     assertEquals(CauseOfEnd.LIZARD_SHOT, CauseOfEnd.fromWire("lizard_shot"));
     assertEquals(CauseOfEnd.SPIDER_SHOCK, CauseOfEnd.fromWire("spider_shock"));
+    assertEquals(CauseOfEnd.BILE_SPIDER, CauseOfEnd.fromWire("bile_spider"));
     assertEquals("digworm", CauseOfEnd.DIGWORM.wireValue());
     assertEquals("lizard_shot", CauseOfEnd.LIZARD_SHOT.wireValue());
     assertEquals("spider_shock", CauseOfEnd.SPIDER_SHOCK.wireValue());
+    assertEquals("bile_spider", CauseOfEnd.BILE_SPIDER.wireValue());
 
     Instant now = Instant.now();
     String token = tokenService.issueRunToken("run-worm-1", "usr_1", now.minusSeconds(120));

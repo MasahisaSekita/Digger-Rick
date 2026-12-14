@@ -25,11 +25,13 @@ import {
 import { drawDepthGaugeFixture } from './render/depthGauge';
 import { drawAimTarget, getNeighborMask } from './render/earthTerrain';
 import {
+  drawBileSpiders,
   drawCreatureGibs,
   drawCritters,
   drawDigworms,
   drawDiscardedTools,
   drawFallingPickups,
+  drawGasClouds,
   drawGoldVisionBeacons,
   drawLanternAndDarkness,
   drawLizardProjectiles,
@@ -580,8 +582,10 @@ function renderWorldScene(
     );
   }
 
-  // 9c. Long, high-visibility Digworms & scattered worm gibs
+  // 9c. High-visibility Digworms, wall-crawling Bile Spiders, toxic gas clouds & scattered gibs
   drawDigworms(ctx, state);
+  drawBileSpiders(ctx, state);
+  drawGasClouds(ctx, state);
   drawCreatureGibs(ctx, state);
 
   // 10. Gangster spotlight cone & rappelling hit-squad pursuit line (only once alerted!)

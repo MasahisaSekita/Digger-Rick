@@ -1873,6 +1873,47 @@ class SoundFX {
     coil.stop(now + 0.6);
   }
 
+  playBileSpiderAlert(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Wet fleshy mandible chitter + swelling pus-sac bubble
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.065;
+      const click = ctx.createOscillator();
+      const gain = ctx.createGain();
+      click.type = 'triangle';
+      click.frequency.setValueAtTime(640 + i * 110, t);
+      click.frequency.exponentialRampToValueAtTime(240, t + 0.05);
+      gain.gain.setValueAtTime(0.1, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      click.connect(gain);
+      gain.connect(this.getSfxOut(ctx));
+      click.start(t);
+      click.stop(t + 0.06);
+    }
+  }
+
+  playBileSpiderLunge(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.28);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(gain);
+    gain.connect(this.getSfxOut(ctx));
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
   playShockZap(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

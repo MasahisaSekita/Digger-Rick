@@ -340,6 +340,55 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
+        {cause === 'bile_spider' && (
+          <g>
+            {/* Flesh Abyss meat wall & floor */}
+            <rect x="0" y="90" width="240" height="26" fill="#4c0519" />
+            <rect x="136" y="14" width="104" height="76" fill="#881337" opacity="0.55" />
+            {/* Toxic yellow-green + tar gas cloud billowing behind explosion */}
+            <circle cx="152" cy="56" r="34" fill="#eab308" opacity="0.25" />
+            <circle cx="136" cy="48" r="24" fill="#84cc16" opacity="0.22" />
+            <circle cx="164" cy="64" r="22" fill="#18181b" opacity="0.32" />
+            {/* Tumor of eyes & pulsating yellow sacs on twitching legs */}
+            <g transform="translate(168, 56)">
+              <path d="M-10 -6 L-24 -16 M-8 4 L-22 15 M8 -7 L22 -17 M9 5 L23 16" stroke="#450a0a" strokeWidth="3" strokeLinecap="round" />
+              {/* Gnarled crimson flesh tumor core */}
+              <ellipse cx="0" cy="0" rx="15" ry="11.5" fill="#881337" stroke="#2e0210" strokeWidth="1.8" />
+              <ellipse cx="-6" cy="-3" rx="9" ry="7.5" fill="#be123c" />
+              {/* Multiple bulbous yellow pus sacs erupting out of the tumor */}
+              <ellipse cx="11" cy="-6" rx="8" ry="6.5" fill="#eab308" stroke="#422006" strokeWidth="1.5" />
+              <ellipse cx="13" cy="-8" rx="3.5" ry="2" fill="#fef08a" />
+              <ellipse cx="10" cy="7" rx="7.2" ry="6" fill="#eab308" stroke="#422006" strokeWidth="1.5" />
+              <ellipse cx="-3" cy="-10" rx="6" ry="4.5" fill="#eab308" stroke="#422006" strokeWidth="1.4" />
+              <ellipse cx="-4" cy="9.5" rx="5.2" ry="4" fill="#eab308" stroke="#422006" strokeWidth="1.4" />
+              {/* Tumor cluster of bloodshot Flesh-Abyss eyes */}
+              <ellipse cx="-11" cy="-3.5" rx="3.8" ry="2.9" fill="#fef3c7" stroke="#881337" strokeWidth="1.2" />
+              <ellipse cx="-4" cy="1.8" rx="3.4" ry="2.6" fill="#fef3c7" stroke="#881337" strokeWidth="1.2" />
+              <ellipse cx="-13" cy="3.2" rx="2.8" ry="2.1" fill="#fef3c7" stroke="#881337" strokeWidth="1.1" />
+              <ellipse cx="3" cy="-2.2" rx="3.0" ry="2.3" fill="#fef3c7" stroke="#881337" strokeWidth="1.1" />
+              <ellipse cx="4" cy="4.2" rx="2.4" ry="1.9" fill="#fef3c7" stroke="#881337" strokeWidth="1.1" />
+              <circle cx="-12.2" cy="-3.3" r="1.6" fill="#991b1b" />
+              <circle cx="-12.2" cy="-3.3" r="0.7" fill="#09090b" />
+              <circle cx="-5.1" cy="2.0" r="1.45" fill="#a16207" />
+              <circle cx="-5.1" cy="2.0" r="0.65" fill="#09090b" />
+              <circle cx="-14.0" cy="3.3" r="1.2" fill="#991b1b" />
+              <circle cx="-14.0" cy="3.3" r="0.55" fill="#09090b" />
+              <circle cx="2.0" cy="-2.0" r="1.3" fill="#991b1b" />
+              <circle cx="2.0" cy="-2.0" r="0.55" fill="#09090b" />
+            </g>
+            {/* Bile & tar staggered Rick */}
+            <g transform="translate(64, 70)">
+              <rect x="-10" y="-4" width="20" height="22" rx="5" fill="#713f12" />
+              <circle cx="0" cy="-14" r="9" fill="#bef264" />
+              <rect x="-5.5" y="-14" width="11" height="4" fill="#18181b" />
+            </g>
+            <ellipse cx="44" cy="36" rx="11" ry="4" fill="#475569" transform="rotate(-22 44 36)" />
+            <text x="112" y="28" textAnchor="middle" fill="#facc15" fontSize="11.5" fontWeight="900">
+              RUPTURED!!
+            </text>
+          </g>
+        )}
+
         {cause === 'escaped' && (
           <g>
             {/* Glowing green exit hatch & escape tunnel */}

@@ -126,6 +126,8 @@ export const TAR_FIRE_DURATION = 5.0;
 export const SHOCK_WINDUP_DURATION = 0.85;
 export const SHOCK_STUN_DURATION = 1.05;
 export const SHOCK_RADIUS_PX = TILE_SIZE * 2.25;
+export const BILE_SPIDER_CHASE_SPEED = 185;
+export const BILE_GAS_CLOUD_DURATION = 2.8;
 export const MAX_ENLIGHTENED_CHAIN = 5;
 export const GOLD_RUSH_DURATION = 10;
 export const GOLD_RUSH_CLUTCH_WINDOW = 2.0;
@@ -439,6 +441,15 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       'Note to self: when the brass spider hisses, hop clear or drop-stomp its dome.',
       'Poking a live Tesla automaton with an iron shovel was never going to end well.',
       'Tasted like ozone and three thousand years of Dwarven engineering.',
+    ],
+  },
+  bile_spider: {
+    title: 'Ruptured by a Bile Spider',
+    quips: [
+      'Whatever crawled out of those meat walls carried a sack full of TNT and regrets.',
+      'Note to self: blind the many-eyed wall creeper with a Flare—or blow it up from afar.',
+      'Between the blast, the bile hangover, and tar in your eyes, Flesh Abyss takes no prisoners.',
+      'It lunged faster than a rusty shovel could dig through sinew.',
     ],
   },
   escaped: {

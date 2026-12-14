@@ -52,6 +52,7 @@ import {
   armShockRelic,
   checkTileOverlaps,
   collapseFloatingCoffinsInRegion,
+  detonateBileSacExplosion,
   detonateBoreBomb,
   detonateDynamite,
   releaseUnsupportedPickupsInRegion,
@@ -152,6 +153,8 @@ export class DiggerGameEngine {
         populateCrittersForRows(this.s, startRow, endRow),
       maybeUnearthCritter: (row, col) => maybeUnearthCritter(this.s, row, col),
       crushCritter: (cr, verb, basePoints) => crushCritter(this.s, this.ops, cr, verb, basePoints),
+      detonateBileSac: (cr, verb, basePoints, selfDetonated, chainDepth) =>
+        detonateBileSacExplosion(this.s, this.ops, cr, verb, basePoints, selfDetonated, chainDepth),
     };
     this.resetWorld('title');
   }
@@ -507,6 +510,7 @@ export class DiggerGameEngine {
     this.s.boreBlasts = [];
     this.s.tntBlasts = [];
     this.s.shockArcs = [];
+    this.s.gasClouds = [];
     this.s.pendingChainBlasts = [];
     this.s.knockbackVx = 0;
     this.s.mobShotCooldown = 0;
@@ -906,10 +910,10 @@ export class DiggerGameEngine {
     } else if (cause === 'steam_pipe' || cause === 'tar_fire') {
       this.s.player.vy = cause === 'tar_fire' ? -245 : -210;
       this.s.player.grounded = false;
-    } else if (cause === 'digworm' || cause === 'lizard_shot') {
+    } else if (cause === 'digworm' || cause === 'lizard_shot' || cause === 'bile_spider') {
       const pushDir = px >= (impactX ?? px) ? 1 : -1;
-      this.s.knockbackVx = pushDir * 220;
-      this.s.player.vy = cause === 'digworm' ? -245 : -195;
+      this.s.knockbackVx = pushDir * (cause === 'bile_spider' ? 240 : 220);
+      this.s.player.vy = cause === 'bile_spider' ? -265 : cause === 'digworm' ? -245 : -195;
       this.s.player.grounded = false;
     } else if (cause === 'spotlight') {
       this.s.suspicion = 0;
@@ -1059,6 +1063,16 @@ export class DiggerGameEngine {
       spawnParticles(this.s, px, py, '#22d3ee', 20);
       spawnParticles(this.s, px, py, '#fde047', 10);
       addFloatingText(this.s, px, py - 26, 'BZZZT!!', '#67e8f9');
+    } else if (cause === 'bile_spider') {
+      const dir = px >= (impactX ?? px) ? 1 : -1;
+      this.s.player.vx = dir * 150;
+      this.s.player.vy = -190;
+      this.s.shakeAmount = 13;
+      soundFx.playAcidSplash();
+      spawnParticles(this.s, px, py, '#eab308', 22);
+      spawnParticles(this.s, px, py, '#84cc16', 14);
+      spawnParticles(this.s, px, py, '#09090b', 10);
+      addFloatingText(this.s, px, py - 28, 'RUPTURED!!', '#facc15');
     } else if (cause === 'escaped') {
       spawnParticles(this.s, px, py, '#34d399', 22);
       addFloatingText(
@@ -1141,6 +1155,7 @@ export class DiggerGameEngine {
       boreBlasts: this.s.boreBlasts,
       tntBlasts: this.s.tntBlasts,
       shockArcs: this.s.shockArcs,
+      gasClouds: this.s.gasClouds,
       touchStick: this.s.touchStick,
       viewHeight: this.s.viewHeight,
     });

@@ -121,6 +121,15 @@ export function drawPlayer(
       coatTint = '#0e7490';
       drawHat = false;
       drawShovel = false;
+    } else if (death.cause === 'bile_spider') {
+      // Ruptured by Bile Spider: toxic yellow-green + dark tar stagger
+      ctx.rotate(-0.28 * Math.min(1, t / 0.25));
+      ctx.translate(Math.sin(t * 38) * 2, Math.cos(t * 28) * 1.5);
+      handsUp = true;
+      headTint = '#bef264';
+      coatTint = '#713f12';
+      drawHat = false;
+      drawShovel = false;
     } else if (death.cause === 'escaped') {
       // Shrinking cleanly into the exit hatch
       const shrink = Math.max(0.15, 1 - t / death.duration);
@@ -801,6 +810,16 @@ export function drawDeathOverlayEffects(
       ctx.moveTo(px + Math.cos(a0) * 18, py + Math.sin(a0) * 18);
       ctx.lineTo(px + Math.cos(a0 + 1.1) * 8, py + Math.sin(a0 + 1.1) * 10);
       ctx.lineTo(px - Math.cos(a0) * 16, py - Math.sin(a0) * 16);
+      ctx.stroke();
+    }
+  } else if (death.cause === 'bile_spider') {
+    // Expanding toxic yellow-green bile cloud & tar-splat droplets around Rick
+    if (t < 0.7) {
+      const p = t / 0.7;
+      ctx.strokeStyle = `rgba(234, 179, 8, ${(1 - p).toFixed(2)})`;
+      ctx.lineWidth = 4.5 * (1 - p) + 1;
+      ctx.beginPath();
+      ctx.arc(px, py, 12 + p * 48, 0, Math.PI * 2);
       ctx.stroke();
     }
   }

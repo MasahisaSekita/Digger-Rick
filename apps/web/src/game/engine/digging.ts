@@ -305,16 +305,37 @@ export function carveBrushAt(s: EngineState, ops: EngineOps, brushX: number,
       }
     }
   }
-  for (const cr of s.critters) {
-    if (cr.kind !== 'clockwork_spider' || cr.squishedTimer !== undefined) continue;
-    if (Math.hypot(cr.x - brushX, cr.y - 12 - brushY) <= radius + 14) {
-      if (isFullImmortal(s)) {
-        ops.crushCritter(cr, isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!', 100);
-        hitAnything = true;
-      } else {
-        hitIndestructible = true;
-        if ((cr.shotCooldown ?? 0) <= 0 && s.shockTimer <= 0) {
-          dischargeSpiderShock(s, ops, cr);
+  for (let ci = s.critters.length - 1; ci >= 0; ci--) {
+    const cr = s.critters[ci];
+    if (!cr || cr.squishedTimer !== undefined) continue;
+    if (cr.kind === 'clockwork_spider') {
+      if (Math.hypot(cr.x - brushX, cr.y - 12 - brushY) <= radius + 14) {
+        if (isFullImmortal(s)) {
+          ops.crushCritter(cr, isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!', 100);
+          hitAnything = true;
+        } else {
+          hitIndestructible = true;
+          if ((cr.shotCooldown ?? 0) <= 0 && s.shockTimer <= 0) {
+            dischargeSpiderShock(s, ops, cr);
+          }
+        }
+      }
+    } else if (cr.kind === 'bile_spider') {
+      if (Math.hypot(cr.x - brushX, cr.y - brushY) <= radius + 15) {
+        if (isFullImmortal(s)) {
+          ops.detonateBileSac(
+            cr,
+            isEnlightenedActive(s) ? 'DRILLED!' : 'SHREDDED!',
+            150,
+            false,
+            0
+          );
+          hitAnything = true;
+        } else if ((cr.clangCooldown ?? 0) <= 0) {
+          cr.clangCooldown = 0.5;
+          cr.wallAlerted = true;
+          hitIndestructible = true;
+          addFloatingText(s, cr.x, cr.y - 24, 'VOLATILE! USE TNT / ENLIGHTENED', '#facc15');
         }
       }
     }

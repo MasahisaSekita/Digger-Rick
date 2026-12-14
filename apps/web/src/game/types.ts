@@ -170,6 +170,7 @@ export type CauseOfEnd =
   | 'digworm'
   | 'lizard_shot'
   | 'spider_shock'
+  | 'bile_spider'
   | 'escaped';
 
 export interface RunStats {
@@ -360,6 +361,7 @@ export type CritterKind =
   | 'rock_crab'
   | 'clockwork_bug'
   | 'clockwork_spider'
+  | 'bile_spider'
   | 'glow_grub'
   | 'magma_imp'
   | 'flesh_maggot'
@@ -379,12 +381,17 @@ export interface Critter {
   squishColor: string;
   squishedTimer?: number;
   panicTimer?: number;
-  /** Lizard security alert/aim wind-up before firing */
+  /** Lizard security alert/aim wind-up before firing, or Clockwork Spider hiss wind-up */
   alertTimer?: number;
   alertMaxTimer?: number;
   aimAngle?: number;
   shotCooldown?: number;
   blindTimer?: number;
+  /** Bile Spider wall-aggro, pre-lunge swell, lunge timer, and melee clang throttle */
+  wallAlerted?: boolean;
+  lungeWindupTimer?: number;
+  lungeTimer?: number;
+  clangCooldown?: number;
 }
 
 export interface DigwormSegment {
@@ -409,7 +416,13 @@ export interface Digworm {
   segments: DigwormSegment[];
 }
 
-export type CreatureGibKind = 'head' | 'segment' | 'jaw';
+export type CreatureGibKind =
+  | 'head'
+  | 'segment'
+  | 'jaw'
+  | 'bile_eye'
+  | 'bile_sac'
+  | 'bile_leg';
 
 export interface CreatureGib {
   kind: CreatureGibKind;
@@ -423,6 +436,14 @@ export interface CreatureGib {
   colorIndex: number;
   life: number;
   maxLife: number;
+}
+
+export interface GasCloudEffect {
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  duration: number;
 }
 
 export interface LizardProjectile {
@@ -489,6 +510,7 @@ export interface FlareProjectile {
   duration: number;
   arcOffset: number;
   targetWorm?: Digworm;
+  targetCritter?: Critter;
   targetX?: number;
   targetY?: number;
 }
@@ -582,6 +604,7 @@ export interface RenderState {
   boreBlasts: BoreBlastEffect[];
   tntBlasts: TntBlastEffect[];
   shockArcs: ShockArcEffect[];
+  gasClouds: GasCloudEffect[];
   touchStick: TouchStickState;
   viewHeight: number;
 }

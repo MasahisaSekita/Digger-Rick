@@ -13,6 +13,7 @@ import {
 } from './engine/worms';
 import type { EngineOps, EngineState } from './engine/state';
 import {
+  BILE_SPIDER_CHASE_SPEED,
   ESCAPE_SCORE_MULTIPLIER,
   GRID_COLS,
   HANGOVER_DURATION,
@@ -23,6 +24,7 @@ import {
   SHARP_EDGE_DURATION,
   STARTING_EXTRA_LIVES,
   SURFACE_LOITER_LIMIT_SECONDS,
+  TAR_BLIND_DURATION,
   TILE_SIZE,
   VAULT_BRICK_HP,
   VAULT_CHEST_GOLD_RUSH_CHARGE,
@@ -1046,5 +1048,138 @@ describe('DiggerGameEngine', () => {
     s2.enlightenedActive = true;
     carveBrushAt(s2, internal.ops, s2.player.x + 30, s2.player.y + 18, 35, 2, false, 0.1);
     expect(spDrill.squishedTimer).toBeGreaterThan(0);
+  });
+
+  it('spawns Bile Spiders on flesh_abyss walls, crawls at 185 px/s, lunges & explodes with TNT blast + gas cloud, blinds by flares, and dies to TNT/Bore/Enlightened', () => {
+    const completedRuns: RunStats[] = [];
+    const engine = new DiggerGameEngine(
+      () => {},
+      (run) => completedRuns.push(run)
+    );
+    engine.skipIntroToPlay();
+
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    // 1. Spawns on solid flesh_mass walls in flesh_abyss
+    const stratumSpy = vi.spyOn(state.generator, 'getStratumForDepth').mockReturnValue('flesh_abyss');
+    for (let r = 6; r <= 30; r++) {
+      for (let c = 1; c < GRID_COLS - 1; c++) {
+        state.rows[r][c] = createTile('flesh_mass');
+      }
+    }
+    const rngSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    state.critters = [];
+    populateCrittersForRows(state, 6, 29);
+    rngSpy.mockRestore();
+    stratumSpy.mockRestore();
+    const spawnedSpider = state.critters.find((c) => c.kind === 'bile_spider');
+    expect(spawnedSpider).toBeDefined();
+    expect(spawnedSpider?.speed).toBe(BILE_SPIDER_CHASE_SPEED);
+
+    // 2. Crawls toward Rick along solid meat wall at 185 px/s (and can be blinded by Flare)
+    const makeBileSpider = (x: number, y: number): Critter => ({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      dir: -1,
+      kind: 'bile_spider',
+      speed: BILE_SPIDER_CHASE_SPEED,
+      phase: 0,
+      squishColor: '#eab308',
+      aimAngle: Math.PI,
+    });
+
+    state.player.x = 6 * TILE_SIZE + 12;
+    state.player.y = 8 * TILE_SIZE + 8;
+    const crawler = makeBileSpider(11 * TILE_SIZE + 26, 8 * TILE_SIZE + 26);
+    state.critters = [crawler];
+    const startX = crawler.x;
+    updateCritters(state, internal.ops, 0.25, false);
+    expect(crawler.wallAlerted).toBe(true);
+    expect(crawler.x).toBeLessThan(startX - 40); // ~46px at 185 px/s over 0.25s
+
+    // Flare blinds Bile Spider & clears lunge state
+    crawler.lungeWindupTimer = 0.2;
+    detonateFlareAtLight(state, internal.ops, state.player.x + 14, state.player.y + 18);
+    expect(crawler.blindTimer).toBeGreaterThan(0);
+    expect(crawler.wallAlerted).toBe(false);
+    expect(crawler.lungeWindupTimer).toBeUndefined();
+
+    // 3. Lunge & rupture deals 1 HP (grace rescue then death), TNT crater, gibs, gas cloud + Hangover + Tar blindness
+    state.extraLives = 1;
+    state.moonshineTimer = 0;
+    state.moonshineGrace = false;
+    state.hangoverTimer = 0;
+    state.tarBlindTimer = 0;
+    state.gasClouds = [];
+    state.creatureGibs = [];
+
+    const lunger = makeBileSpider(state.player.x + 68, state.player.y + 18);
+    lunger.wallAlerted = true;
+    state.critters = [lunger];
+    // Step until windup finishes & lunge explodes against Rick
+    for (let step = 0; step < 30 && state.critters.length > 0; step++) {
+      updateCritters(state, internal.ops, 1 / 30, false);
+    }
+    expect(state.critters).toHaveLength(0);
+    expect(state.extraLives).toBe(0);
+    expect(state.hangoverTimer).toBeGreaterThanOrEqual(HANGOVER_DURATION);
+    expect(state.tarBlindTimer).toBeGreaterThanOrEqual(TAR_BLIND_DURATION);
+    expect(state.tntBlasts.length).toBeGreaterThan(0);
+    expect(state.gasClouds).toHaveLength(1);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_sac')).toBe(true);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_eye')).toBe(true);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_leg')).toBe(true);
+
+    // Cloud lingers temporarily and inflicts Hangover + Tar blindness while active, then dissipates
+    state.hangoverTimer = 0;
+    state.tarBlindTimer = 0;
+    state.acidSplashCooldown = 0;
+    updateEffects(state, internal.ops, 0.2);
+    expect(state.hangoverTimer).toBeGreaterThan(0);
+    expect(state.tarBlindTimer).toBeGreaterThan(0);
+    updateEffects(state, internal.ops, 3.2);
+    expect(state.gasClouds).toHaveLength(0);
+
+    // Second rupture at 0 extraLives ends the run with 'bile_spider'
+    state.graceInvulnTimer = 0;
+    state.lifeLostFreezeTimer = 0;
+    const finisher = makeBileSpider(state.player.x + 14, state.player.y + 18);
+    state.critters = [finisher];
+    updateCritters(state, internal.ops, 1 / 60, false);
+    expect(state.phase).toBe('dying');
+    internal.ops.completeDeathToGameOver();
+    expect(completedRuns[0]?.causeOfEnd).toBe('bile_spider');
+
+    // 4. Dies to TNT, Bore Bomb, and Enlightened drill (sac explodes cleanly while Enlightened protects Rick)
+    engine.skipIntroToPlay();
+    const s2 = internal.s;
+    const spTnt = makeBileSpider(12 * TILE_SIZE + 26, 12 * TILE_SIZE + 26);
+    s2.critters = [spTnt];
+    s2.gasClouds = [];
+    detonateDynamite(s2, internal.ops, 12, 12, 0);
+    expect(s2.critters).toHaveLength(0);
+    expect(s2.gasClouds.length).toBeGreaterThan(0);
+
+    const spBore = makeBileSpider(12 * TILE_SIZE + 26, 15 * TILE_SIZE + 26);
+    s2.critters = [spBore];
+    s2.gasClouds = [];
+    detonateBoreBomb(s2, internal.ops, 12, 12, false, 0, 1, 0);
+    expect(s2.critters).toHaveLength(0);
+    expect(s2.gasClouds.length).toBeGreaterThan(0);
+
+    const spDrill = makeBileSpider(s2.player.x + 30, s2.player.y + 18);
+    s2.critters = [spDrill];
+    s2.hangoverTimer = 0;
+    s2.tarBlindTimer = 0;
+    s2.moonshineTimer = 10;
+    s2.nauseaTimer = 10;
+    s2.enlightenedActive = true;
+    carveBrushAt(s2, internal.ops, s2.player.x + 30, s2.player.y + 18, 35, 2, false, 0.1);
+    expect(s2.critters).toHaveLength(0);
+    expect(s2.hangoverTimer).toBe(0);
+    expect(s2.tarBlindTimer).toBe(0);
   });
 });

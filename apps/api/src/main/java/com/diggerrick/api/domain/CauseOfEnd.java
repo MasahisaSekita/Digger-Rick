@@ -14,6 +14,7 @@ public enum CauseOfEnd {
   DIGWORM("digworm"),
   LIZARD_SHOT("lizard_shot"),
   SPIDER_SHOCK("spider_shock"),
+  BILE_SPIDER("bile_spider"),
   ESCAPED("escaped");
 
   private final String wireValue;

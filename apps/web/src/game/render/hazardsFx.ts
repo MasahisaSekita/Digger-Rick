@@ -695,6 +695,7 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
   const t = state.time;
 
   for (const cr of state.critters) {
+    if (cr.kind === 'bile_spider') continue;
     if (cr.y < minY || cr.y > maxY || cr.x < minX || cr.x > maxX) continue;
     const sx = cr.x - state.cameraX;
     const sy = cr.y - state.cameraY;
@@ -1544,7 +1545,65 @@ export function drawCreatureGibs(ctx: CanvasRenderingContext2D, state: RenderSta
     ctx.translate(sx, sy);
     ctx.rotate(g.rot);
 
-    if (g.kind === 'head') {
+    if (g.kind === 'bile_sac') {
+      // Ruptured pulsing yellow pus sac chunk with trailing crimson membrane
+      ctx.fillStyle = '#eab308';
+      ctx.strokeStyle = '#713f12';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, g.radius, g.radius * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.ellipse(-2, -2.5, g.radius * 0.45, g.radius * 0.28, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9f1239';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(2, 2);
+      ctx.lineTo(g.radius + 3, 4);
+      ctx.stroke();
+    } else if (g.kind === 'bile_eye') {
+      // Bulging detached MeatCanyon eyeball with trailing nerve stem
+      ctx.strokeStyle = '#be123c';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-g.radius, 0);
+      ctx.lineTo(-g.radius - 6, 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, g.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ca8a04';
+      ctx.beginPath();
+      ctx.arc(1.4, 0, g.radius * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#18181b';
+      ctx.beginPath();
+      ctx.arc(1.8, 0, g.radius * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (g.kind === 'bile_leg') {
+      // Jointed crimson-black spider leg segment with ivory claw tip
+      ctx.strokeStyle = g.colorIndex % 2 === 0 ? '#881337' : '#450a0a';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-g.radius * 0.8, 2);
+      ctx.lineTo(0, -4);
+      ctx.lineTo(g.radius * 0.9, 1);
+      ctx.stroke();
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(g.radius * 0.7, 0);
+      ctx.lineTo(g.radius + 2.5, 2.5);
+      ctx.stroke();
+    } else if (g.kind === 'head') {
       ctx.fillStyle = '#4c0519';
       ctx.strokeStyle = '#fda4af';
       ctx.lineWidth = 1.6;
@@ -1600,6 +1659,354 @@ export function drawCreatureGibs(ctx: CanvasRenderingContext2D, state: RenderSta
       ctx.fillStyle = g.colorIndex % 2 === 0 ? '#fb7185' : '#2dd4bf';
       ctx.beginPath();
       ctx.ellipse(1, -r * 0.25, r * 0.48, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.critters.length === 0) return;
+  const vh = state.viewHeight || getViewHeight(ctx);
+  const minY = state.cameraY - 90;
+  const maxY = state.cameraY + vh + 90;
+  const minX = state.cameraX - 90;
+  const maxX = state.cameraX + CANVAS_WIDTH + 90;
+  const t = state.time;
+  const pCx = state.player.x + PLAYER_WIDTH / 2;
+  const pCy = state.player.y + PLAYER_HEIGHT / 2;
+
+  for (const sp of state.critters) {
+    if (sp.kind !== 'bile_spider' || sp.squishedTimer !== undefined) continue;
+    if (sp.y < minY || sp.y > maxY || sp.x < minX || sp.x > maxX) continue;
+
+    const sx = sp.x - state.cameraX;
+    const sy = sp.y - state.cameraY;
+    const blinded = (sp.blindTimer ?? 0) > 0;
+    const windingUp = (sp.lungeWindupTimer ?? 0) > 0;
+    const lunging = (sp.lungeTimer ?? 0) > 0;
+    const angle = sp.aimAngle ?? (sp.dir >= 0 ? 0 : Math.PI);
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    if (windingUp) {
+      ctx.translate(Math.sin(t * 62) * 1.4, Math.cos(t * 54) * 1.4);
+    }
+
+    // Eerie toxic yellow-green glow so the bulbous sac & clustered eyes read through abyss darkness
+    const glowR = windingUp ? 34 : lunging ? 30 : sp.wallAlerted ? 26 : 20;
+    const aura = ctx.createRadialGradient(-4, 0, 3, 0, 0, glowR);
+    aura.addColorStop(
+      0,
+      blinded
+        ? 'rgba(251, 146, 60, 0.34)'
+        : windingUp
+        ? 'rgba(250, 204, 21, 0.56)'
+        : 'rgba(234, 179, 8, 0.34)'
+    );
+    aura.addColorStop(1, 'rgba(234, 179, 8, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.rotate(angle);
+
+    // 8 twitching jointed legs radiating out from beneath the tumorous core
+    const legSpecs: ReadonlyArray<readonly [number, number, number, number]> = [
+      [7, -1, 0.45, -1],
+      [2, 1, 0.85, -1],
+      [-4, 1, 1.75, -1],
+      [-9, 0, 2.45, -1],
+      [8, 1, -0.5, 1],
+      [1, -1, -0.95, 1],
+      [-5, 0, -1.8, 1],
+      [-10, 1, -2.5, 1],
+    ];
+    for (let i = 0; i < legSpecs.length; i++) {
+      const [ox, oy, baseA, side] = legSpecs[i];
+      const step = lunging
+        ? -0.22 * side
+        : Math.sin(sp.phase * 2.4 + i * 1.45) * (windingUp ? 0.08 : 0.24);
+      const a1 = baseA + step;
+      const a2 = baseA + step * 1.6 + side * 0.12;
+      const kneeX = ox + Math.cos(a1) * 14.5;
+      const kneeY = oy - Math.sin(a1) * 14.5;
+      const footX = ox + Math.cos(a2) * 23;
+      const footY = oy - Math.sin(a2) * 23;
+
+      ctx.strokeStyle = '#3b0714';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.lineTo(footX, footY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#9f1239';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.stroke();
+
+      // Pale bone claw gripping flesh wall
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.arc(footX, footY, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Gnarled, asymmetrical MeatCanyon fleshy tumor core (no neat head/abdomen segments)
+    const tumorLobes: ReadonlyArray<readonly [number, number, number, number, number, string]> = [
+      [-1, 0, 13.5, 10.5, 0.15, '#7f1d3a'],
+      [5.5, -1.5, 8.8, 7.6, -0.2, '#9f1239'],
+      [-5.5, 2.5, 8.4, 7.2, 0.4, '#881337'],
+      [1.5, 4.5, 7.5, 6.0, -0.3, '#be123c'],
+      [0.5, -4.5, 8.0, 5.8, 0.25, '#be123c'],
+    ];
+    for (const [lx, ly, rx, ry, rot, color] of tumorLobes) {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#2e0210';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Multiple independently pulsating bulbous yellow pus sacs erupting around the tumor
+    const sacCluster: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+      [-9.5, -5.5, 7.6, 6.2, -0.38, 0.0],
+      [-8.5, 6.2, 6.8, 5.8, 0.48, 1.4],
+      [-13.2, 0.4, 5.5, 6.5, 0.08, 2.7],
+      [1.8, -8.2, 5.2, 4.3, 0.28, 3.9],
+      [4.2, 7.6, 4.5, 3.8, -0.22, 5.1],
+    ];
+    const sacSpeed = windingUp ? 28 : sp.wallAlerted ? 11 : 5;
+    const sacAmp = windingUp ? 0.22 : 0.12;
+    for (const [bx, by, rx, ry, rot, pOff] of sacCluster) {
+      const sacPulse = 1 + Math.sin(t * sacSpeed + pOff) * sacAmp;
+      const prx = rx * sacPulse;
+      const pry = ry * sacPulse;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(rot);
+
+      const sacGrad = ctx.createRadialGradient(-prx * 0.2, -pry * 0.2, 1, 0, 0, Math.max(prx, pry) + 1);
+      sacGrad.addColorStop(0, '#fef9c3');
+      sacGrad.addColorStop(0.55, '#eab308');
+      sacGrad.addColorStop(1, '#854d0e');
+      ctx.fillStyle = sacGrad;
+      ctx.strokeStyle = '#422006';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, prx, pry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Thin capillary veins + glossy pus shine
+      ctx.strokeStyle = 'rgba(159, 18, 57, 0.65)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-prx * 0.7, -pry * 0.2);
+      ctx.quadraticCurveTo(0, -pry * 0.55, prx * 0.75, 0);
+      ctx.moveTo(-prx * 0.5, pry * 0.35);
+      ctx.quadraticCurveTo(0, 0, prx * 0.6, pry * 0.45);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+      ctx.beginPath();
+      ctx.ellipse(-prx * 0.25, -pry * 0.32, prx * 0.36, pry * 0.22, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Tumor mass of asymmetrical bloodshot Flesh-Abyss eyes that blink, glance around & track Rick
+    const eyeSpecs: ReadonlyArray<readonly [number, number, number, number, number]> = [
+      [7.4, -2.0, 3.8, 2.9, -0.15],
+      [2.2, 1.8, 3.4, 2.6, 0.2],
+      [-2.2, -3.5, 2.8, 2.2, -0.3],
+      [10.4, 3.2, 2.5, 2.0, 0.25],
+      [-1.4, 5.2, 2.4, 1.9, -0.1],
+      [5.4, -6.2, 2.1, 1.7, 0.35],
+      [11.6, -3.4, 2.0, 1.6, -0.25],
+      [-6.0, 0.2, 2.4, 1.9, 0.15],
+      [6.2, 2.8, 1.9, 1.5, -0.2],
+    ];
+    const lookDx = pCx - sp.x;
+    const lookDy = pCy - sp.y;
+    const lookDist = Math.hypot(lookDx, lookDy);
+    const localLookAngle = Math.atan2(lookDy, lookDx) - angle;
+
+    for (let ei = 0; ei < eyeSpecs.length; ei++) {
+      const [ex, ey, rx, ry, eRot] = eyeSpecs[ei];
+      const seed = Math.round(sp.phase * 7) + ei * 37;
+      const blinkCycle = (t * 0.28 + seed * 0.19) % 1;
+      const blinkAmt =
+        blinkCycle > 0.92 ? Math.sin(((blinkCycle - 0.92) / 0.08) * Math.PI) : 0;
+      const openScaleY = blinded ? 0.22 : Math.max(0.1, 1 - blinkAmt * 0.92);
+
+      const gazePhase = (t * 0.78 + ei * 0.83) % 4;
+      let targetAngle = localLookAngle - eRot;
+      if (windingUp) {
+        // Locked dead onto Rick during wind-up swell
+        targetAngle = localLookAngle - eRot;
+      } else if (gazePhase > 2.45 && gazePhase < 3.25) {
+        // Abrupt uncanny darting glance sideways
+        targetAngle += (ei % 2 === 0 ? 1 : -1) * 1.45 + Math.floor(t * 3.5 + ei) * 0.45;
+      } else if (gazePhase >= 3.25 || !sp.wallAlerted) {
+        // Slow nervous wandering sweep across the tunnel
+        targetAngle = Math.sin(t * 1.9 + ei * 1.7) * 2.3;
+      }
+
+      const twitchX = Math.sin(t * 19 + ei * 3.1) * 0.22;
+      const twitchY = Math.cos(t * 15 + ei * 2.3) * 0.18;
+      const pull = windingUp ? 0.95 : gazePhase <= 2.45 && sp.wallAlerted ? Math.min(1, lookDist / 90) : 0.8;
+      const pxRel = Math.cos(targetAngle) * (rx * 0.36) * pull + twitchX;
+      const pyRel = Math.sin(targetAngle) * (ry * 0.34) * pull + twitchY;
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(eRot);
+
+      // Dark wrinkled fleshy eyelid socket
+      ctx.fillStyle = '#3b0714';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx + 1.1, ry + 1.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Clipped blinking eyeball aperture
+      ctx.save();
+      ctx.scale(1, openScaleY);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Jaundiced off-white sclera + bloodshot inner rim (matching Flesh Abyss wall eyes)
+      ctx.fillStyle = blinded ? '#fdba74' : '#fef3c7';
+      ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+      const rimShade = ctx.createRadialGradient(0, 0, rx * 0.35, 0, 0, rx);
+      rimShade.addColorStop(0, 'rgba(220, 38, 38, 0)');
+      rimShade.addColorStop(1, 'rgba(153, 27, 27, 0.48)');
+      ctx.fillStyle = rimShade;
+      ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+
+      // Tiny bloodshot capillary veins
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.72)';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(-rx, -0.4);
+      ctx.lineTo(-rx * 0.5, -0.2);
+      ctx.moveTo(rx, 0.5);
+      ctx.lineTo(rx * 0.48, 0.2);
+      ctx.stroke();
+
+      // Blood-crimson or jaundiced-amber iris + tight dilating pupil + wet glint
+      const irisR = Math.max(0.95, ry * 0.56);
+      ctx.fillStyle = ei % 3 === 0 ? '#a16207' : '#991b1b';
+      ctx.beginPath();
+      ctx.arc(pxRel, pyRel, irisR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#450a0a';
+      ctx.lineWidth = 0.45;
+      ctx.stroke();
+
+      const dilate = Math.max(0.45, irisR * (0.42 + Math.sin(t * 4.5 + ei) * 0.1));
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(pxRel, pyRel, dilate, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(pxRel - irisR * 0.35, pyRel - irisR * 0.35, Math.max(0.35, irisR * 0.24), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Thick fleshy eyelid rim
+      ctx.strokeStyle = '#881337';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry * openScaleY, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    if (blinded) {
+      for (let sIdx = 0; sIdx < 3; sIdx++) {
+        const ang = t * 6.8 + (sIdx * Math.PI * 2) / 3;
+        ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 12, -20 + Math.sin(ang) * 3, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (sp.wallAlerted && !lunging) {
+      ctx.fillStyle = windingUp ? '#fde047' : '#fbbf24';
+      ctx.strokeStyle = '#422006';
+      ctx.lineWidth = 2.4;
+      ctx.font = 'bold 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      const bob = Math.abs(Math.sin(t * 14)) * 2.5;
+      ctx.strokeText(windingUp ? '!!' : '!', 0, -21 - bob);
+      ctx.fillText(windingUp ? '!!' : '!', 0, -21 - bob);
+    }
+
+    ctx.restore();
+  }
+}
+
+export function drawGasClouds(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.gasClouds.length === 0) return;
+  const t = state.time;
+
+  for (const cloud of state.gasClouds) {
+    const sx = cloud.x - state.cameraX;
+    const sy = cloud.y - state.cameraY;
+    const lifeFrac = Math.max(0, cloud.timer / cloud.duration);
+    const fadeIn = Math.min(1, (cloud.duration - cloud.timer) / 0.14);
+    const alpha = Math.min(1, lifeFrac / 0.5) * fadeIn;
+    const expand = 0.88 + (1 - lifeFrac) * 0.22;
+    const r = cloud.radius * expand;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx, sy);
+
+    const fog = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
+    fog.addColorStop(0, 'rgba(234, 179, 8, 0.34)');
+    fog.addColorStop(0.55, 'rgba(132, 204, 22, 0.22)');
+    fog.addColorStop(0.85, 'rgba(24, 24, 27, 0.2)');
+    fog.addColorStop(1, 'rgba(24, 24, 27, 0)');
+    ctx.fillStyle = fog;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Churning yellow-acid & tar-soot toxic cloud lobes
+    for (let i = 0; i < 6; i++) {
+      const ang = t * (i % 2 === 0 ? 0.9 : -0.75) + (i * Math.PI) / 3;
+      const dist = r * (0.34 + (i % 3) * 0.13);
+      const px = Math.cos(ang) * dist;
+      const py = Math.sin(ang) * dist * 0.82;
+      const puffR = r * (0.28 + Math.sin(t * 4 + i) * 0.04);
+      ctx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(250, 204, 21, 0.22)'
+          : i % 3 === 1
+          ? 'rgba(132, 204, 22, 0.2)'
+          : 'rgba(24, 24, 27, 0.24)';
+      ctx.beginPath();
+      ctx.arc(px, py, puffR, 0, Math.PI * 2);
       ctx.fill();
     }
 

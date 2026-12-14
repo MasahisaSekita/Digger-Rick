@@ -287,6 +287,22 @@ export function launchFlare(s: EngineState, originX: number, originY: number, an
     }
   }
 
+  let bestBileSpider: (typeof s.critters)[number] | undefined;
+  if (!bestWorm) {
+    let bestSpiderScore = Infinity;
+    for (const cr of s.critters) {
+      if (cr.kind !== 'bile_spider' || cr.squishedTimer !== undefined) continue;
+      const dist = Math.hypot(cr.x - originX, cr.y - originY);
+      if (dist > TILE_SIZE * 8.5) continue;
+      if (!cr.wallAlerted && dist > mobDist) continue;
+      const score = cr.wallAlerted ? dist * 0.65 : dist;
+      if (score < bestSpiderScore) {
+        bestSpiderScore = score;
+        bestBileSpider = cr;
+      }
+    }
+  }
+
   s.activeFlares.push({
     startX: originX,
     startY: originY,
@@ -295,7 +311,11 @@ export function launchFlare(s: EngineState, originX: number, originY: number, an
     timer: 0,
     duration: 0.38,
     arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
-    ...(bestWorm ? { targetWorm: bestWorm, targetX: bestWorm.x, targetY: bestWorm.y } : {}),
+    ...(bestWorm
+      ? { targetWorm: bestWorm, targetX: bestWorm.x, targetY: bestWorm.y }
+      : bestBileSpider
+      ? { targetCritter: bestBileSpider, targetX: bestBileSpider.x, targetY: bestBileSpider.y }
+      : {}),
   });
 }
 
@@ -331,19 +351,28 @@ export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number,
 
   for (const cr of s.critters) {
     if (
-      (cr.kind !== 'lizard_security' && cr.kind !== 'clockwork_spider') ||
+      (cr.kind !== 'lizard_security' &&
+        cr.kind !== 'clockwork_spider' &&
+        cr.kind !== 'bile_spider') ||
       cr.squishedTimer !== undefined
     ) {
       continue;
     }
-    if (Math.hypot(cr.x - rickX, cr.y - 18 - rickY) > FLARE_CREATURE_BLIND_RADIUS_PX) {
+    const crCy = cr.kind === 'bile_spider' ? cr.y : cr.y - 18;
+    if (Math.hypot(cr.x - rickX, crCy - rickY) > FLARE_CREATURE_BLIND_RADIUS_PX) {
       continue;
     }
     cr.blindTimer = FLARE_BLIND_DURATION;
     cr.alertTimer = undefined;
     cr.alertMaxTimer = undefined;
-    cr.aimAngle = undefined;
-    spawnParticles(s, cr.x, cr.y - 24, '#fde047', 8);
-    addFloatingText(s, cr.x, cr.y - 44, 'BLINDED!', '#fb923c');
+    cr.lungeWindupTimer = undefined;
+    cr.lungeTimer = undefined;
+    if (cr.kind !== 'bile_spider') {
+      cr.aimAngle = undefined;
+    } else {
+      cr.wallAlerted = false;
+    }
+    spawnParticles(s, cr.x, crCy, '#fde047', 8);
+    addFloatingText(s, cr.x, crCy - 24, 'BLINDED!', '#fb923c');
   }
 }
