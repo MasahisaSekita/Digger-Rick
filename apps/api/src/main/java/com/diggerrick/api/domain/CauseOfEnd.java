@@ -13,6 +13,7 @@ public enum CauseOfEnd {
   FALLING_RUBBLE("falling_rubble"),
   DIGWORM("digworm"),
   LIZARD_SHOT("lizard_shot"),
+  SPIDER_SHOCK("spider_shock"),
   ESCAPED("escaped");
 
   private final String wireValue;
