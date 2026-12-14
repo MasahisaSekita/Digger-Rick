@@ -1,6 +1,7 @@
 package com.diggerrick.api.service;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -298,5 +299,37 @@ class RunPlausibilityValidatorTest {
             token);
 
     assertDoesNotThrow(() -> validator.validateOrThrow(escapedBoosted, "usr_1", now));
+  }
+
+  @Test
+  void acceptsNewMonsterDeathCauses() {
+    assertEquals(CauseOfEnd.DIGWORM, CauseOfEnd.fromWire("digworm"));
+    assertEquals(CauseOfEnd.LIZARD_SHOT, CauseOfEnd.fromWire("lizard_shot"));
+    assertEquals("digworm", CauseOfEnd.DIGWORM.wireValue());
+    assertEquals("lizard_shot", CauseOfEnd.LIZARD_SHOT.wireValue());
+
+    Instant now = Instant.now();
+    String token = tokenService.issueRunToken("run-worm-1", "usr_1", now.minusSeconds(120));
+    RunSubmissionRequest wormRun =
+        new RunSubmissionRequest(
+            "run-worm-1",
+            520,
+            100.0,
+            240,
+            8,
+            18_000,
+            7,
+            false,
+            2,
+            15.0,
+            10.0,
+            60.0,
+            StratumId.INFERNAL_CORE,
+            CauseOfEnd.DIGWORM,
+            null,
+            now.minusSeconds(1).toString(),
+            "2026-12-14",
+            token);
+    assertDoesNotThrow(() -> validator.validateOrThrow(wormRun, "usr_1", now));
   }
 }

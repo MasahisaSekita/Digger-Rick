@@ -20,17 +20,28 @@ export function updateEffects(s: EngineState, ops: EngineOps, dt: number): void 
     }
   }
 
-  // Update flying flare projectiles homing toward the light source
+  // Update flying flare projectiles homing toward the nearest worm or gangster light source
   for (let i = s.activeFlares.length - 1; i >= 0; i--) {
     const flare = s.activeFlares[i];
     flare.timer += dt;
     const p = Math.min(1, flare.timer / flare.duration);
     const eased = 1 - Math.pow(1 - p, 2);
 
-    const targetX = s.mobAlerted ? s.spotlightX : PLAYFIELD_WIDTH / 2 - 140;
-    const targetY = s.mobAlerted
-      ? Math.max(SURFACE_GROUND_ROW * TILE_SIZE, Math.max(s.cameraY + 12, s.collapseY + 4))
-      : SURFACE_GROUND_ROW * TILE_SIZE - 34;
+    let targetX: number;
+    let targetY: number;
+    if (flare.targetWorm) {
+      if (s.digworms.includes(flare.targetWorm)) {
+        flare.targetX = flare.targetWorm.x;
+        flare.targetY = flare.targetWorm.y;
+      }
+      targetX = flare.targetX ?? flare.startX;
+      targetY = flare.targetY ?? flare.startY;
+    } else {
+      targetX = s.mobAlerted ? s.spotlightX : PLAYFIELD_WIDTH / 2 - 140;
+      targetY = s.mobAlerted
+        ? Math.max(SURFACE_GROUND_ROW * TILE_SIZE, Math.max(s.cameraY + 12, s.collapseY + 4))
+        : SURFACE_GROUND_ROW * TILE_SIZE - 34;
+    }
 
     flare.x =
       flare.startX +
@@ -185,7 +196,7 @@ export function updateDeathSequence(s: EngineState, ops: EngineOps, dt: number):
     death.hatVy += 720 * dt;
     death.hatOffsetY += death.hatVy * dt;
     death.hatRot += 9 * dt;
-  } else if (death.cause === 'bobbit_worm') {
+  } else if (death.cause === 'digworm') {
     death.hatVy += 700 * dt;
     death.hatOffsetY += death.hatVy * dt;
     death.hatRot += 10 * dt;

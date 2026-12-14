@@ -55,7 +55,7 @@ import {
   quantize4WayDirection,
   spawnParticles,
 } from './state';
-import { isPointNearBobbitWorm, killBobbitWorm } from './worms';
+import { isPointNearDigworm, killDigworm } from './worms';
 
 export function updateKeyboardAimAngle(s: EngineState): void {
   const moveDir = (s.controls.right ? 1 : 0) - (s.controls.left ? 1 : 0);
@@ -284,12 +284,12 @@ export function carveBrushAt(s: EngineState, ops: EngineOps, brushX: number,
   const aimCos = Math.cos(aimAngle);
   const aimSin = Math.sin(aimAngle);
 
-  // Check if Rick's shovel/drill strike hits any Bobbit Worm in range
-  for (let wi = s.bobbitWorms.length - 1; wi >= 0; wi--) {
-    const worm = s.bobbitWorms[wi];
-    if (isPointNearBobbitWorm(worm, brushX, brushY, radius + 8)) {
+  // Check if Rick's shovel/drill strike hits any Digworm in range
+  for (let wi = s.digworms.length - 1; wi >= 0; wi--) {
+    const worm = s.digworms[wi];
+    if (isPointNearDigworm(worm, brushX, brushY, radius + 8)) {
       if (isFullImmortal(s)) {
-        killBobbitWorm(
+        killDigworm(
           s,
           ops,
           worm,

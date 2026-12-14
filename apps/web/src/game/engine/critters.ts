@@ -83,6 +83,9 @@ export function populateCrittersForRows(s: EngineState, startRow: number, endRow
             speed: lizardKind === 'lizard_security' ? 40 : 28,
             phase: Math.random() * Math.PI * 2,
             squishColor: '#22c55e',
+            ...(lizardKind === 'lizard_security' && s.flareBlindTimer > 0
+              ? { blindTimer: s.flareBlindTimer }
+              : {}),
           });
         }
       }
@@ -464,9 +467,17 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
         cr.panicTimer = Math.max(0, cr.panicTimer - dt);
       }
     } else if (cr.kind === 'lizard_security') {
+      if (cr.blindTimer !== undefined && cr.blindTimer > 0) {
+        cr.blindTimer = Math.max(0, cr.blindTimer - dt);
+        if (cr.blindTimer === 0) cr.blindTimer = undefined;
+        cr.alertTimer = undefined;
+        cr.alertMaxTimer = undefined;
+        cr.aimAngle = undefined;
+      }
       if (cr.shotCooldown !== undefined && cr.shotCooldown > 0) {
         cr.shotCooldown = Math.max(0, cr.shotCooldown - dt);
       }
+      const isBlinded = (cr.blindTimer ?? 0) > 0;
       const gunX = cr.x + cr.dir * 8;
       const gunY = cr.y - 22;
       const dyToPlayer = pCy - gunY;
@@ -476,9 +487,9 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
       const inSightBox =
         distToPlayer <= LIZARD_SIGHT_RANGE_PX && Math.abs(dyToPlayer) <= TILE_SIZE * 2.5;
       const clearSight =
-        inSightBox && hasClearLineOfSight(s.rows, gunX, gunY, pCx, pCy);
+        !isBlinded && inSightBox && hasClearLineOfSight(s.rows, gunX, gunY, pCx, pCy);
 
-      if (cr.alertTimer !== undefined && cr.alertTimer > 0) {
+      if (!isBlinded && cr.alertTimer !== undefined && cr.alertTimer > 0) {
         holdingPositionToShoot = true;
         cr.dir = dxToPlayer >= 0 ? 1 : -1;
         cr.alertTimer = Math.max(0, cr.alertTimer - dt);
@@ -512,7 +523,7 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
           cr.alertMaxTimer = undefined;
           cr.shotCooldown = LIZARD_SHOT_COOLDOWN_SEC;
         }
-      } else if ((cr.shotCooldown ?? 0) <= 0 && facingPlayer && clearSight) {
+      } else if (!isBlinded && (cr.shotCooldown ?? 0) <= 0 && facingPlayer && clearSight) {
         holdingPositionToShoot = true;
         cr.dir = dxToPlayer >= 0 ? 1 : -1;
         cr.alertMaxTimer = LIZARD_ALERT_WINDUP_SEC;
@@ -524,7 +535,14 @@ export function updateCritters(s: EngineState, ops: EngineOps, dt: number, playe
     }
 
     const isPanicking = (cr.panicTimer ?? 0) > 0;
-    const moveSpeed = holdingPositionToShoot ? 0 : isPanicking ? cr.speed * 2.35 : cr.speed;
+    const isLizardBlinded = cr.kind === 'lizard_security' && (cr.blindTimer ?? 0) > 0;
+    const moveSpeed = holdingPositionToShoot
+      ? 0
+      : isLizardBlinded
+      ? cr.speed * 0.55
+      : isPanicking
+      ? cr.speed * 2.35
+      : cr.speed;
 
     // Sub-stepped horizontal scuttling using leading-edge box against solid & buried blocks
     const totalDx = cr.dir * moveSpeed * dt;

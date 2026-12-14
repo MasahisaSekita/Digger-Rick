@@ -212,14 +212,14 @@ export function DeathIllustration({ cause }: DeathIllustrationProps) {
           </g>
         )}
 
-        {cause === 'bobbit_worm' && (
+        {cause === 'digworm' && (
           <g>
             {/* Subterranean burrow rim & flying dirt clods */}
             <ellipse cx="86" cy="96" rx="44" ry="12" fill="#291a11" stroke="#573926" strokeWidth="2" />
             <circle cx="52" cy="70" r="3" fill="#a8a29e" />
             <circle cx="128" cy="64" r="3.5" fill="#78716c" />
             <circle cx="62" cy="52" r="2.2" fill="#d6d3d1" />
-            {/* Segmented iridescent Bobbit Worm bursting upward */}
+            {/* Segmented iridescent Digworm bursting upward */}
             <path
               d="M72 96 Q84 72 98 54"
               stroke="#881337"

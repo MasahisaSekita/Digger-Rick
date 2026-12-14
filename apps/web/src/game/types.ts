@@ -167,7 +167,7 @@ export type CauseOfEnd =
   | 'dynamite'
   | 'tar_fire'
   | 'falling_rubble'
-  | 'bobbit_worm'
+  | 'digworm'
   | 'lizard_shot'
   | 'escaped';
 
@@ -382,14 +382,15 @@ export interface Critter {
   alertMaxTimer?: number;
   aimAngle?: number;
   shotCooldown?: number;
+  blindTimer?: number;
 }
 
-export interface BobbitSegment {
+export interface DigwormSegment {
   x: number;
   y: number;
 }
 
-export interface BobbitWorm {
+export interface Digworm {
   x: number;
   y: number;
   vx: number;
@@ -400,9 +401,10 @@ export interface BobbitWorm {
   alerted: boolean;
   alertFlashTimer: number;
   jawSnapTimer: number;
+  blindTimer: number;
   digSoundCooldown: number;
   clangCooldown: number;
-  segments: BobbitSegment[];
+  segments: DigwormSegment[];
 }
 
 export interface LizardProjectile {
@@ -468,6 +470,9 @@ export interface FlareProjectile {
   timer: number;
   duration: number;
   arcOffset: number;
+  targetWorm?: Digworm;
+  targetX?: number;
+  targetY?: number;
 }
 
 export interface FlareBurst {
@@ -539,7 +544,7 @@ export interface RenderState {
   fallingRubble: FallingRubble[];
   fallingPickups: FallingPickup[];
   critters: Critter[];
-  bobbitWorms: BobbitWorm[];
+  digworms: Digworm[];
   lizardProjectiles: LizardProjectile[];
   nearEscapeHatch: boolean;
   depthMeters: number;

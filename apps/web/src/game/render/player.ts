@@ -99,8 +99,8 @@ export function drawPlayer(
       handsUp = true;
       drawHat = false;
       drawShovel = false;
-    } else if (death.cause === 'bobbit_worm') {
-      // Snatched by Bobbit Worm: startled flail & crimson shake
+    } else if (death.cause === 'digworm') {
+      // Snatched by Digworm: startled flail & crimson shake
       ctx.translate(Math.sin(t * 50) * 2.5, Math.sin(t * 36) * 2);
       handsUp = true;
       headTint = '#fda4af';
@@ -750,8 +750,8 @@ export function drawDeathOverlayEffects(
       ctx.lineTo(px + 8, py - 18);
       ctx.stroke();
     }
-  } else if (death.cause === 'bobbit_worm') {
-    // Snapping ivory-gold Bobbit mandibles clamping around Rick
+  } else if (death.cause === 'digworm') {
+    // Snapping ivory-gold Digworm mandibles clamping around Rick
     const clamp = Math.min(1, t / 0.25);
     const jawAngle = (1 - clamp) * 0.55 + 0.08;
     ctx.save();

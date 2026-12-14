@@ -56,7 +56,7 @@ const ALL_CAUSES: readonly CauseOfEnd[] = [
   'cave_in',
   'steam_pipe',
   'falling_rubble',
-  'bobbit_worm',
+  'digworm',
   'lizard_shot',
   'escaped',
 ];
@@ -86,7 +86,7 @@ export const DEATH_CAUSE_META: ReadonlyArray<{
   { cause: 'cave_in', label: 'Hit Squad', shortLabel: 'Hit Squad', color: '#f97316' },
   { cause: 'steam_pipe', label: 'Steam Pipe', shortLabel: 'Steam', color: '#38bdf8' },
   { cause: 'falling_rubble', label: 'Falling Gravel', shortLabel: 'Gravel', color: '#94a3b8' },
-  { cause: 'bobbit_worm', label: 'Bobbit Worm', shortLabel: 'Bobbit Worm', color: '#f43f5e' },
+  { cause: 'digworm', label: 'Digworm', shortLabel: 'Digworm', color: '#f43f5e' },
   { cause: 'lizard_shot', label: 'Lizard Blaster', shortLabel: 'Lizard Shot', color: '#22c55e' },
 ];
 
@@ -116,7 +116,7 @@ export function createEmptyCauseMap(): Record<CauseOfEnd, number> {
     cave_in: 0,
     steam_pipe: 0,
     falling_rubble: 0,
-    bobbit_worm: 0,
+    digworm: 0,
     lizard_shot: 0,
     escaped: 0,
   };
@@ -189,7 +189,7 @@ function isDeathCause(cause: unknown): cause is Exclude<CauseOfEnd, 'escaped'> {
     cause === 'cave_in' ||
     cause === 'steam_pipe' ||
     cause === 'falling_rubble' ||
-    cause === 'bobbit_worm' ||
+    cause === 'digworm' ||
     cause === 'lizard_shot'
   );
 }

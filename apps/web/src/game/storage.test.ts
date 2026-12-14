@@ -311,7 +311,7 @@ describe('Guest storage', () => {
         cave_in: 0,
         steam_pipe: 0,
         falling_rubble: 0,
-        bobbit_worm: 0,
+        digworm: 0,
         lizard_shot: 0,
         escaped: 1,
       },
@@ -323,7 +323,7 @@ describe('Guest storage', () => {
         cave_in: 0,
         steam_pipe: 0,
         falling_rubble: 0,
-        bobbit_worm: 0,
+        digworm: 0,
         lizard_shot: 0,
         escaped: 210,
       },
@@ -396,7 +396,7 @@ describe('Guest storage', () => {
     expect(record.recentRuns).toHaveLength(2);
   });
 
-  it('tracks bobbit_worm and lizard_shot death causes in profile stats and DEATH_CAUSE_META', () => {
+  it('tracks digworm and lizard_shot death causes in profile stats and DEATH_CAUSE_META', () => {
     saveGuestRun({
       id: 'run-worm',
       depthMeters: 520,
@@ -408,7 +408,7 @@ describe('Guest storage', () => {
       escaped: false,
       checkpointsReached: 2,
       endStratum: 'infernal_core',
-      causeOfEnd: 'bobbit_worm',
+      causeOfEnd: 'digworm',
       playedAt: '2026-12-14T08:00:00.000Z',
     });
     saveGuestRun({
@@ -427,12 +427,12 @@ describe('Guest storage', () => {
     });
 
     const profile = loadGuestProfile();
-    expect(profile.causeCounts.bobbit_worm).toBe(1);
-    expect(profile.depthByCause.bobbit_worm).toBe(520);
+    expect(profile.causeCounts.digworm).toBe(1);
+    expect(profile.depthByCause.digworm).toBe(520);
     expect(profile.causeCounts.lizard_shot).toBe(1);
     expect(profile.depthByCause.lizard_shot).toBe(690);
-    expect(profile.deathLog.map((d) => d.cause)).toEqual(['lizard_shot', 'bobbit_worm']);
-    expect(DEATH_CAUSE_META.some((m) => m.cause === 'bobbit_worm')).toBe(true);
+    expect(profile.deathLog.map((d) => d.cause)).toEqual(['lizard_shot', 'digworm']);
+    expect(DEATH_CAUSE_META.some((m) => m.cause === 'digworm')).toBe(true);
     expect(DEATH_CAUSE_META.some((m) => m.cause === 'lizard_shot')).toBe(true);
   });
 });

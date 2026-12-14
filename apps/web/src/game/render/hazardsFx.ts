@@ -1066,11 +1066,26 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
 
       case 'lizard_security': {
         const panicking = (cr.panicTimer ?? 0) > 0;
-        const alerting = (cr.alertTimer ?? 0) > 0;
+        const blinded = (cr.blindTimer ?? 0) > 0;
+        const alerting = !blinded && (cr.alertTimer ?? 0) > 0;
         if (panicking) ctx.translate(Math.sin(t * 48 + cr.phase) * 0.85, 0);
         drawLizardSecuritySprite(ctx, 0, 0, t, cr.phase, cr.phase);
         if (panicking) drawLizardPanicSweat(ctx, t, cr.phase);
-        if (alerting) {
+        if (blinded) {
+          // Orbiting dizzy flare stars above visor while blinded
+          ctx.save();
+          ctx.scale(cr.dir, 1);
+          for (let sIdx = 0; sIdx < 3; sIdx++) {
+            const ang = t * 6.5 + (sIdx * Math.PI * 2) / 3;
+            const starX = Math.cos(ang) * 9;
+            const starY = -44 + Math.sin(ang) * 2.5;
+            ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+            ctx.beginPath();
+            ctx.arc(starX, starY, 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else if (alerting) {
           // Red alert visor glint & exclamation badge
           ctx.fillStyle = Math.sin(t * 28) > 0 ? '#f43f5e' : '#fbbf24';
           ctx.fillRect(1, -37.2, 7.5, 3);
@@ -1163,8 +1178,8 @@ function drawLizardPanicSweat(ctx: CanvasRenderingContext2D, time: number, seed:
   ctx.fillText('!', 2, -45 - Math.abs(Math.sin(time * 12)) * 2.5);
 }
 
-export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderState): void {
-  if (state.bobbitWorms.length === 0) return;
+export function drawDigworms(ctx: CanvasRenderingContext2D, state: RenderState): void {
+  if (state.digworms.length === 0) return;
   const vh = state.viewHeight || getViewHeight(ctx);
   const minY = state.cameraY - 140;
   const maxY = state.cameraY + vh + 140;
@@ -1172,7 +1187,7 @@ export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderStat
   const maxX = state.cameraX + CANVAS_WIDTH + 140;
   const t = state.time;
 
-  for (const worm of state.bobbitWorms) {
+  for (const worm of state.digworms) {
     if (worm.y < minY || worm.y > maxY || worm.x < minX || worm.x > maxX) continue;
 
     // 1. Subtle high-visibility subterranean burrow glow & rumble ring around the head
@@ -1190,7 +1205,7 @@ export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderStat
     ctx.arc(hx, hy, glowRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Draw segmented Bobbit body from tail up to head so plates overlap forward naturally
+    // 2. Draw segmented Digworm body from tail up to head so plates overlap forward naturally
     const segCount = worm.segments.length;
     for (let i = segCount - 1; i >= 0; i--) {
       const seg = worm.segments[i];
@@ -1210,7 +1225,7 @@ export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderStat
       ctx.translate(px, py);
       ctx.rotate(segAngle);
 
-      // Spiky parapodia bristles along both flanks (signature Bobbit worm silhouette)
+      // Spiky parapodia bristles along both flanks (signature Digworm silhouette)
       ctx.strokeStyle = i % 2 === 0 ? '#fda4af' : '#5eead4';
       ctx.lineWidth = 1.8 * taper;
       ctx.lineCap = 'round';
@@ -1246,12 +1261,12 @@ export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderStat
       ctx.restore();
     }
 
-    // 3. Armored Bobbit head, 5 sensory antennae, glowing eyes & snapping scissor-mandibles
+    // 3. Armored Digworm head, 5 sensory antennae, glowing eyes & snapping scissor-mandibles
     ctx.save();
     ctx.translate(hx, hy);
     ctx.rotate(worm.angle);
 
-    // 5 spiky Bobbit worm sensory antennae fanning from snout
+    // 5 spiky Digworm sensory antennae fanning from snout
     ctx.strokeStyle = '#fecdd3';
     ctx.lineWidth = 1.8;
     ctx.lineCap = 'round';
@@ -1299,22 +1314,45 @@ export function drawBobbitWorms(ctx: CanvasRenderingContext2D, state: RenderStat
     ctx.fill();
     ctx.stroke();
 
-    // Glowing predator eyes
-    const eyeColor = worm.alerted ? '#fde047' : '#fb7185';
-    ctx.fillStyle = eyeColor;
-    ctx.beginPath();
-    ctx.arc(5, -5.2, 2.7, 0, Math.PI * 2);
-    ctx.arc(5, 5.2, 2.7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#09090b';
-    ctx.beginPath();
-    ctx.arc(5.8, -5.2, 1.1, 0, Math.PI * 2);
-    ctx.arc(5.8, 5.2, 1.1, 0, Math.PI * 2);
-    ctx.fill();
+    // Glowing predator eyes (or dizzy X-eyes while flare-blinded)
+    if (worm.blindTimer > 0) {
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 1.8;
+      for (const ey of [-5.2, 5.2]) {
+        ctx.beginPath();
+        ctx.moveTo(3.2, ey - 2.2);
+        ctx.lineTo(7, ey + 2.2);
+        ctx.moveTo(7, ey - 2.2);
+        ctx.lineTo(3.2, ey + 2.2);
+        ctx.stroke();
+      }
+    } else {
+      const eyeColor = worm.alerted ? '#fde047' : '#fb7185';
+      ctx.fillStyle = eyeColor;
+      ctx.beginPath();
+      ctx.arc(5, -5.2, 2.7, 0, Math.PI * 2);
+      ctx.arc(5, 5.2, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(5.8, -5.2, 1.1, 0, Math.PI * 2);
+      ctx.arc(5.8, 5.2, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
 
-    if (worm.alertFlashTimer > 0) {
+    if (worm.blindTimer > 0) {
+      for (let sIdx = 0; sIdx < 3; sIdx++) {
+        const ang = t * 6.5 + (sIdx * Math.PI * 2) / 3;
+        const starX = hx + Math.cos(ang) * 14;
+        const starY = hy - 18 + Math.sin(ang) * 4;
+        ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(starX, starY, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (worm.alertFlashTimer > 0) {
       ctx.save();
       ctx.fillStyle = '#fde047';
       ctx.strokeStyle = '#4c0519';

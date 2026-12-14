@@ -15,7 +15,7 @@ import {
   TILE_SIZE,
 } from '../constants';
 import { castSpotlightRayY, findTopDugOpeningSpan } from '../generator';
-import type { MobBarkTone } from '../types';
+import type { Digworm, MobBarkTone } from '../types';
 import {
   type EngineOps,
   type EngineState,
@@ -264,6 +264,27 @@ export function launchFlare(s: EngineState, originX: number, originY: number, an
   s.suspicion = 0;
   soundFx.playPickup('flare');
   addFloatingText(s, originX, originY - 12, announcement, '#fb923c');
+
+  const mobTargetX = s.mobAlerted ? s.spotlightX : PLAYFIELD_WIDTH / 2 - 140;
+  const mobTargetY = s.mobAlerted
+    ? Math.max(SURFACE_GROUND_ROW * TILE_SIZE, Math.max(s.cameraY + 12, s.collapseY + 4))
+    : SURFACE_GROUND_ROW * TILE_SIZE - 34;
+  const mobDist = Math.hypot(mobTargetX - originX, mobTargetY - originY);
+
+  let bestWorm: Digworm | undefined;
+  let bestScore = Infinity;
+  for (const w of s.digworms) {
+    const dist = Math.hypot(w.x - originX, w.y - originY);
+    if (dist > TILE_SIZE * 8.5) continue;
+    // Prefer alerted/chasing worms and closer worms; travel to worm if alerted or closer than mobsters
+    if (!w.alerted && dist > mobDist) continue;
+    const score = w.alerted ? dist * 0.65 : dist;
+    if (score < bestScore) {
+      bestScore = score;
+      bestWorm = w;
+    }
+  }
+
   s.activeFlares.push({
     startX: originX,
     startY: originY,
@@ -272,6 +293,7 @@ export function launchFlare(s: EngineState, originX: number, originY: number, an
     timer: 0,
     duration: 0.38,
     arcOffset: (Math.random() < 0.5 ? -1 : 1) * 26,
+    ...(bestWorm ? { targetWorm: bestWorm, targetX: bestWorm.x, targetY: bestWorm.y } : {}),
   });
 }
 
@@ -288,5 +310,31 @@ export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number,
 
   if (s.mobAlerted) {
     triggerMobBark(s, 'blinded', 'blinded', 3.4, true);
+  }
+
+  // Blind ALL Digworms and ALL Lizard Security guards
+  const viewTop = s.cameraY - 80;
+  const viewBot = s.cameraY + s.viewHeight + 80;
+
+  for (const worm of s.digworms) {
+    worm.blindTimer = FLARE_BLIND_DURATION;
+    worm.alerted = false;
+    worm.alertFlashTimer = 0;
+    if (worm.y >= viewTop && worm.y <= viewBot) {
+      spawnParticles(s, worm.x, worm.y, '#fde047', 10);
+      addFloatingText(s, worm.x, worm.y - 22, 'BLINDED!', '#fb923c');
+    }
+  }
+
+  for (const cr of s.critters) {
+    if (cr.kind !== 'lizard_security' || cr.squishedTimer !== undefined) continue;
+    cr.blindTimer = FLARE_BLIND_DURATION;
+    cr.alertTimer = undefined;
+    cr.alertMaxTimer = undefined;
+    cr.aimAngle = undefined;
+    if (cr.y >= viewTop && cr.y <= viewBot) {
+      spawnParticles(s, cr.x, cr.y - 24, '#fde047', 8);
+      addFloatingText(s, cr.x, cr.y - 44, 'BLINDED!', '#fb923c');
+    }
   }
 }

@@ -413,8 +413,8 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       "That's what happens when you tickle an unstable gravel pocket.",
     ],
   },
-  bobbit_worm: {
-    title: 'Snatched by a Bobbit Worm',
+  digworm: {
+    title: 'Snatched by a Digworm',
     quips: [
       'Ten feet of subterranean scissor jaws beats one rusty shovel.',
       'Pro tip: save your TNT, Bore Charges, or Enlightened drill for the big worms.',

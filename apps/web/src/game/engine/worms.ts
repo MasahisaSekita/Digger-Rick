@@ -10,7 +10,7 @@ import {
   TILE_SIZE,
 } from '../constants';
 import { carveSubMaskCircle, isBrushCarvableTile, isEarthTileType } from '../generator';
-import type { BobbitSegment, BobbitWorm, StratumId } from '../types';
+import type { Digworm, DigwormSegment, StratumId } from '../types';
 import {
   type EngineOps,
   type EngineState,
@@ -22,29 +22,29 @@ import {
   spawnParticles,
 } from './state';
 
-export const BOBBIT_SEGMENT_COUNT = 10;
-export const BOBBIT_SEGMENT_SPACING = 11.5;
-export const BOBBIT_DETECT_RANGE_PX = TILE_SIZE * 5.6;
-export const BOBBIT_CHASE_LOST_RANGE_PX = TILE_SIZE * 9.5;
-export const BOBBIT_MAX_ACTIVE = 14;
+export const DIGWORM_SEGMENT_COUNT = 10;
+export const DIGWORM_SEGMENT_SPACING = 11.5;
+export const DIGWORM_DETECT_RANGE_PX = TILE_SIZE * 5.6;
+export const DIGWORM_CHASE_LOST_RANGE_PX = TILE_SIZE * 9.5;
+export const DIGWORM_MAX_ACTIVE = 14;
 
-export function isBobbitWormEligibleStratum(
+export function isDigwormEligibleStratum(
   stratum: StratumId,
   depthMeters: number
 ): boolean {
   return depthMeters >= DEEP_CYCLE_START_DEPTH && stratum !== 'alien_station';
 }
 
-export function createBobbitWorm(
+export function createDigworm(
   x: number,
   y: number,
   angle = Math.random() < 0.5 ? 0 : Math.PI
-): BobbitWorm {
-  const segments: BobbitSegment[] = [];
-  for (let i = 1; i <= BOBBIT_SEGMENT_COUNT; i++) {
+): Digworm {
+  const segments: DigwormSegment[] = [];
+  for (let i = 1; i <= DIGWORM_SEGMENT_COUNT; i++) {
     segments.push({
-      x: x - Math.cos(angle) * i * BOBBIT_SEGMENT_SPACING,
-      y: y - Math.sin(angle) * i * BOBBIT_SEGMENT_SPACING,
+      x: x - Math.cos(angle) * i * DIGWORM_SEGMENT_SPACING,
+      y: y - Math.sin(angle) * i * DIGWORM_SEGMENT_SPACING,
     });
   }
   return {
@@ -53,18 +53,19 @@ export function createBobbitWorm(
     vx: 0,
     vy: 0,
     angle,
-    speed: 112 + Math.random() * 14,
+    speed: 134 + Math.random() * 16,
     phase: Math.random() * Math.PI * 2,
     alerted: false,
     alertFlashTimer: 0,
     jawSnapTimer: 0,
+    blindTimer: 0,
     digSoundCooldown: 0,
     clangCooldown: 0,
     segments,
   };
 }
 
-export function populateBobbitWormsForRows(
+export function populateDigwormsForRows(
   s: EngineState,
   startRow: number,
   endRow: number
@@ -73,7 +74,7 @@ export function populateBobbitWormsForRows(
   const maxRow = Math.min(s.rows.length - 4, endRow);
 
   for (let r = minRow; r <= maxRow; r++) {
-    if (s.bobbitWorms.length >= BOBBIT_MAX_ACTIVE) break;
+    if (s.digworms.length >= DIGWORM_MAX_ACTIVE) break;
     if (r % 18 !== 7) continue;
 
     const depthMeters = Math.max(0, r - (SURFACE_GROUND_ROW - 1));
@@ -86,7 +87,7 @@ export function populateBobbitWormsForRows(
     }
 
     const stratum = s.generator.getStratumForDepth(depthMeters);
-    if (!isBobbitWormEligibleStratum(stratum, depthMeters)) continue;
+    if (!isDigwormEligibleStratum(stratum, depthMeters)) continue;
 
     const row = s.rows[r];
     if (!row) continue;
@@ -103,29 +104,33 @@ export function populateBobbitWormsForRows(
     const firstCol = candidateCols[Math.floor(Math.random() * candidateCols.length)];
     const chosenCols = [firstCol];
     const farCols = candidateCols.filter((c) => Math.abs(c - firstCol) >= 9);
-    if (farCols.length > 0 && s.bobbitWorms.length + 1 < BOBBIT_MAX_ACTIVE && Math.random() < 0.72) {
+    if (farCols.length > 0 && s.digworms.length + 1 < DIGWORM_MAX_ACTIVE && Math.random() < 0.72) {
       chosenCols.push(farCols[Math.floor(Math.random() * farCols.length)]);
     }
 
     for (const col of chosenCols) {
-      if (s.bobbitWorms.length >= BOBBIT_MAX_ACTIVE) break;
+      if (s.digworms.length >= DIGWORM_MAX_ACTIVE) break;
       const wx = col * TILE_SIZE + TILE_SIZE / 2;
       const wy = r * TILE_SIZE + TILE_SIZE / 2;
-      s.bobbitWorms.push(createBobbitWorm(wx, wy));
+      const worm = createDigworm(wx, wy);
+      if (s.flareBlindTimer > 0) {
+        worm.blindTimer = s.flareBlindTimer;
+      }
+      s.digworms.push(worm);
     }
   }
 }
 
-export function killBobbitWorm(
+export function killDigworm(
   s: EngineState,
   ops: EngineOps,
-  worm: BobbitWorm,
+  worm: Digworm,
   verb: string,
   basePoints = 160
 ): void {
-  const idx = s.bobbitWorms.indexOf(worm);
+  const idx = s.digworms.indexOf(worm);
   if (idx === -1) return;
-  s.bobbitWorms.splice(idx, 1);
+  s.digworms.splice(idx, 1);
 
   soundFx.playWormKill();
   s.shakeAmount = Math.max(s.shakeAmount, 5.5);
@@ -154,7 +159,7 @@ function normalizeAngleDiff(target: number, current: number): number {
   return diff;
 }
 
-function carveWormBurrow(s: EngineState, ops: EngineOps, worm: BobbitWorm): boolean {
+function carveWormBurrow(s: EngineState, ops: EngineOps, worm: Digworm): boolean {
   const minR = Math.max(SURFACE_GROUND_ROW, Math.floor((worm.y - 18) / TILE_SIZE));
   const maxR = Math.min(s.rows.length - 2, Math.floor((worm.y + 18) / TILE_SIZE));
   const minC = Math.max(1, Math.floor((worm.x - 18) / TILE_SIZE));
@@ -195,8 +200,8 @@ function carveWormBurrow(s: EngineState, ops: EngineOps, worm: BobbitWorm): bool
   return carvedAny;
 }
 
-export function isPointNearBobbitWorm(
-  worm: BobbitWorm,
+export function isPointNearDigworm(
+  worm: Digworm,
   x: number,
   y: number,
   radius: number
@@ -214,19 +219,19 @@ export function isPointNearBobbitWorm(
   return false;
 }
 
-export function updateBobbitWorms(s: EngineState, ops: EngineOps, dt: number): void {
+export function updateDigworms(s: EngineState, ops: EngineOps, dt: number): void {
   const pCx = s.player.x + PLAYER_WIDTH / 2;
   const pCy = s.player.y + PLAYER_HEIGHT / 2;
   const pRadius = 13;
 
-  for (let i = s.bobbitWorms.length - 1; i >= 0; i--) {
-    const worm = s.bobbitWorms[i];
+  for (let i = s.digworms.length - 1; i >= 0; i--) {
+    const worm = s.digworms[i];
 
     if (
       worm.y < s.cameraY - 320 ||
       (s.mobAlerted && worm.y < s.collapseY - 140)
     ) {
-      s.bobbitWorms.splice(i, 1);
+      s.digworms.splice(i, 1);
       continue;
     }
 
@@ -236,29 +241,44 @@ export function updateBobbitWorms(s: EngineState, ops: EngineOps, dt: number): v
 
     if (worm.alertFlashTimer > 0) worm.alertFlashTimer = Math.max(0, worm.alertFlashTimer - dt);
     if (worm.jawSnapTimer > 0) worm.jawSnapTimer = Math.max(0, worm.jawSnapTimer - dt);
+    if (worm.blindTimer > 0) worm.blindTimer = Math.max(0, worm.blindTimer - dt);
     if (worm.digSoundCooldown > 0) worm.digSoundCooldown = Math.max(0, worm.digSoundCooldown - dt);
     if (worm.clangCooldown > 0) worm.clangCooldown = Math.max(0, worm.clangCooldown - dt);
 
     const dx = pCx - worm.x;
     const dy = pCy - worm.y;
     const dist = Math.hypot(dx, dy);
+    const isBlinded = worm.blindTimer > 0;
 
-    if (!worm.alerted) {
-      if (dist <= BOBBIT_DETECT_RANGE_PX) {
+    if (isBlinded) {
+      worm.alerted = false;
+      worm.alertFlashTimer = 0;
+    } else if (!worm.alerted) {
+      if (dist <= DIGWORM_DETECT_RANGE_PX) {
         worm.alerted = true;
         worm.alertFlashTimer = 0.85;
         worm.jawSnapTimer = 0.45;
         soundFx.playWormAlert();
-        addFloatingText(s, worm.x, worm.y - 24, 'BOBBIT WORM!', '#fb7185');
+        addFloatingText(s, worm.x, worm.y - 24, 'DIGWORM!', '#fb7185');
       }
-    } else if (dist > BOBBIT_CHASE_LOST_RANGE_PX) {
+    } else if (dist > DIGWORM_CHASE_LOST_RANGE_PX) {
       worm.alerted = false;
     }
 
-    if (worm.alerted) {
+    if (isBlinded) {
+      // Dazed/blinded by flare: drifts slowly away from Rick & cannot lock on
+      const awayAngle = Math.atan2(-dy, -dx);
+      const turnDiff = normalizeAngleDiff(awayAngle, worm.angle);
+      worm.angle += Math.max(-2.1 * dt, Math.min(2.1 * dt, turnDiff));
+      const dazeAngle = worm.angle + Math.sin(worm.phase * 4.5) * 0.45;
+      const dazeSpeed = worm.speed * 0.28;
+      worm.vx = Math.cos(dazeAngle) * dazeSpeed;
+      worm.vy = Math.sin(dazeAngle) * dazeSpeed;
+      worm.phase += dt * 4.4;
+    } else if (worm.alerted) {
       const targetAngle = Math.atan2(dy, dx);
       const turnDiff = normalizeAngleDiff(targetAngle, worm.angle);
-      const maxTurn = 3.5 * dt;
+      const maxTurn = 3.9 * dt;
       worm.angle += Math.max(-maxTurn, Math.min(maxTurn, turnDiff));
 
       const wiggle = Math.sin(worm.phase * 3.1) * 0.14;
@@ -266,7 +286,7 @@ export function updateBobbitWorms(s: EngineState, ops: EngineOps, dt: number): v
       const moveSpeed = worm.speed * (dist < TILE_SIZE * 2.2 ? 1.12 : 1);
       worm.vx = Math.cos(moveAngle) * moveSpeed;
       worm.vy = Math.sin(moveAngle) * moveSpeed;
-      worm.phase += dt * 7.2;
+      worm.phase += dt * 7.6;
     } else {
       // Slow subterranean patrol weave while dormant
       const moveSpeed = worm.speed * 0.32;
@@ -306,8 +326,8 @@ export function updateBobbitWorms(s: EngineState, ops: EngineOps, dt: number): v
       const sdx = leaderX - seg.x;
       const sdy = leaderY - seg.y;
       const sDist = Math.hypot(sdx, sdy);
-      if (sDist > BOBBIT_SEGMENT_SPACING && sDist > 0.001) {
-        const pull = (sDist - BOBBIT_SEGMENT_SPACING) / sDist;
+      if (sDist > DIGWORM_SEGMENT_SPACING && sDist > 0.001) {
+        const pull = (sDist - DIGWORM_SEGMENT_SPACING) / sDist;
         seg.x += sdx * pull;
         seg.y += sdy * pull;
       }
@@ -316,9 +336,9 @@ export function updateBobbitWorms(s: EngineState, ops: EngineOps, dt: number): v
     }
 
     // Player collision: Enlightened/Gold Rush shreds the worm; otherwise costs Rick 1 HP!
-    if (isPointNearBobbitWorm(worm, pCx, pCy, pRadius)) {
+    if (isPointNearDigworm(worm, pCx, pCy, pRadius)) {
       if (isFullImmortal(s)) {
-        killBobbitWorm(
+        killDigworm(
           s,
           ops,
           worm,
@@ -327,10 +347,10 @@ export function updateBobbitWorms(s: EngineState, ops: EngineOps, dt: number): v
         );
         continue;
       }
-      if (!isInvulnerable(s)) {
+      if (!isBlinded && !isInvulnerable(s)) {
         const impactX = worm.x;
         const impactY = worm.y;
-        ops.finishRun('bobbit_worm', impactX, impactY);
+        ops.finishRun('digworm', impactX, impactY);
         if (s.phase !== 'playing') {
           return;
         }
