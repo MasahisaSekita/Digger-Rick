@@ -10,6 +10,7 @@ import {
   SUB_SIZE,
   SURFACE_GROUND_ROW,
   TILE_SIZE,
+  TNT_FUSE_DURATION,
 } from '../constants';
 import { isSolidTile, isSubCellSolid } from '../generator';
 import type { Critter, CritterKind, StratumId, Tile } from '../types';
@@ -414,6 +415,19 @@ function tryStepBileSpiderOnWall(
   return false;
 }
 
+function armBileSpiderFuse(s: EngineState, sp: Critter): void {
+  if (sp.fuseTimer !== undefined) return;
+  sp.fuseTimer = TNT_FUSE_DURATION;
+  sp.lungeTimer = undefined;
+  sp.lungeWindupTimer = undefined;
+  sp.vx = 0;
+  sp.vy = 0;
+  soundFx.playFuseHiss();
+  spawnParticles(s, sp.x, sp.y, '#f97316', 6);
+  spawnParticles(s, sp.x, sp.y, '#facc15', 6);
+  addFloatingText(s, sp.x, sp.y - 24, 'HISS..!', '#facc15');
+}
+
 function updateBileSpider(
   s: EngineState,
   ops: EngineOps,
@@ -446,6 +460,26 @@ function updateBileSpider(
     return;
   }
 
+  // Armed TNT-style fuse: hisses in place for TNT_FUSE_DURATION (1.05s) before exploding
+  if (sp.fuseTimer !== undefined) {
+    if (!isBileSpiderWallSupported(s.rows, sp.x, sp.y)) {
+      sp.vy = Math.min(480, sp.vy + GRAVITY * 0.78 * dt);
+      sp.y = Math.max(minY, sp.y + sp.vy * dt);
+      if (isBileSpiderWallSupported(s.rows, sp.x, sp.y)) {
+        sp.vy = 0;
+      }
+    }
+    sp.fuseTimer -= dt;
+    sp.phase += dt * 32;
+    if (Math.random() < 0.55) {
+      spawnParticles(s, sp.x, sp.y - 10, Math.random() < 0.5 ? '#fde047' : '#f97316', 1);
+    }
+    if (sp.fuseTimer <= 0) {
+      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+    }
+    return;
+  }
+
   // Active airborne lunge toward Rick
   if (sp.lungeTimer !== undefined && sp.lungeTimer > 0) {
     sp.lungeTimer = Math.max(0, sp.lungeTimer - dt);
@@ -461,7 +495,7 @@ function updateBileSpider(
     }
 
     if (Math.hypot(pCx - sp.x, pCy - sp.y) <= 30) {
-      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      armBileSpiderFuse(s, sp);
       return;
     }
 
@@ -488,7 +522,7 @@ function updateBileSpider(
     sp.phase += dt * 22;
 
     if (distToPlayer <= 22) {
-      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      armBileSpiderFuse(s, sp);
       return;
     }
 
@@ -518,7 +552,7 @@ function updateBileSpider(
       sp.vx = 0;
     }
     if (!isBlinded && Math.hypot(pCx - sp.x, pCy - sp.y) <= 24) {
-      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      armBileSpiderFuse(s, sp);
     }
     return;
   }
@@ -539,7 +573,7 @@ function updateBileSpider(
   }
 
   if (!isBlinded && distToPlayer <= 22) {
-    ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+    armBileSpiderFuse(s, sp);
     return;
   }
 

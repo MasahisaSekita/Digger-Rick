@@ -26,6 +26,7 @@ import {
   SURFACE_LOITER_LIMIT_SECONDS,
   TAR_BLIND_DURATION,
   TILE_SIZE,
+  TNT_FUSE_DURATION,
   VAULT_BRICK_HP,
   VAULT_CHEST_GOLD_RUSH_CHARGE,
 } from './constants';
@@ -1098,7 +1099,8 @@ describe('DiggerGameEngine', () => {
     const startX = crawler.x;
     updateCritters(state, internal.ops, 0.25, false);
     expect(crawler.wallAlerted).toBe(true);
-    expect(crawler.x).toBeLessThan(startX - 40); // ~46px at 185 px/s over 0.25s
+    expect(BILE_SPIDER_CHASE_SPEED).toBe(150);
+    expect(crawler.x).toBeLessThan(startX - 30); // ~37.5px at 150 px/s over 0.25s
 
     // Flare blinds Bile Spider & clears lunge state
     crawler.lungeWindupTimer = 0.2;
@@ -1107,7 +1109,7 @@ describe('DiggerGameEngine', () => {
     expect(crawler.wallAlerted).toBe(false);
     expect(crawler.lungeWindupTimer).toBeUndefined();
 
-    // 3. Lunge & rupture deals 1 HP (grace rescue then death), TNT crater, gibs, gas cloud + Hangover + Tar blindness
+    // 3. Lunge/contact arms a 1.05s TNT-style hiss fuse (does not insta-explode), then ruptures for 1 HP, TNT crater, gibs, gas cloud + Hangover + Tar blindness
     state.extraLives = 1;
     state.moonshineTimer = 0;
     state.moonshineGrace = false;
@@ -1119,8 +1121,16 @@ describe('DiggerGameEngine', () => {
     const lunger = makeBileSpider(state.player.x + 68, state.player.y + 18);
     lunger.wallAlerted = true;
     state.critters = [lunger];
-    // Step until windup finishes & lunge explodes against Rick
-    for (let step = 0; step < 30 && state.critters.length > 0; step++) {
+    // Step until lunge reaches Rick -> arms TNT-length fuse without exploding right away
+    for (let step = 0; step < 30 && lunger.fuseTimer === undefined; step++) {
+      updateCritters(state, internal.ops, 1 / 30, false);
+    }
+    expect(lunger.fuseTimer).toBeCloseTo(TNT_FUSE_DURATION, 2);
+    expect(state.critters).toHaveLength(1);
+    expect(state.extraLives).toBe(1);
+
+    // Step across the 1.05s fuse countdown until it detonates
+    for (let step = 0; step < 40 && state.critters.length > 0; step++) {
       updateCritters(state, internal.ops, 1 / 30, false);
     }
     expect(state.critters).toHaveLength(0);
@@ -1143,12 +1153,15 @@ describe('DiggerGameEngine', () => {
     updateEffects(state, internal.ops, 3.2);
     expect(state.gasClouds).toHaveLength(0);
 
-    // Second rupture at 0 extraLives ends the run with 'bile_spider'
+    // Second rupture at 0 extraLives hisses for 1.05s, then ends the run with 'bile_spider'
     state.graceInvulnTimer = 0;
     state.lifeLostFreezeTimer = 0;
     const finisher = makeBileSpider(state.player.x + 14, state.player.y + 18);
     state.critters = [finisher];
     updateCritters(state, internal.ops, 1 / 60, false);
+    expect(finisher.fuseTimer).toBeCloseTo(TNT_FUSE_DURATION, 2);
+    expect(state.phase).toBe('playing');
+    updateCritters(state, internal.ops, TNT_FUSE_DURATION + 0.05, false);
     expect(state.phase).toBe('dying');
     internal.ops.completeDeathToGameOver();
     expect(completedRuns[0]?.causeOfEnd).toBe('bile_spider');

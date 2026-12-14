@@ -1684,22 +1684,27 @@ export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderStat
     const sx = sp.x - state.cameraX;
     const sy = sp.y - state.cameraY;
     const blinded = (sp.blindTimer ?? 0) > 0;
+    const hissing = sp.fuseTimer !== undefined;
     const windingUp = (sp.lungeWindupTimer ?? 0) > 0;
     const lunging = (sp.lungeTimer ?? 0) > 0;
     const angle = sp.aimAngle ?? (sp.dir >= 0 ? 0 : Math.PI);
 
     ctx.save();
     ctx.translate(sx, sy);
-    if (windingUp) {
+    if (hissing) {
+      ctx.translate(Math.sin(t * 72) * 2.1, Math.cos(t * 64) * 2.1);
+    } else if (windingUp) {
       ctx.translate(Math.sin(t * 62) * 1.4, Math.cos(t * 54) * 1.4);
     }
 
     // Eerie toxic yellow-green glow so the bulbous sac & clustered eyes read through abyss darkness
-    const glowR = windingUp ? 34 : lunging ? 30 : sp.wallAlerted ? 26 : 20;
+    const glowR = hissing ? 40 : windingUp ? 34 : lunging ? 30 : sp.wallAlerted ? 26 : 20;
     const aura = ctx.createRadialGradient(-4, 0, 3, 0, 0, glowR);
     aura.addColorStop(
       0,
-      blinded
+      hissing
+        ? 'rgba(249, 115, 22, 0.65)'
+        : blinded
         ? 'rgba(251, 146, 60, 0.34)'
         : windingUp
         ? 'rgba(250, 204, 21, 0.56)'
@@ -1787,8 +1792,9 @@ export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderStat
       [1.8, -8.2, 5.2, 4.3, 0.28, 3.9],
       [4.2, 7.6, 4.5, 3.8, -0.22, 5.1],
     ];
-    const sacSpeed = windingUp ? 28 : sp.wallAlerted ? 11 : 5;
-    const sacAmp = windingUp ? 0.22 : 0.12;
+    const sacSpeed = hissing ? 36 : windingUp ? 28 : sp.wallAlerted ? 11 : 5;
+    const sacAmp = hissing ? 0.28 : windingUp ? 0.22 : 0.12;
+    const fuseFlash = hissing && Math.sin(t * 36) > 0;
     for (const [bx, by, rx, ry, rot, pOff] of sacCluster) {
       const sacPulse = 1 + Math.sin(t * sacSpeed + pOff) * sacAmp;
       const prx = rx * sacPulse;
@@ -1798,9 +1804,9 @@ export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderStat
       ctx.rotate(rot);
 
       const sacGrad = ctx.createRadialGradient(-prx * 0.2, -pry * 0.2, 1, 0, 0, Math.max(prx, pry) + 1);
-      sacGrad.addColorStop(0, '#fef9c3');
-      sacGrad.addColorStop(0.55, '#eab308');
-      sacGrad.addColorStop(1, '#854d0e');
+      sacGrad.addColorStop(0, fuseFlash ? '#ffffff' : '#fef9c3');
+      sacGrad.addColorStop(0.55, fuseFlash ? '#fb923c' : '#eab308');
+      sacGrad.addColorStop(1, fuseFlash ? '#dc2626' : '#854d0e');
       ctx.fillStyle = sacGrad;
       ctx.strokeStyle = '#422006';
       ctx.lineWidth = 1.4;
@@ -1942,7 +1948,17 @@ export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderStat
 
     ctx.restore();
 
-    if (blinded) {
+    if (hissing) {
+      const fuseLeft = Math.max(0, sp.fuseTimer ?? 0);
+      ctx.fillStyle = Math.sin(t * 34) > 0 ? '#fef08a' : '#f97316';
+      ctx.strokeStyle = '#450a0a';
+      ctx.lineWidth = 2.6;
+      ctx.font = 'bold 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      const label = `HISS ${fuseLeft.toFixed(1)}s`;
+      ctx.strokeText(label, 0, -23);
+      ctx.fillText(label, 0, -23);
+    } else if (blinded) {
       for (let sIdx = 0; sIdx < 3; sIdx++) {
         const ang = t * 6.8 + (sIdx * Math.PI * 2) / 3;
         ctx.fillStyle = sIdx % 2 === 0 ? '#fde047' : '#fb923c';
