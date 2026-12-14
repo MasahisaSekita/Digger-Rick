@@ -341,7 +341,7 @@ export function updateDigworms(s: EngineState, ops: EngineOps, dt: number): void
     const minY = SURFACE_GROUND_ROW * TILE_SIZE + 18;
 
     let nextX = worm.x + worm.vx * dt;
-    let nextY = Math.max(minY, worm.y + worm.vy * dt);
+    const nextY = Math.max(minY, worm.y + worm.vy * dt);
 
     if (nextX <= minX) {
       nextX = minX;
