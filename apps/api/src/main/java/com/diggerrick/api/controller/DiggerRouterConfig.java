@@ -78,7 +78,9 @@ public class DiggerRouterConfig {
             })
         .GET("/leaderboard", req -> handleLeaderboard(req, runService))
         .GET("/me/stats", req -> handleMyStats(req, runService))
-        .PUT("/me/profile", req -> handleUpdateProfile(req, profileService, validator))
+        .PUT(
+            "/me/profile",
+            req -> handleUpdateProfile(req, profileService, rateLimiterService, validator))
         .POST(
             "/me/claim-guest",
             req -> {
@@ -87,11 +89,14 @@ public class DiggerRouterConfig {
               return handleClaimGuest(req, runService, validator);
             })
         .GET("/friends", req -> handleFriendsOverview(req, friendService))
-        .POST("/friends/requests", req -> handleSendFriendRequest(req, friendService, validator))
+        .POST(
+            "/friends/requests",
+            req -> handleSendFriendRequest(req, friendService, rateLimiterService, validator))
         .POST(
             "/friends/requests/{requestId}/accept",
             req -> {
               CurrentPlayer me = requirePlayer(req);
+              rateLimiterService.checkSocial(me.userId());
               var updated = friendService.acceptRequest(me.userId(), req.pathVariable("requestId"));
               return ServerResponse.ok().body(updated);
             })
@@ -99,6 +104,7 @@ public class DiggerRouterConfig {
             "/friends/requests/{requestId}/decline",
             req -> {
               CurrentPlayer me = requirePlayer(req);
+              rateLimiterService.checkSocial(me.userId());
               friendService.declineOrCancelRequest(me.userId(), req.pathVariable("requestId"));
               return ServerResponse.noContent().build();
             })
@@ -106,6 +112,7 @@ public class DiggerRouterConfig {
             "/friends/{friendUserId}",
             req -> {
               CurrentPlayer me = requirePlayer(req);
+              rateLimiterService.checkSocial(me.userId());
               friendService.removeFriend(me.userId(), req.pathVariable("friendUserId"));
               return ServerResponse.noContent().build();
             })
@@ -167,8 +174,13 @@ public class DiggerRouterConfig {
   }
 
   private ServerResponse handleUpdateProfile(
-      ServerRequest req, ProfileService profileService, Validator validator) throws Exception {
+      ServerRequest req,
+      ProfileService profileService,
+      RateLimiterService rateLimiterService,
+      Validator validator)
+      throws Exception {
     CurrentPlayer me = requirePlayer(req);
+    rateLimiterService.checkProfile(me.userId());
     UpdateProfileRequest body = readAndValidate(req, UpdateProfileRequest.class, validator);
     PlayerProfile updated =
         profileService.updateProfile(me.userId(), body.handle(), body.displayName());
@@ -189,8 +201,13 @@ public class DiggerRouterConfig {
   }
 
   private ServerResponse handleSendFriendRequest(
-      ServerRequest req, FriendService friendService, Validator validator) throws Exception {
+      ServerRequest req,
+      FriendService friendService,
+      RateLimiterService rateLimiterService,
+      Validator validator)
+      throws Exception {
     CurrentPlayer me = requirePlayer(req);
+    rateLimiterService.checkSocial(me.userId());
     SendFriendRequest body = readAndValidate(req, SendFriendRequest.class, validator);
     var record = friendService.sendFriendRequest(me.userId(), me.displayName(), body.target());
     return ServerResponse.status(HttpStatus.CREATED).body(record);

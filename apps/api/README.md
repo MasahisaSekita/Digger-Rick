@@ -30,3 +30,7 @@ cd apps/api
 .\mvnw.cmd package        # Runs tests + produces target/digger-rick-api-lambda.zip
 .\mvnw.cmd spring-boot:run
 ```
+
+## Concurrency & Spam Testing
+
+See [docs/CONCURRENCY_AND_SPAM_TESTING.md](../../docs/CONCURRENCY_AND_SPAM_TESTING.md) for the full frontend button-mashing and backend concurrent endpoint testing checklist.

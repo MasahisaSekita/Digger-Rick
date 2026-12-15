@@ -1,26 +1,38 @@
 package com.diggerrick.api.service;
 
 import com.diggerrick.api.domain.PlayerProfile;
+import com.diggerrick.api.domain.RunRecord;
 import com.diggerrick.api.repository.PlayerProfileRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ProfileService {
   private final PlayerProfileRepository profileRepository;
+  private final ConcurrentHashMap<String, Object> userLocks = new ConcurrentHashMap<>();
 
   public ProfileService(PlayerProfileRepository profileRepository) {
     this.profileRepository = profileRepository;
   }
 
+  private Object lockFor(String userId) {
+    if (userLocks.size() > 10_000) {
+      userLocks.clear();
+    }
+    return userLocks.computeIfAbsent(userId, k -> new Object());
+  }
+
   public PlayerProfile getOrProvision(String userId, String preferredDisplayName) {
-    return profileRepository
-        .findByUserId(userId)
-        .orElseGet(() -> createDefaultProfile(userId, preferredDisplayName));
+    synchronized (lockFor(userId)) {
+      return profileRepository
+          .findByUserId(userId)
+          .orElseGet(() -> createDefaultProfile(userId, preferredDisplayName));
+    }
   }
 
   public PlayerProfile createForSignup(String userId, String handle, String displayName) {
@@ -42,31 +54,60 @@ public class ProfileService {
   }
 
   public PlayerProfile updateProfile(String userId, String requestedHandle, String requestedDisplayName) {
-    PlayerProfile profile = getOrProvision(userId, requestedDisplayName);
-
-    if (requestedHandle != null && !requestedHandle.isBlank()) {
-      String trimmed = requestedHandle.trim();
-      profileRepository
-          .findByHandle(trimmed)
-          .ifPresent(
-              existing -> {
-                if (!existing.getUserId().equals(userId)) {
-                  throw new ApiException(
-                      HttpStatus.CONFLICT, "HANDLE_TAKEN", "Handle is already claimed");
-                }
-              });
-      profile.setHandle(trimmed);
+    boolean hasHandle = requestedHandle != null && !requestedHandle.isBlank();
+    boolean hasDisplayName = requestedDisplayName != null && !requestedDisplayName.isBlank();
+    if (!hasHandle && !hasDisplayName) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "VALIDATION_ERROR",
+          "At least one of handle or displayName is required");
     }
 
-    if (requestedDisplayName != null && !requestedDisplayName.isBlank()) {
-      profile.setDisplayName(requestedDisplayName.trim());
-    }
+    synchronized (lockFor(userId)) {
+      PlayerProfile profile = getOrProvision(userId, requestedDisplayName);
+      boolean changed = false;
 
-    return profileRepository.save(profile);
+      if (hasHandle) {
+        String trimmed = requestedHandle.trim();
+        if (!trimmed.equals(profile.getHandle())) {
+          profileRepository
+              .findByHandle(trimmed)
+              .ifPresent(
+                  existing -> {
+                    if (!existing.getUserId().equals(userId)) {
+                      throw new ApiException(
+                          HttpStatus.CONFLICT, "HANDLE_TAKEN", "Handle is already claimed");
+                    }
+                  });
+          profile.setHandle(trimmed);
+          changed = true;
+        }
+      }
+
+      if (hasDisplayName) {
+        String trimmedName = requestedDisplayName.trim();
+        if (!trimmedName.equals(profile.getDisplayName())) {
+          profile.setDisplayName(trimmedName);
+          changed = true;
+        }
+      }
+
+      return changed ? profileRepository.save(profile) : profile;
+    }
+  }
+
+  public PlayerProfile recordRun(String userId, String preferredDisplayName, RunRecord run) {
+    synchronized (lockFor(userId)) {
+      PlayerProfile profile = getOrProvision(userId, preferredDisplayName);
+      profile.recordRun(run);
+      return profileRepository.save(profile);
+    }
   }
 
   public PlayerProfile save(PlayerProfile profile) {
-    return profileRepository.save(profile);
+    synchronized (lockFor(profile.getUserId())) {
+      return profileRepository.save(profile);
+    }
   }
 
   private PlayerProfile createDefaultProfile(String userId, String preferredDisplayName) {
