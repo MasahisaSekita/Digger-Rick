@@ -2,6 +2,9 @@ package com.diggerrick.api.repository.aws;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -11,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.diggerrick.api.domain.CauseOfEnd;
 import com.diggerrick.api.domain.FriendshipRecord;
 import com.diggerrick.api.domain.PlayerProfile;
+import com.diggerrick.api.domain.RunHistoryPageResponse;
 import com.diggerrick.api.domain.RunRecord;
 import com.diggerrick.api.domain.StratumId;
 import com.diggerrick.api.domain.UserAccount;
@@ -18,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,6 +35,8 @@ import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 
 class DynamoDbMappingTest {
 
@@ -127,5 +134,109 @@ class DynamoDbMappingTest {
             "fr_1", "usr_1", "usr_2", FriendshipRecord.Status.ACCEPTED, Instant.now(), Instant.now());
     friendRepo.save(fr);
     assertTrue(fr.involves("usr_2"));
+  }
+
+  @Test
+  void findRunsByUserEncodesAndDecodesPaginationCursor() throws Exception {
+    DynamoDbClient client = mock(DynamoDbClient.class);
+    DynamoRunRepository runRepo = new DynamoRunRepository(client, mapper, "digger-rick-main");
+
+    RunRecord r1 =
+        new RunRecord(
+            "run_1",
+            "usr_1",
+            "Digger Rick",
+            "rick",
+            120,
+            30.0,
+            25,
+            2,
+            4000,
+            5,
+            false,
+            0,
+            0.0,
+            0.0,
+            30.0,
+            StratumId.CLAY_MAINS,
+            CauseOfEnd.DYNAMITE,
+            "2026-12-15T05:00:00Z",
+            "2026-12-15",
+            Instant.now(),
+            false);
+    RunRecord r2 =
+        new RunRecord(
+            "run_2",
+            "usr_1",
+            "Digger Rick",
+            "rick",
+            220,
+            48.0,
+            40,
+            3,
+            8000,
+            8,
+            true,
+            1,
+            5.0,
+            0.0,
+            38.0,
+            StratumId.CRYPTS,
+            CauseOfEnd.ESCAPED,
+            "2026-12-10T05:00:00Z",
+            "2026-12-10",
+            Instant.now(),
+            false);
+
+    Map<String, AttributeValue> item1 =
+        Map.of(
+            "PK", AttributeValue.builder().s("RUN#run_1").build(),
+            "SK", AttributeValue.builder().s("META").build(),
+            "GSI1PK", AttributeValue.builder().s("USER_RUNS#usr_1").build(),
+            "GSI1SK", AttributeValue.builder().s("00000000000000004000#0000000120#run_1").build(),
+            "payload", AttributeValue.builder().s(mapper.writeValueAsString(r1)).build());
+    Map<String, AttributeValue> item2 =
+        Map.of(
+            "PK", AttributeValue.builder().s("RUN#run_2").build(),
+            "SK", AttributeValue.builder().s("META").build(),
+            "GSI1PK", AttributeValue.builder().s("USER_RUNS#usr_1").build(),
+            "GSI1SK", AttributeValue.builder().s("00000000000000008000#0000000220#run_2").build(),
+            "payload", AttributeValue.builder().s(mapper.writeValueAsString(r2)).build());
+    Map<String, AttributeValue> lek =
+        Map.of(
+            "PK", item1.get("PK"),
+            "SK", item1.get("SK"),
+            "GSI1PK", item1.get("GSI1PK"),
+            "GSI1SK", item1.get("GSI1SK"));
+
+    when(client.query(any(QueryRequest.class)))
+        .thenReturn(
+            QueryResponse.builder().items(List.of(item1)).lastEvaluatedKey(lek).build(),
+            QueryResponse.builder().items(List.of(item2)).build());
+
+    RunHistoryPageResponse page1 = runRepo.findRunsByUser("usr_1", 1, null);
+    assertEquals(1, page1.items().size());
+    assertEquals("run_1", page1.items().get(0).runId());
+    assertTrue(page1.hasMore());
+    assertNotNull(page1.nextCursor());
+
+    RunHistoryPageResponse page2 = runRepo.findRunsByUser("usr_1", 1, page1.nextCursor());
+    assertEquals(1, page2.items().size());
+    assertEquals("run_2", page2.items().get(0).runId());
+    assertFalse(page2.hasMore());
+    assertNull(page2.nextCursor());
+
+    ArgumentCaptor<QueryRequest> queryCap = ArgumentCaptor.forClass(QueryRequest.class);
+    verify(client, org.mockito.Mockito.times(2)).query(queryCap.capture());
+    List<QueryRequest> queries = queryCap.getAllValues();
+    assertEquals("GSI1", queries.get(0).indexName());
+    assertEquals(1, queries.get(0).limit());
+    assertFalse(queries.get(0).hasExclusiveStartKey());
+    assertTrue(queries.get(1).hasExclusiveStartKey());
+    assertEquals("RUN#run_1", queries.get(1).exclusiveStartKey().get("PK").s());
+    assertEquals("USER_RUNS#usr_1", queries.get(1).exclusiveStartKey().get("GSI1PK").s());
+
+    assertThrows(
+        IllegalArgumentException.class, () -> runRepo.findRunsByUser("usr_1", 10, "not-base64!"));
   }
 }

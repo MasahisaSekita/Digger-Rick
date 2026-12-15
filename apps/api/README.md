@@ -12,7 +12,8 @@ Spring Boot 3.4 (**Java 21 + Maven**) REST API with dual-mode persistence and AW
 - `POST /runs/start` — Issue signed wall-clock `runToken` bound to `runId` (and authenticated player)
 - `POST /runs` — Submit a completed run (authenticated or guest) with server plausibility + `runToken` checks (`422` on impossible runs)
 - `GET /leaderboard?scope=global|daily|friends&dateTag=YYYY-MM-DD&limit=25` — Global, daily, and friend rankings
-- `GET /me/stats` — Authenticated player lifetime stats, cause/zone breakdowns, and recent runs
+- `GET /me/stats` — Authenticated player lifetime stats, cause/zone breakdowns, and 12 recent runs
+- `GET /me/runs?limit=20&cursor=...` — Paginated authenticated player run history (max 50 per page)
 - `PUT /me/profile` — Update unique handle & display name
 - `POST /me/claim-guest` — Claim `latestClaimableRun` idempotently onto an authenticated account
 - `GET /friends` — List accepted friends, friend code (`RICK-XXXX`), and pending requests

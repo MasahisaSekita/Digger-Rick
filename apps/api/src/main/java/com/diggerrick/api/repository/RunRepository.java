@@ -1,5 +1,6 @@
 package com.diggerrick.api.repository;
 
+import com.diggerrick.api.domain.RunHistoryPageResponse;
 import com.diggerrick.api.domain.RunRecord;
 import java.util.List;
 import java.util.Optional;
@@ -15,4 +16,6 @@ public interface RunRepository {
   List<RunRecord> findTopByDate(String dateTag, int limit);
 
   List<RunRecord> findTopByUsers(Set<String> userIds, int limit);
+
+  RunHistoryPageResponse findRunsByUser(String userId, int limit, String cursor);
 }
