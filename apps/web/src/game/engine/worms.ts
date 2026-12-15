@@ -33,7 +33,11 @@ export function isDigwormEligibleStratum(
   stratum: StratumId,
   depthMeters: number
 ): boolean {
-  return depthMeters >= DEEP_CYCLE_START_DEPTH && stratum !== 'alien_station';
+  return (
+    depthMeters >= DEEP_CYCLE_START_DEPTH &&
+    stratum !== 'alien_station' &&
+    stratum !== 'flesh_abyss'
+  );
 }
 
 export function createDigworm(

@@ -644,13 +644,13 @@ describe('DiggerGameEngine', () => {
     }
   });
 
-  it('spawns Digworms only in 460m+ deep biomes excluding alien_station', () => {
+  it('spawns Digworms only in 460m+ deep biomes excluding flesh_abyss and alien_station', () => {
     expect(isDigwormEligibleStratum('topsoil', 20)).toBe(false);
     expect(isDigwormEligibleStratum('bedrock', 420)).toBe(false);
     expect(isDigwormEligibleStratum('ancient_ruins', 460)).toBe(true);
     expect(isDigwormEligibleStratum('hollow_earth', 680)).toBe(true);
     expect(isDigwormEligibleStratum('infernal_core', 890)).toBe(true);
-    expect(isDigwormEligibleStratum('flesh_abyss', 1090)).toBe(true);
+    expect(isDigwormEligibleStratum('flesh_abyss', 1090)).toBe(false);
     expect(isDigwormEligibleStratum('alien_station', 1290)).toBe(false);
 
     const engine = new DiggerGameEngine(
@@ -668,6 +668,13 @@ describe('DiggerGameEngine', () => {
     const nextRows = state.generator.generateRows(state.rows.length, 490, false);
     state.rows.push(...nextRows);
     populateDigwormsForRows(state, 460, 485);
+    expect(state.digworms).toHaveLength(0);
+
+    spy.mockImplementation((depth: number) => (depth >= 460 ? 'flesh_abyss' : 'bedrock'));
+    for (let c = 3; c <= GRID_COLS - 4; c++) {
+      state.rows[475][c] = createTile('flesh_mass');
+    }
+    populateDigwormsForRows(state, 470, 480);
     expect(state.digworms).toHaveLength(0);
 
     spy.mockImplementation((depth: number) => (depth >= 460 ? 'infernal_core' : 'bedrock'));
