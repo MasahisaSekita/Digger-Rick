@@ -166,7 +166,9 @@ export function AccountBar({
           <>
             <div className="header-account-badge">
               <span className="header-account-name">{myStats?.displayName || session.displayName}</span>
-              <span className="header-account-handle">@{myStats?.handle || session.userId}</span>
+              {(myStats?.handle || session.handle) && (
+                <span className="header-account-handle">@{myStats?.handle || session.handle}</span>
+              )}
             </div>
             {friendCode && (
               <button
@@ -183,7 +185,7 @@ export function AccountBar({
               className="header-chip-btn"
               disabled={isSubmitting}
               onClick={() => {
-                setEditHandle(myStats?.handle || '');
+                setEditHandle(myStats?.handle || session.handle || '');
                 setEditDisplayName(myStats?.displayName || session.displayName);
                 setProfileError(null);
                 setEditing(true);
