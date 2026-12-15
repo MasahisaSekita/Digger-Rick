@@ -153,7 +153,7 @@ export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
     return {
       level: 5,
       grade: '5x',
-      title: 'ASCENDED ACE!!',
+      title: 'ASCENDED!!',
       color: '#fef08a',
       accent: '#fb7185',
       border: 'rgba(250, 204, 21, 0.94)',
@@ -167,7 +167,7 @@ export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
     return {
       level: 4,
       grade: '4x',
-      title: 'COSMIC FEVER!',
+      title: 'COSMIC VISION!',
       color: '#fde047',
       accent: '#f59e0b',
       border: 'rgba(245, 158, 11, 0.88)',
@@ -181,7 +181,7 @@ export function getEnlightenedChainTier(chain: number): EnlightenedChainTier {
     return {
       level: 3,
       grade: '3x',
-      title: 'TRANSCENDENT',
+      title: 'TRANSCENDING',
       color: '#f5d0fe',
       accent: '#e879f9',
       border: 'rgba(217, 70, 239, 0.85)',
@@ -355,11 +355,11 @@ export function getStratumForDepth(
 
 export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }> = {
   spotlight: {
-    title: 'Caught in the Spotlight',
+    title: 'Like a Deer in Headlights',
     quips: [
-      '"Hold it right there, old-timer. Nobody walks out on their own funeral."',
+      '"Hold it right there, old timer. Nobody walks out on their own funeral."',
       'Note to self: next time, dig under a shady oak tree first.',
-      'Turns out 40-watt flashlights beat thirty years on the shovel.',
+      'Turns out 40 watt flashlights and Tommy guns beat thirty years on the shovel.',
       'Should have kept your head down when the boys peeked into the hole.',
     ],
   },
@@ -368,33 +368,33 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
     quips: [
       "Turns out hopping around upstairs wasn't part of the digging plan.",
       '"I said dig six feet, gramps, not tap-dance on the turf!"',
-      'Note to self: the mobsters brought drum magazines for a reason.',
+      'Note to self: the mobsters said dig your own grave for a reason.',
       'Pro tip: start digging BEFORE the Tommy gun starts singing.',
     ],
   },
   cave_in: {
-    title: 'Cornered by the Hit Squad',
+    title: 'Cornered by a Hit Squad',
     quips: [
-      '"End of the shaft, old-timer. Boys on the ropes got you dead to rights."',
-      'You slowed down just long enough for the rappelling mobsters to hit firing range.',
+      '"End of the shaft, old timer. Boys on the ropes got you dead to rights."',
+      'You should’ve dug faster, maybe then you wouldn’t have been riddled full of holes.',
       'Turns out gravity isn’t the only thing chasing you. Pack more flares next time.',
-      'Point-blank Tommy guns beat thirty years with a shovel.',
+      '100 .45 ACP rounds to the chest beat thirty years with a shovel.',
     ],
   },
   steam_pipe: {
-    title: 'Scalded by Utility Main',
+    title: 'Scalded by Steam Lines',
     quips: [
       'City maintenance never did mark that high-pressure steam line.',
-      'Steamed like a street-cart hot dog at 11:55 PM.',
+      'Steamed like a street-cart hot dog at 11:55 AM.',
       'Looked for an escape tunnel, found the municipal boiler instead.',
       'Pro tip: when the brass valve glows red, step back.',
     ],
   },
   dynamite: {
-    title: 'Blasted by Smuggler Dynamite',
+    title: 'Blasted by Dynamite',
     quips: [
       'Thirty years of digging, zero years in bomb disposal.',
-      'Good news: you cleared the boulders. Bad news: also your boots.',
+      'Good news: you cleared the boulders. Bad news: you were cleared too.',
       "The mob didn't even have to pull a trigger for that one.",
       'That fuse was shorter than a Monday morning temper.',
     ],
@@ -403,25 +403,25 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
     title: 'Roasted in Blazing Tar',
     quips: [
       'Turns out TNT and subterranean crude oil make a very lively barbecue.',
-      'Note to self: Bore Charges are safer around pitch-black tar pits.',
+      'Note to self: Bore Charges are safer around pitch black tar pits.',
       'The stone survived the fire. Your overalls did not.',
-      'Extra crispy at the bottom of Infernal Core.',
+      'Just a little extra crispy and burnt at the bottom.',
     ],
   },
   falling_rubble: {
     title: 'Crushed by Loose Gravel',
     quips: [
       'Never stand under loose gravel when you pull the plug.',
-      'Rule #1 of grave digging: pebbles fall down, not sideways.',
-      'Death by driveway gravel. Not quite the blaze of glory.',
-      "That's what happens when you tickle an unstable gravel pocket.",
+      'Rule #1 of digging: things fall down, not sideways.',
+      'Death by falling stones. Not exactly what you’d call a blaze of glory.',
+      "That's what happens when you tickle unstable ground.",
     ],
   },
   digworm: {
     title: 'Snatched by a Digworm',
     quips: [
       'Ten feet of subterranean scissor jaws beats one rusty shovel.',
-      'Pro tip: save your TNT, Bore Charges, or Enlightened drill for the big worms.',
+      'Pro tip: save your TNT, Bore Charges, or just be enlightened to face the big worms.',
       'Heard the dirt rumbling behind you, then felt the snap.',
       'Turns out you are not the only thing tunneling down here.',
     ],
@@ -432,32 +432,32 @@ export const CAUSE_LABELS: Record<CauseOfEnd, { title: string; quips: string[] }
       'The Xeno-Station guards take trespassing way more seriously than the scientists.',
       'Note to self: when the green guy in visor armor flashes red, duck or drop-stomp.',
       'Thirty years dodging mobsters, done in by a subterranean plasma pistol.',
-      'Next time, stay out of security sightlines—or crump him from above.',
+      'Next time, stay out of security sightlines or crump him from above.',
     ],
   },
   spider_shock: {
     title: 'Fried by a Clockwork Spider',
     quips: [
-      'Ancients built those brass arachnids to guard the archives—still holding a charge.',
-      'Note to self: when the brass spider hisses, hop clear or drop-stomp its dome.',
+      'Ancients built those brass arachnids to guard the archives still holding a charge.',
+      'Note to self: when the brass spider hisses, hop clear or drop stomp its chrome dome.',
       'Poking a live Tesla automaton with an iron shovel was never going to end well.',
-      'Tasted like ozone and three thousand years of Dwarven engineering.',
+      'Tasted like ozone and three thousand years of ancient engineering.',
     ],
   },
   bile_spider: {
-    title: 'Ruptured by a Bile Spider',
+    title: '???ed by a Bile Spider',
     quips: [
-      'Whatever crawled out of those meat walls carried a sack full of TNT and regrets.',
-      'Note to self: blind the many-eyed wall creeper with a Flare—or blow it up from afar.',
-      'Between the blast, the bile hangover, and tar in your eyes, Flesh Abyss takes no prisoners.',
-      'It lunged faster than a rusty shovel could dig through sinew.',
+      'Whatever crawled out of those meat walls carried a sack full of kablooey and regrets.',
+      'Note to self: blind the many eyed wall creeper with a flare or blow it up from afar.',
+      'Between the blast, the bile hangover, and tar in your eyes, that flesh abyss takes no prisoners.',
+      'Unfortunately for you, it lunged faster than a rusty shovel could dig through sinew.',
     ],
   },
   escaped: {
     title: 'Clean Getaway!',
     quips: [
       'Out through the drain tunnel while the boys upstairs are still staring into a hole.',
-      'Left your flat cap behind as a decoy. Veteran gravedigger move.',
+      'Left your flat cap behind as a decoy. Veteran digger move.',
       "First round at the diner's on whatever gold teeth you pocketed.",
       'Nothing says retirement like vanishing through a storm drain.',
     ],

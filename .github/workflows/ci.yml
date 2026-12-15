@@ -39,12 +39,42 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - run: |
+      - name: Build & Test API (with cache-safe -llr and mirror fallback)
+        run: |
           if command -v mvn >/dev/null 2>&1; then
-            mvn -B package
+            MVN_BIN="mvn"
           else
-            chmod +x mvnw && ./mvnw -B package
+            chmod +x mvnw
+            MVN_BIN="./mvnw"
           fi
+
+          MVN_FLAGS="-B -llr -Daether.connector.basic.threads=2 -Daether.connector.http.retryHandler.count=5"
+
+          if $MVN_BIN $MVN_FLAGS package; then
+            exit 0
+          fi
+
+          echo "Initial Maven build failed; retrying with Google Maven Central mirror fallback..."
+          cat > /tmp/maven-mirror-settings.xml <<'EOF'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>gcs-central-mirror</id>
+                <mirrorOf>central</mirrorOf>
+                <name>Google Maven Central Mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
+          for wait_sec in 10 15; do
+            sleep "$wait_sec"
+            if $MVN_BIN $MVN_FLAGS -s /tmp/maven-mirror-settings.xml package; then
+              exit 0
+            fi
+          done
+          exit 1
 
   infra:
     name: Infra (Terraform Format & Validate)
