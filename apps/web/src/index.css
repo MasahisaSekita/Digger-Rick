@@ -2621,6 +2621,23 @@ kbd {
   border-top: 1px solid #1e293b;
 }
 
+.record-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #0b0f18;
+  border: 1px solid #1e293b;
+}
+
+.record-pagination-meta {
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
 .social-offline-box {
   padding: 10px 12px;
   border-radius: 9px;
