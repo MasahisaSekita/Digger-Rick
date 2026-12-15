@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DevAuthSession, PlayerStatsResponse } from '../game/apiClient';
 import type { RunStats } from '../game/types';
 
@@ -17,6 +17,8 @@ interface AccountBarProps {
   canClaimLatest: boolean;
   busy: boolean;
   statusMsg: { text: string; isError?: boolean } | null;
+  authModalOpen?: boolean;
+  onAuthModalOpenChange?: (open: boolean) => void;
   onRefresh: () => Promise<void>;
   onSignIn: (username: string, password: string) => Promise<AuthActionResult>;
   onSignUp: (
@@ -39,13 +41,15 @@ export function AccountBar({
   canClaimLatest,
   busy,
   statusMsg,
+  authModalOpen,
+  onAuthModalOpenChange,
   onRefresh,
   onSignIn,
   onSignUp,
   onSignOut,
   onSaveProfile,
 }: AccountBarProps) {
-  const [formOpen, setFormOpen] = useState(false);
+  const [internalModalOpen, setInternalModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('signup');
   const [editing, setEditing] = useState(false);
   const [usernameInput, setUsernameInput] = useState('');
@@ -60,7 +64,32 @@ export function AccountBar({
   const [editDisplayName, setEditDisplayName] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
 
+  const isControlled = authModalOpen !== undefined && onAuthModalOpenChange !== undefined;
+  const formOpen = isControlled ? authModalOpen : internalModalOpen;
+  const setFormOpen = (next: boolean) => {
+    if (isControlled) {
+      onAuthModalOpenChange(next);
+    } else {
+      setInternalModalOpen(next);
+    }
+  };
+
   const isSubmitting = busy || submitting;
+  const hasUnsavedClaimable = Boolean(
+    !session && canClaimLatest && latestClaimableRun && latestClaimableRun.runToken
+  );
+
+  useEffect(() => {
+    if (!formOpen && !editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        setFormOpen(false);
+        setEditing(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleCopyCode = async () => {
     if (!friendCode) return;
@@ -75,73 +104,158 @@ export function AccountBar({
 
   if (!apiConfigured) {
     return (
-      <div className="account-strip">
-        <div className="account-strip-top">
-          <span className="api-status-pill offline">Guest Mode</span>
-          <span className="account-strip-copy">
-            Sign in &amp; cloud ranks connect once backend URL is set.
-          </span>
-        </div>
+      <div className="account-header-cluster">
+        <span
+          className="api-status-pill offline"
+          title="Personal bests and run records are saved locally in this browser."
+        >
+          Guest Mode
+        </span>
       </div>
     );
   }
 
   if (apiOnline === false) {
     return (
-      <div className="account-strip">
-        <div className="account-strip-top">
-          <span className="api-status-pill offline">Guest Mode • API Offline</span>
-          <button type="button" className="stats-mini-btn" onClick={() => void onRefresh()}>
-            Reconnect
-          </button>
-        </div>
-        <div className="account-strip-sub">
-          Start <code>apps/api</code> on <code>8080</code> to sign in, sync scores &amp; add friends.
-        </div>
+      <div className="account-header-cluster">
+        <span
+          className="api-status-pill offline"
+          title={
+            import.meta.env.DEV
+              ? 'Start apps/api on port 8080 to enable cloud ranks and friends.'
+              : 'Cloud leaderboards and friends are currently unavailable. Local stats remain saved.'
+          }
+        >
+          Offline • Guest
+        </span>
+        <button type="button" className="header-chip-btn" onClick={() => void onRefresh()}>
+          Reconnect
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="account-strip">
-      {!session ? (
-        <>
-          <div className="account-strip-top">
-            <div className="account-strip-prompt">
-              <span className="api-status-pill online">Guest</span>
-              <span className="account-strip-copy">
-                Please sign in / sign up to save ranks &amp; friends
+    <>
+      <div className="account-header-cluster">
+        {!session ? (
+          <>
+            {hasUnsavedClaimable && latestClaimableRun && (
+              <span
+                className="header-claim-pill"
+                title="Sign in or create an account to save this run to your cloud record."
+              >
+                Unsaved {latestClaimableRun.depthMeters}m run
               </span>
-            </div>
+            )}
+            <span className="api-status-pill online">Guest</span>
             <button
               type="button"
-              className="stats-mini-btn accent"
+              className="header-chip-btn is-accent"
               disabled={isSubmitting}
-              onClick={() => setFormOpen((v) => !v)}
+              onClick={() => {
+                setFormError(null);
+                setFormOpen(true);
+              }}
             >
-              {formOpen ? 'Close' : 'Sign In / Up'}
+              Sign In / Up
             </button>
-          </div>
-
-          {canClaimLatest && latestClaimableRun && latestClaimableRun.runToken && (
-            <div className="account-strip-sub" style={{ color: '#fbbf24' }}>
-              Unsaved run: <strong>{latestClaimableRun.depthMeters}m</strong> (
-              {latestClaimableRun.score.toLocaleString()} pts) —{' '}
-              {formOpen
-                ? 'will save automatically once you sign in or create an account.'
-                : 'sign in / sign up to save it automatically.'}
+          </>
+        ) : (
+          <>
+            <div className="header-account-badge">
+              <span className="header-account-name">{myStats?.displayName || session.displayName}</span>
+              <span className="header-account-handle">@{myStats?.handle || session.userId}</span>
             </div>
-          )}
+            {friendCode && (
+              <button
+                type="button"
+                className="header-chip-btn is-accent"
+                title="Copy your shareable friend code"
+                onClick={handleCopyCode}
+              >
+                {copiedCode ? 'Copied!' : friendCode}
+              </button>
+            )}
+            <button
+              type="button"
+              className="header-chip-btn"
+              onClick={() => {
+                setEditHandle(myStats?.handle || '');
+                setEditDisplayName(myStats?.displayName || session.displayName);
+                setEditing(true);
+              }}
+            >
+              Profile
+            </button>
+            <button type="button" className="header-chip-btn" onClick={onSignOut}>
+              Sign Out
+            </button>
+          </>
+        )}
+      </div>
 
-          {formOpen && (
+      {statusMsg && (
+        <div
+          className={`header-toast ${statusMsg.isError ? 'error' : 'ok'}`}
+          role="status"
+          aria-live="polite"
+        >
+          {statusMsg.text}
+        </div>
+      )}
+
+      {/* Auth Modal */}
+      {!session && formOpen && (
+        <div
+          className="noir-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Account sign in or sign up"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) setFormOpen(false);
+          }}
+        >
+          <div className="noir-modal-card">
+            <div className="noir-modal-head">
+              <div>
+                <span className="title-badge" style={{ marginBottom: 4 }}>
+                  Cloud Dossier
+                </span>
+                <h2 className="noir-modal-title">
+                  {authMode === 'signup' ? 'Create Account' : 'Sign In'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="noir-modal-close"
+                aria-label="Close account dialog"
+                disabled={isSubmitting}
+                onClick={() => setFormOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="noir-modal-copy">
+              Sync personal bests, post to daily &amp; global leaderboards, and swap friend codes.
+            </p>
+
+            {hasUnsavedClaimable && latestClaimableRun && (
+              <div className="claim-banner" style={{ marginBottom: 12 }}>
+                <span>
+                  Unsaved run ready: <strong>{latestClaimableRun.depthMeters}m</strong> (
+                  {latestClaimableRun.score.toLocaleString()} pts) — will save automatically.
+                </span>
+              </div>
+            )}
+
             <form
-              className="account-inline-form"
+              className="account-modal-form"
               aria-busy={isSubmitting}
               onSubmit={(e) => {
                 e.preventDefault();
-                if (submittingRef.current || busy) {
-                  return;
-                }
+                if (submittingRef.current || busy) return;
                 setFormError(null);
                 submittingRef.current = true;
                 setSubmitting(true);
@@ -176,7 +290,7 @@ export function AccountBar({
                   type="button"
                   role="tab"
                   aria-selected={authMode === 'signup'}
-                  className={`stats-mini-btn ${authMode === 'signup' ? 'accent' : ''}`}
+                  className={`mode-toggle-btn ${authMode === 'signup' ? 'active' : ''}`}
                   disabled={isSubmitting}
                   onClick={() => {
                     setAuthMode('signup');
@@ -189,7 +303,7 @@ export function AccountBar({
                   type="button"
                   role="tab"
                   aria-selected={authMode === 'login'}
-                  className={`stats-mini-btn ${authMode === 'login' ? 'accent' : ''}`}
+                  className={`mode-toggle-btn ${authMode === 'login' ? 'active' : ''}`}
                   disabled={isSubmitting}
                   onClick={() => {
                     setAuthMode('login');
@@ -205,7 +319,7 @@ export function AccountBar({
                   <div className="social-input-row">
                     <input
                       type="text"
-                      className="social-input"
+                      className="social-input modal-input"
                       autoComplete="username"
                       placeholder="Username (2-24 chars)"
                       aria-label="Username"
@@ -218,7 +332,7 @@ export function AccountBar({
                     />
                     <input
                       type="text"
-                      className="social-input"
+                      className="social-input modal-input"
                       autoComplete="nickname"
                       placeholder="Display Name (opt.)"
                       aria-label="Display Name"
@@ -233,7 +347,7 @@ export function AccountBar({
                   <div className="social-input-row">
                     <input
                       type={showPassword ? 'text' : 'password'}
-                      className="social-input"
+                      className="social-input modal-input"
                       autoComplete="new-password"
                       placeholder="Password"
                       aria-label="Password"
@@ -246,7 +360,7 @@ export function AccountBar({
                     />
                     <input
                       type={showPassword ? 'text' : 'password'}
-                      className="social-input"
+                      className="social-input modal-input"
                       autoComplete="new-password"
                       placeholder="Confirm Password"
                       aria-label="Confirm Password"
@@ -263,7 +377,7 @@ export function AccountBar({
                 <div className="social-input-row">
                   <input
                     type="text"
-                    className="social-input"
+                    className="social-input modal-input"
                     autoComplete="username"
                     placeholder="Username"
                     aria-label="Username"
@@ -276,7 +390,7 @@ export function AccountBar({
                   />
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    className="social-input"
+                    className="social-input modal-input"
                     autoComplete="current-password"
                     placeholder="Password"
                     aria-label="Password"
@@ -310,16 +424,16 @@ export function AccountBar({
                 </div>
               )}
 
-              <div className="account-form-footer">
+              <div className="account-form-footer" style={{ marginTop: 4 }}>
                 <button
                   type="button"
                   className="stats-mini-btn"
                   disabled={isSubmitting}
                   onClick={() => setShowPassword((v) => !v)}
                 >
-                  {showPassword ? 'Hide' : 'Show'}
+                  {showPassword ? 'Hide Password' : 'Show Password'}
                 </button>
-                <button type="submit" className="stats-mini-btn accent" disabled={isSubmitting}>
+                <button type="submit" className="btn btn-primary modal-submit-btn" disabled={isSubmitting}>
                   {isSubmitting
                     ? authMode === 'signup'
                       ? 'Creating Account…'
@@ -330,63 +444,55 @@ export function AccountBar({
                 </button>
               </div>
             </form>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="account-strip-top">
-            <div className="account-identity">
-              <strong style={{ color: '#f8fafc', fontSize: 12 }}>
-                {myStats?.displayName || session.displayName}
-              </strong>{' '}
-              <span style={{ color: '#94a3b8', fontSize: 11 }}>
-                @{myStats?.handle || session.userId}
-              </span>
-            </div>
-            <div className="stats-action-row">
-              {friendCode && (
-                <button
-                  type="button"
-                  className="stats-mini-btn accent"
-                  title="Copy your friend code"
-                  onClick={handleCopyCode}
-                >
-                  {copiedCode ? 'Copied!' : friendCode}
-                </button>
-              )}
+          </div>
+        </div>
+      )}
+
+      {/* Profile Edit Modal */}
+      {session && editing && (
+        <div
+          className="noir-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit player profile"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setEditing(false);
+          }}
+        >
+          <div className="noir-modal-card">
+            <div className="noir-modal-head">
+              <div>
+                <span className="title-badge" style={{ marginBottom: 4 }}>
+                  Profile
+                </span>
+                <h2 className="noir-modal-title">Edit Digger Alias</h2>
+              </div>
               <button
                 type="button"
-                className="stats-mini-btn"
-                onClick={() => {
-                  setEditHandle(myStats?.handle || '');
-                  setEditDisplayName(myStats?.displayName || session.displayName);
-                  setEditing((v) => !v);
-                }}
+                className="noir-modal-close"
+                aria-label="Close profile dialog"
+                disabled={busy}
+                onClick={() => setEditing(false)}
               >
-                {editing ? 'Cancel' : 'Edit'}
-              </button>
-              <button type="button" className="stats-mini-btn" onClick={onSignOut}>
-                Sign Out
+                ×
               </button>
             </div>
-          </div>
 
-          {myStats && (
-            <div className="account-cloud-line">
-              <span>
-                Best: <strong style={{ color: '#fbbf24' }}>{myStats.bestDepth}m</strong> •{' '}
-                <strong style={{ color: '#34d399' }}>{myStats.bestScore.toLocaleString()}</strong>{' '}
-                pts
-              </span>
-              <span>
-                {myStats.totalRuns} runs / {myStats.totalEscapes} escapes
-              </span>
-            </div>
-          )}
+            {myStats && (
+              <div className="account-cloud-line" style={{ marginBottom: 12 }}>
+                <span>
+                  Best: <strong style={{ color: '#fbbf24' }}>{myStats.bestDepth}m</strong> •{' '}
+                  <strong style={{ color: '#34d399' }}>{myStats.bestScore.toLocaleString()}</strong>{' '}
+                  pts
+                </span>
+                <span>
+                  {myStats.totalRuns} runs / {myStats.totalEscapes} escapes
+                </span>
+              </div>
+            )}
 
-          {editing && (
             <form
-              className="account-inline-form"
+              className="account-modal-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void onSaveProfile(editHandle, editDisplayName).then((ok) => {
@@ -397,7 +503,7 @@ export function AccountBar({
               <div className="social-input-row">
                 <input
                   type="text"
-                  className="social-input"
+                  className="social-input modal-input"
                   placeholder="handle (3-24 chars)"
                   aria-label="New handle"
                   value={editHandle}
@@ -405,29 +511,30 @@ export function AccountBar({
                 />
                 <input
                   type="text"
-                  className="social-input"
+                  className="social-input modal-input"
                   placeholder="Display name"
                   aria-label="New display name"
                   value={editDisplayName}
                   onChange={(e) => setEditDisplayName(e.target.value)}
                 />
               </div>
-              <div className="account-form-footer">
-                <span />
-                <button type="submit" className="stats-mini-btn accent" disabled={busy}>
+              <div className="account-form-footer" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="stats-mini-btn"
+                  disabled={busy}
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary modal-submit-btn" disabled={busy}>
                   Save Profile
                 </button>
               </div>
             </form>
-          )}
-        </>
-      )}
-
-      {statusMsg && (
-        <div className={`social-feedback ${statusMsg.isError ? 'error' : 'ok'}`}>
-          {statusMsg.text}
+          </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

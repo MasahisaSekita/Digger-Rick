@@ -4,6 +4,7 @@ import { AudioControls } from './components/AudioControls';
 import { DeathIllustration } from './components/DeathIllustration';
 import { IntroSlideshow } from './components/IntroSlideshow';
 import { FloatingHudBar, LiveRunPanel } from './components/LiveHud';
+import { RecordPanel } from './components/RecordPanel';
 import { SocialPanel } from './components/SocialPanel';
 import { soundFx } from './game/audio';
 import {
@@ -21,33 +22,34 @@ import {
   CANVAS_WIDTH,
   CAUSE_LABELS,
   MAX_MOBILE_CANVAS_HEIGHT,
-  getStratumForDepth,
 } from './game/constants';
 import { DiggerGameEngine } from './game/engine';
 import {
-  DEATH_CAUSE_META,
-  ZONE_META,
   attachGuestRunToken,
   clearGuestProfile,
   cloudStatsToRecordProfile,
-  createEmptyCauseMap,
-  createEmptyZoneMap,
-  formatPlaytestSummary,
   loadControlMode,
   loadGuestProfile,
-  toLocalDateTag,
 } from './game/storage';
 import type {
   AudioSettings,
-  CauseOfEnd,
   ControlMode,
-  DeathLogEntry,
   GuestProfile,
   HudSnapshot,
-  RunStats,
 } from './game/types';
 
-type RunBreakdownEntry = Omit<DeathLogEntry, 'cause'> & { cause: CauseOfEnd };
+type SidebarTab = 'record' | 'ranks' | 'friends' | 'controls';
+
+function isTextInputTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+}
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -159,18 +161,9 @@ export default function App() {
   const [socialSyncVersion, setSocialSyncVersion] = useState(0);
   const [inFlightSubmitIds, setInFlightSubmitIds] = useState<string[]>([]);
   const [runSyncNote, setRunSyncNote] = useState<string | null>(null);
-  const [belowTab, setBelowTab] = useState<'record' | 'ranks' | 'friends'>('record');
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('record');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => soundFx.getSettings());
-  const [copiedStats, setCopiedStats] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [statsTab, setStatsTab] = useState<'cause' | 'zone'>('cause');
-  const [statsDateFilter, setStatsDateFilter] = useState<string>('all');
-  const [expandedStatKey, setExpandedStatKey] = useState<string | null>(null);
-  const [selectedDeath, setSelectedDeath] = useState<{
-    rowKey: string;
-    entry: RunBreakdownEntry;
-    chipId: string;
-  } | null>(null);
   const isMobileTouch = useIsMobileTouch();
   const [stageCanvasHeight, setStageCanvasHeight] = useState<number>(() =>
     computeStageCanvasHeight(
@@ -208,12 +201,6 @@ export default function App() {
     };
   }, [mobilePlayLocked]);
 
-  useEffect(() => {
-    if (!confirmReset) return;
-    const t = window.setTimeout(() => setConfirmReset(false), 3500);
-    return () => window.clearTimeout(t);
-  }, [confirmReset]);
-
   const handleSessionChange = useCallback((next: DevAuthSession | null) => {
     saveDevSession(next);
     setDevSession(next);
@@ -248,227 +235,6 @@ export default function App() {
     engineRef.current?.setBestDepthBaseline(activeRecord.bestDepth);
   }, [activeRecord.bestDepth]);
 
-  const handleCopyStats = async () => {
-    const summary = formatPlaytestSummary(activeRecord, statsDateFilter);
-    try {
-      await navigator.clipboard.writeText(summary);
-      setCopiedStats(true);
-      window.setTimeout(() => setCopiedStats(false), 1800);
-    } catch {
-      window.prompt('Copy your playtest stats:', summary);
-    }
-  };
-
-  const handleResetStats = () => {
-    if (isCloudRecord) return;
-    if (!confirmReset) {
-      setConfirmReset(true);
-      return;
-    }
-    setGuest(clearGuestProfile());
-    setStatsDateFilter('all');
-    setSelectedDeath(null);
-    setConfirmReset(false);
-  };
-
-  const shortCauseTag = (cause: CauseOfEnd): { label: string; color: string } => {
-    if (cause === 'escaped') return { label: 'Escaped', color: '#34d399' };
-    const found = DEATH_CAUSE_META.find((m) => m.cause === cause);
-    return found
-      ? { label: found.shortLabel, color: found.color }
-      : { label: cause, color: '#94a3b8' };
-  };
-
-  const zoneLabelFor = (stratum: DeathLogEntry['stratum']): string =>
-    ZONE_META.find((z) => z.zone === stratum)?.label ?? stratum;
-
-  const formatTimeTag = (iso: string): string => {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
-
-  const formatSecsCompact = (secs?: number): string => {
-    if (typeof secs !== 'number' || !Number.isFinite(secs)) return '—';
-    if (secs >= 60) {
-      const m = Math.floor(secs / 60);
-      const rem = (secs - m * 60).toFixed(1).padStart(4, '0');
-      return `${m}m ${rem}s`;
-    }
-    return `${secs.toFixed(1)}s`;
-  };
-
-  const availableDeathDates = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const entry of activeRecord.deathLog) {
-      const tag = entry.dateTag || toLocalDateTag(entry.playedAt);
-      if (!tag) continue;
-      counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([dateTag, count]) => ({ dateTag, count }));
-  }, [activeRecord.deathLog]);
-
-  const activeDateFilter =
-    statsDateFilter !== 'all' &&
-    availableDeathDates.some((d) => d.dateTag === statsDateFilter)
-      ? statsDateFilter
-      : 'all';
-
-  const scopedStats = useMemo(() => {
-    const isFiltered = activeDateFilter !== 'all';
-    const filteredLog = isFiltered
-      ? activeRecord.deathLog.filter(
-          (e) => (e.dateTag || toLocalDateTag(e.playedAt)) === activeDateFilter
-        )
-      : activeRecord.deathLog;
-
-    const causeCounts = isFiltered ? createEmptyCauseMap() : activeRecord.causeCounts;
-    const depthByCause = isFiltered ? createEmptyCauseMap() : activeRecord.depthByCause;
-    const deathsByZone = isFiltered ? createEmptyZoneMap() : activeRecord.deathsByZone;
-
-    if (isFiltered) {
-      for (const e of filteredLog) {
-        causeCounts[e.cause] += 1;
-        depthByCause[e.cause] += e.depthMeters;
-        deathsByZone[e.stratum] += 1;
-      }
-    }
-
-    const total = DEATH_CAUSE_META.reduce(
-      (sum, item) => sum + (causeCounts[item.cause] ?? 0),
-      0
-    );
-    const sortedCauses = [...DEATH_CAUSE_META].sort(
-      (a, b) => (causeCounts[b.cause] ?? 0) - (causeCounts[a.cause] ?? 0)
-    );
-
-    return {
-      deathLog: filteredLog,
-      causeCounts,
-      depthByCause,
-      deathsByZone,
-      totalDeaths: total,
-      sortedCauses,
-    };
-  }, [activeRecord, activeDateFilter]);
-
-  const toggleDeathSelection = (rowKey: string, entry: RunBreakdownEntry, chipId: string) => {
-    setSelectedDeath((prev) =>
-      prev && prev.rowKey === rowKey && prev.chipId === chipId
-        ? null
-        : { rowKey, entry, chipId }
-    );
-  };
-
-  const runStatsToDetailEntry = (run: RunStats): RunBreakdownEntry => ({
-    depthMeters: run.depthMeters,
-    cause: run.causeOfEnd,
-    stratum: run.endStratum ?? getStratumForDepth(run.depthMeters),
-    playedAt: run.playedAt,
-    dateTag: run.dateTag || toLocalDateTag(run.playedAt),
-    durationSeconds: run.durationSeconds,
-    longestGoldRushSeconds: run.longestGoldRushSeconds,
-    longestEnlightenedSeconds: run.longestEnlightenedSeconds,
-    soberSeconds: run.soberSeconds,
-    score: run.score,
-  });
-
-  const renderDeathDetail = (rowKey: string) => {
-    if (!selectedDeath || selectedDeath.rowKey !== rowKey) return null;
-    const { entry } = selectedDeath;
-    const tag = shortCauseTag(entry.cause);
-    const dateTag = entry.dateTag || toLocalDateTag(entry.playedAt) || '—';
-    const timeTag = formatTimeTag(entry.playedAt);
-
-    return (
-      <div className="death-detail-card">
-        <div className="death-detail-head">
-          <span>
-            {entry.depthMeters}m{' '}
-            <span style={{ color: tag.color }}>• {tag.label}</span>
-            <span className="death-detail-sub"> • {zoneLabelFor(entry.stratum)}</span>
-          </span>
-          <button
-            type="button"
-            className="death-detail-close"
-            aria-label="Close breakdown details"
-            onClick={() => setSelectedDeath(null)}
-          >
-            ×
-          </button>
-        </div>
-        <div className="death-detail-grid">
-          <div className="death-detail-item">
-            <span className="death-detail-label">Date</span>
-            <span className="death-detail-val">
-              <span>{dateTag}</span>
-              {dateTag !== '—' && activeDateFilter !== dateTag && (
-                <button
-                  type="button"
-                  className="death-date-filter-pill"
-                  onClick={() => {
-                    setStatsDateFilter(dateTag);
-                    setSelectedDeath(null);
-                  }}
-                >
-                  Filter
-                </button>
-              )}
-            </span>
-          </div>
-          <div className="death-detail-item">
-            <span className="death-detail-label">Time</span>
-            <span className="death-detail-val">
-              <span>{timeTag}</span>
-              {entry.durationSeconds !== undefined && (
-                <span className="death-detail-sub">
-                  {formatSecsCompact(entry.durationSeconds)}
-                </span>
-              )}
-            </span>
-          </div>
-          <div className="death-detail-item">
-            <span className="death-detail-label">Longest Gold Rush</span>
-            <span className="death-detail-val" style={{ color: '#facc15' }}>
-              {formatSecsCompact(entry.longestGoldRushSeconds)}
-            </span>
-          </div>
-          <div className="death-detail-item">
-            <span className="death-detail-label">Longest Enlightened</span>
-            <span className="death-detail-val" style={{ color: '#f472b6' }}>
-              {formatSecsCompact(entry.longestEnlightenedSeconds)}
-            </span>
-          </div>
-          <div
-            className="death-detail-item"
-            style={entry.score === undefined ? { gridColumn: '1 / -1' } : undefined}
-          >
-            <span className="death-detail-label">Time Sober</span>
-            <span className="death-detail-val" style={{ color: '#94a3b8' }}>
-              <span>{formatSecsCompact(entry.soberSeconds)}</span>
-              {entry.durationSeconds !== undefined && (
-                <span className="death-detail-sub">
-                  of {formatSecsCompact(entry.durationSeconds)} run
-                </span>
-              )}
-            </span>
-          </div>
-          {entry.score !== undefined && (
-            <div className="death-detail-item">
-              <span className="death-detail-label">Score</span>
-              <span className="death-detail-val" style={{ color: '#e2e8f0' }}>
-                {entry.score.toLocaleString()} pts
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   const accountBarNode = (
     <AccountBar
       apiConfigured={social.apiConfigured}
@@ -480,6 +246,8 @@ export default function App() {
       canClaimLatest={social.canClaimLatest}
       busy={social.busy}
       statusMsg={social.statusMsg}
+      authModalOpen={authModalOpen}
+      onAuthModalOpenChange={setAuthModalOpen}
       onRefresh={social.refreshAll}
       onSignIn={social.signIn}
       onSignUp={social.signUp}
@@ -580,6 +348,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (authModalOpen || isTextInputTarget(e.target)) return;
       const engine = engineRef.current;
       if (!engine) return;
       soundFx.unlock();
@@ -644,6 +413,7 @@ export default function App() {
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (authModalOpen || isTextInputTarget(e.target)) return;
       const engine = engineRef.current;
       if (!engine) return;
       const key = e.key.toLowerCase();
@@ -672,7 +442,7 @@ export default function App() {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [hud.phase]);
+  }, [hud.phase, authModalOpen]);
 
   const bindTouch = (control: 'left' | 'right' | 'down' | 'up' | 'powerDig' | 'escape') => ({
     onPointerDown: (e: React.PointerEvent) => {
@@ -729,6 +499,28 @@ export default function App() {
 
   return (
     <div className={`app-shell ${isMobileTouch ? 'is-mobile-touch' : ''} ${mobilePlayLocked ? 'mobile-play-locked' : ''}`}>
+      <header className="top-bar">
+        <div className="top-brand">
+          <span className="top-brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M14.5 3.5 20.5 9.5 18.8 11.2 12.8 5.2 14.5 3.5ZM13.5 8.5 5 17l-1.5 3.5L7 19l8.5-8.5-2-2Z"
+                fill="currentColor"
+              />
+            </svg>
+          </span>
+          <div className="top-brand-text">
+            <span className="top-brand-title">DIGGER RICK</span>
+            <span className="top-brand-sub">Grave Escape</span>
+          </div>
+        </div>
+
+        <div className="top-bar-actions">
+          <AudioControls settings={audioSettings} onChange={handleAudioChange} mode="header" />
+          {accountBarNode}
+        </div>
+      </header>
+
       <div className="game-layout">
         <div className="stage-column">
           <div
@@ -994,461 +786,190 @@ export default function App() {
           </div>
         </div>
 
-        {/* Right Sidebar: Live Run (with Account Sign In/Up) & Always-Visible Controls */}
+        {/* Right Sidebar: Live Telemetry + Tabbed Dossier (Record, Ranks, Friends, Controls) */}
         <aside className="sidebar">
           {(!isMobileTouch || hud.phase === 'paused') && (
             <LiveRunPanel
               subscribe={subscribeHud}
               getSnapshot={getLiveHud}
-              isMobile={isMobileTouch}
-              accountSlot={accountBarNode}
+              bestDepth={activeRecord.bestDepth}
+              bestScore={activeRecord.bestScore}
             />
           )}
 
-          <div className="panel controls-panel">
-            <div className="panel-heading controls-heading">
-              <h3 className="panel-heading-title">Controls</h3>
-              <AudioControls settings={audioSettings} onChange={handleAudioChange} mode="bar" />
+          <section
+            className="panel sidebar-deck"
+            aria-label="Player records, leaderboards, friends, and controls"
+          >
+            <div className="deck-tabs" role="tablist" aria-label="Dossier and controls tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'record'}
+                className={`deck-tab-btn ${sidebarTab === 'record' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('record')}
+              >
+                Record
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'ranks'}
+                className={`deck-tab-btn ${sidebarTab === 'ranks' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('ranks')}
+              >
+                Ranks
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'friends'}
+                className={`deck-tab-btn ${sidebarTab === 'friends' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('friends')}
+              >
+                Friends{social.incomingFriendCount > 0 ? ` (${social.incomingFriendCount})` : ''}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'controls'}
+                className={`deck-tab-btn ${sidebarTab === 'controls' ? 'active' : ''}`}
+                onClick={() => setSidebarTab('controls')}
+              >
+                Controls
+              </button>
             </div>
-            {renderControlModeToggle()}
-            {isMobileTouch ? (
-              <>
-                <p className="mode-hint">
-                  Tap and drag anywhere on the cavern to steer Rick and dig in any direction.
-                </p>
-                <div className="controls-list">
-                  <span>
-                    <kbd>Tap + Drag</kbd>
-                  </span>
-                  <span>Move &amp; dig 360° in dragged direction</span>
 
-                  <span>
-                    <kbd>Drag Up / Hop</kbd>
-                  </span>
-                  <span>Hop over pipes &amp; crypt gaps</span>
+            <div className="deck-body">
+              {sidebarTab === 'record' && (
+                <RecordPanel
+                  record={activeRecord}
+                  isCloudRecord={isCloudRecord}
+                  cloudHandle={social.myStats?.handle}
+                  onResetGuest={() => setGuest(clearGuestProfile())}
+                />
+              )}
 
-                  <span>
-                    <kbd>Flare</kbd>
-                  </span>
-                  <span>Throw stored flare (max 2; blinds mobsters)</span>
+              {(sidebarTab === 'ranks' || sidebarTab === 'friends') && (
+                <SocialPanel
+                  section={sidebarTab === 'friends' ? 'friends' : 'ranks'}
+                  apiConfigured={social.apiConfigured}
+                  apiOnline={social.apiOnline}
+                  session={devSession}
+                  scope={social.scope}
+                  leaderboard={social.leaderboard}
+                  friendsData={social.friendsData}
+                  selectedFriendStats={social.selectedFriendStats}
+                  friendCode={social.friendCode}
+                  busy={social.busy}
+                  onRefresh={social.refreshAll}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onScopeChange={social.setScope}
+                  onInviteFriend={social.inviteFriend}
+                  onAcceptInvite={social.acceptInvite}
+                  onDeclineInvite={social.declineInvite}
+                  onRemoveFriend={social.unfriend}
+                  onToggleFriendStats={social.toggleFriendStats}
+                />
+              )}
 
-                  <span>
-                    <kbd>Escape</kbd>
-                  </span>
-                  <span>200m+ Room: Escape (1.25x Score) OR take Item</span>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="mode-hint">
-                  {hud.controlMode === 'keyboard'
-                    ? 'Trackpad & mouse input disabled on the game canvas.'
-                    : 'Aim & dig freely with mouse, or switch to Keyboard Only for trackpads.'}
-                </p>
-                <div className="controls-list">
-                  {hud.controlMode === 'mouse_keyboard' ? (
+              {sidebarTab === 'controls' && (
+                <div className="controls-tab-body">
+                  {renderControlModeToggle()}
+                  {isMobileTouch ? (
                     <>
-                      <span>
-                        <kbd>Hold Click</kbd>
-                      </span>
-                      <span>Aim &amp; dig (8-way / diagonal)</span>
+                      <p className="mode-hint">
+                        Tap and drag anywhere on the cavern to steer Rick and dig in any direction.
+                      </p>
+                      <div className="controls-list">
+                        <span>
+                          <kbd>Tap + Drag</kbd>
+                        </span>
+                        <span>Move &amp; dig 360° in dragged direction</span>
 
-                      <span>
-                        <kbd>Right-Click</kbd>
-                      </span>
-                      <span>Dig in place</span>
+                        <span>
+                          <kbd>Drag Up / Hop</kbd>
+                        </span>
+                        <span>Hop over pipes &amp; crypt gaps</span>
+
+                        <span>
+                          <kbd>Flare</kbd>
+                        </span>
+                        <span>Throw stored flare (max 2; blinds mobsters)</span>
+
+                        <span>
+                          <kbd>Escape</kbd>
+                        </span>
+                        <span>200m+ Room: Escape (1.25x Score) OR take Item</span>
+                      </div>
                     </>
                   ) : (
                     <>
-                      <span>
-                        <kbd>S</kbd> + <kbd>A</kbd>/<kbd>D</kbd>
-                      </span>
-                      <span>Dig diagonally down-left / down-right</span>
+                      <p className="mode-hint">
+                        {hud.controlMode === 'keyboard'
+                          ? 'Trackpad & mouse input disabled on the game canvas.'
+                          : 'Aim & dig freely with mouse, or switch to Keyboard Only for trackpads.'}
+                      </p>
+                      <div className="controls-list">
+                        {hud.controlMode === 'mouse_keyboard' ? (
+                          <>
+                            <span>
+                              <kbd>Hold Click</kbd>
+                            </span>
+                            <span>Aim &amp; dig (8-way / diagonal)</span>
+
+                            <span>
+                              <kbd>Right-Click</kbd>
+                            </span>
+                            <span>Dig in place</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>
+                              <kbd>S</kbd> + <kbd>A</kbd>/<kbd>D</kbd>
+                            </span>
+                            <span>Dig diagonally down-left / down-right</span>
+                          </>
+                        )}
+
+                        <span>
+                          <kbd>Space</kbd>
+                        </span>
+                        <span>Throw stored flare (max 2; blinds mobsters)</span>
+
+                        <span>
+                          <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd>
+                        </span>
+                        <span>Move &amp; dig sideways</span>
+
+                        <span>
+                          <kbd>S</kbd> / <kbd>↓</kbd>
+                        </span>
+                        <span>Dig straight down</span>
+
+                        <span>
+                          <kbd>W</kbd> / <kbd>↑</kbd>
+                        </span>
+                        <span>Hop over pipes &amp; crypt gaps</span>
+
+                        <span>
+                          <kbd>E</kbd>
+                        </span>
+                        <span>200m+ Room: Escape (1.25x Score) OR take Item</span>
+
+                        <span>
+                          <kbd>P</kbd> / <kbd>M</kbd>
+                        </span>
+                        <span>Pause / Mute audio</span>
+                      </div>
                     </>
                   )}
-
-                  <span>
-                    <kbd>Space</kbd>
-                  </span>
-                  <span>Throw stored flare (max 2; blinds mobsters)</span>
-
-                  <span>
-                    <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd>
-                  </span>
-                  <span>Move &amp; dig sideways</span>
-
-                  <span>
-                    <kbd>S</kbd> / <kbd>↓</kbd>
-                  </span>
-                  <span>Dig straight down</span>
-
-                  <span>
-                    <kbd>W</kbd> / <kbd>↑</kbd>
-                  </span>
-                  <span>Hop over pipes &amp; crypt gaps</span>
-
-                  <span>
-                    <kbd>E</kbd>
-                  </span>
-                  <span>200m+ Room: Escape (1.25x Score) OR take Item</span>
-
-                  <span>
-                    <kbd>P</kbd> / <kbd>M</kbd>
-                  </span>
-                  <span>Pause / Mute audio</span>
                 </div>
-              </>
-            )}
-          </div>
+              )}
+            </div>
+          </section>
         </aside>
       </div>
-
-      {/* Underneath Gameplay Box: Record, Ranks & Friends */}
-      <section className="panel below-stage-deck" aria-label="Record, Ranks, and Friends">
-        {isMobileTouch && hud.phase !== 'paused' && (
-          <div style={{ marginBottom: 10 }}>{accountBarNode}</div>
-        )}
-
-        <div className="deck-tabs deck-tabs--3" role="tablist" aria-label="Player records and online tabs">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={belowTab === 'record'}
-            className={`deck-tab-btn ${belowTab === 'record' ? 'active' : ''}`}
-            onClick={() => setBelowTab('record')}
-          >
-            Record
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={belowTab === 'ranks'}
-            className={`deck-tab-btn ${belowTab === 'ranks' ? 'active' : ''}`}
-            onClick={() => setBelowTab('ranks')}
-          >
-            Ranks
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={belowTab === 'friends'}
-            className={`deck-tab-btn ${belowTab === 'friends' ? 'active' : ''}`}
-            onClick={() => setBelowTab('friends')}
-          >
-            Friends{social.incomingFriendCount > 0 ? ` (${social.incomingFriendCount})` : ''}
-          </button>
-        </div>
-
-        {belowTab === 'record' && (
-          <div>
-            <div className="record-summary-row">
-              <span>
-                {isCloudRecord && social.myStats
-                  ? `@${social.myStats.handle} Cloud Record`
-                  : 'Local Guest Record'}
-              </span>
-              <span style={{ color: '#64748b', fontSize: 11 }}>
-                {activeRecord.totalRuns} runs • {activeRecord.totalEscapes} escapes
-              </span>
-            </div>
-
-            <div className="stat-grid below-stat-grid">
-              <div className="stat-box">
-                <div className="stat-label">Best Depth</div>
-                <div className="stat-value" style={{ color: '#fbbf24' }}>
-                  {activeRecord.bestDepth}m
-                </div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-label">Best Score</div>
-                <div className="stat-value" style={{ color: '#34d399' }}>
-                  {activeRecord.bestScore.toLocaleString()}
-                </div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-label">Best Enlightened Streak</div>
-                <div className="stat-value" style={{ color: '#f472b6' }}>
-                  {activeRecord.bestEnlightenedSeconds.toFixed(1)}s
-                </div>
-              </div>
-            </div>
-
-            {activeRecord.totalRuns > 0 && (
-              <div className="death-breakdown">
-                <div className="death-breakdown-header">
-                  <span>Deaths ({scopedStats.totalDeaths})</span>
-                  <div className="stats-action-row">
-                    {availableDeathDates.length > 0 && (
-                      <select
-                        className="stats-date-select"
-                        aria-label="Filter deaths by date"
-                        value={activeDateFilter}
-                        onChange={(e) => {
-                          setStatsDateFilter(e.target.value);
-                          setSelectedDeath(null);
-                        }}
-                      >
-                        <option value="all">All Dates</option>
-                        {availableDeathDates.map((d) => (
-                          <option key={d.dateTag} value={d.dateTag}>
-                            {d.dateTag} ({d.count})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    <button
-                      type="button"
-                      className="stats-mini-btn"
-                      onClick={handleCopyStats}
-                    >
-                      {copiedStats ? 'Copied!' : 'Copy Stats'}
-                    </button>
-                    {!isCloudRecord && (
-                      <button
-                        type="button"
-                        className={`stats-mini-btn ${confirmReset ? 'danger' : ''}`}
-                        onClick={handleResetStats}
-                      >
-                        {confirmReset ? 'Confirm?' : 'Reset'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="stats-tab-row" role="tablist" aria-label="Death breakdown view">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={statsTab === 'cause'}
-                    className={`stats-tab-btn ${statsTab === 'cause' ? 'active' : ''}`}
-                    onClick={() => {
-                      setStatsTab('cause');
-                      setSelectedDeath(null);
-                    }}
-                  >
-                    By Cause
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={statsTab === 'zone'}
-                    className={`stats-tab-btn ${statsTab === 'zone' ? 'active' : ''}`}
-                    onClick={() => {
-                      setStatsTab('zone');
-                      setSelectedDeath(null);
-                    }}
-                  >
-                    By Zone
-                  </button>
-                </div>
-
-                {statsTab === 'cause'
-                  ? scopedStats.sortedCauses.map((item) => {
-                      const rowKey = `cause:${item.cause}`;
-                      const count = scopedStats.causeCounts[item.cause] ?? 0;
-                      const pct =
-                        scopedStats.totalDeaths > 0
-                          ? Math.round((count / scopedStats.totalDeaths) * 100)
-                          : 0;
-                      const avgDepth =
-                        count > 0
-                          ? Math.round((scopedStats.depthByCause[item.cause] ?? 0) / count)
-                          : null;
-                      const entries = scopedStats.deathLog.filter((e) => e.cause === item.cause);
-                      const isExpanded = expandedStatKey === rowKey;
-                      const visibleEntries = isExpanded ? entries : entries.slice(0, 6);
-
-                      return (
-                        <div key={item.cause} className="death-stat-row">
-                          <div className="death-stat-top">
-                            <span style={{ color: count > 0 ? '#e2e8f0' : '#64748b' }}>
-                              {item.label}
-                            </span>
-                            <span className="death-stat-nums">
-                              <strong style={{ color: count > 0 ? item.color : '#64748b' }}>
-                                {count}
-                              </strong>{' '}
-                              ({pct}%)
-                              {avgDepth !== null && (
-                                <span className="death-stat-avg"> • avg {avgDepth}m</span>
-                              )}
-                            </span>
-                          </div>
-                          <div className="death-stat-track">
-                            <div
-                              className="death-stat-bar"
-                              style={{ width: `${pct}%`, background: item.color }}
-                            />
-                          </div>
-                          {entries.length > 0 && (
-                            <div className="death-height-chips">
-                              {visibleEntries.map((entry, idx) => {
-                                const chipId = `${entry.playedAt}-${idx}`;
-                                const isSelected =
-                                  selectedDeath?.rowKey === rowKey &&
-                                  selectedDeath.chipId === chipId;
-                                return (
-                                  <button
-                                    key={chipId}
-                                    type="button"
-                                    className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
-                                    style={{ borderColor: `${item.color}55`, color: '#cbd5e1' }}
-                                    title="Click for death breakdown"
-                                    onClick={() => toggleDeathSelection(rowKey, entry, chipId)}
-                                  >
-                                    {entry.depthMeters}m
-                                  </button>
-                                );
-                              })}
-                              {entries.length > 6 && (
-                                <button
-                                  type="button"
-                                  className="death-height-more"
-                                  onClick={() => setExpandedStatKey(isExpanded ? null : rowKey)}
-                                >
-                                  {isExpanded ? 'Less' : `+${entries.length - 6} more`}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          {renderDeathDetail(rowKey)}
-                        </div>
-                      );
-                    })
-                  : ZONE_META.map((z) => {
-                      const rowKey = `zone:${z.zone}`;
-                      const count = scopedStats.deathsByZone[z.zone] ?? 0;
-                      const pct =
-                        scopedStats.totalDeaths > 0
-                          ? Math.round((count / scopedStats.totalDeaths) * 100)
-                          : 0;
-                      const entries = scopedStats.deathLog.filter((e) => e.stratum === z.zone);
-                      const isExpanded = expandedStatKey === rowKey;
-                      const visibleEntries = isExpanded ? entries : entries.slice(0, 8);
-
-                      return (
-                        <div key={z.zone} className="death-stat-row">
-                          <div className="death-stat-top">
-                            <span style={{ color: count > 0 ? '#e2e8f0' : '#64748b' }}>
-                              {z.label}{' '}
-                              <span className="death-stat-avg">({z.rangeLabel})</span>
-                            </span>
-                            <span className="death-stat-nums">
-                              <strong style={{ color: count > 0 ? z.color : '#64748b' }}>
-                                {count}
-                              </strong>{' '}
-                              ({pct}%)
-                            </span>
-                          </div>
-                          <div className="death-stat-track">
-                            <div
-                              className="death-stat-bar"
-                              style={{ width: `${pct}%`, background: z.color }}
-                            />
-                          </div>
-                          {entries.length > 0 && (
-                            <div className="death-height-chips">
-                              {visibleEntries.map((entry, idx) => {
-                                const tag = shortCauseTag(entry.cause);
-                                const chipId = `${entry.playedAt}-${idx}`;
-                                const isSelected =
-                                  selectedDeath?.rowKey === rowKey &&
-                                  selectedDeath.chipId === chipId;
-                                return (
-                                  <button
-                                    key={chipId}
-                                    type="button"
-                                    className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
-                                    style={{ borderColor: `${tag.color}66` }}
-                                    title={`${entry.depthMeters}m — ${tag.label} (click for breakdown)`}
-                                    onClick={() => toggleDeathSelection(rowKey, entry, chipId)}
-                                  >
-                                    <strong>{entry.depthMeters}m</strong>{' '}
-                                    <span style={{ color: tag.color }}>{tag.label}</span>
-                                  </button>
-                                );
-                              })}
-                              {entries.length > 8 && (
-                                <button
-                                  type="button"
-                                  className="death-height-more"
-                                  onClick={() => setExpandedStatKey(isExpanded ? null : rowKey)}
-                                >
-                                  {isExpanded ? 'Less' : `+${entries.length - 8} more`}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          {renderDeathDetail(rowKey)}
-                        </div>
-                      );
-                    })}
-              </div>
-            )}
-
-            {activeRecord.recentRuns.length > 0 ? (
-              <>
-                <div className="below-grid-list">
-                  {activeRecord.recentRuns.slice(0, 6).map((run) => {
-                    const tag = shortCauseTag(run.causeOfEnd);
-                    const isSelected =
-                      selectedDeath?.rowKey === 'recent_runs' && selectedDeath.chipId === run.id;
-                    return (
-                      <button
-                        key={run.id}
-                        type="button"
-                        className={`run-row is-clickable ${isSelected ? 'is-selected' : ''}`}
-                        title="Click for run breakdown"
-                        aria-pressed={isSelected}
-                        onClick={() =>
-                          toggleDeathSelection(
-                            'recent_runs',
-                            runStatsToDetailEntry(run),
-                            run.id
-                          )
-                        }
-                      >
-                        <span>
-                          <strong>{run.depthMeters}m</strong>{' '}
-                          <span style={{ color: tag.color, fontSize: 11 }}>• {tag.label}</span>
-                        </span>
-                        <span style={{ color: '#cbd5e1' }}>{run.score.toLocaleString()} pts</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {renderDeathDetail('recent_runs')}
-              </>
-            ) : (
-              <p className="guest-note" style={{ marginTop: 0 }}>
-                No runs recorded yet. Grab your shovel and dive in!
-              </p>
-            )}
-          </div>
-        )}
-
-        {(belowTab === 'ranks' || belowTab === 'friends') && (
-          <SocialPanel
-            section={belowTab === 'friends' ? 'friends' : 'ranks'}
-            apiConfigured={social.apiConfigured}
-            apiOnline={social.apiOnline}
-            session={devSession}
-            scope={social.scope}
-            leaderboard={social.leaderboard}
-            friendsData={social.friendsData}
-            selectedFriendStats={social.selectedFriendStats}
-            friendCode={social.friendCode}
-            busy={social.busy}
-            onRefresh={social.refreshAll}
-            onScopeChange={social.setScope}
-            onInviteFriend={social.inviteFriend}
-            onAcceptInvite={social.acceptInvite}
-            onDeclineInvite={social.declineInvite}
-            onRemoveFriend={social.unfriend}
-            onToggleFriendStats={social.toggleFriendStats}
-          />
-        )}
-      </section>
     </div>
   );
 }

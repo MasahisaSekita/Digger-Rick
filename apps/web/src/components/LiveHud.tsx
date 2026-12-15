@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useSyncExternalStore } from 'react';
 import {
   ENLIGHTENED_DURATION,
   FLARE_BLIND_DURATION,
@@ -480,44 +480,56 @@ export function FloatingHudBar({
 interface LiveRunPanelProps {
   subscribe: HudSubscribe;
   getSnapshot: HudGetter;
-  isMobile?: boolean;
-  accountSlot?: ReactNode;
+  bestDepth?: number;
+  bestScore?: number;
 }
 
 export function LiveRunPanel({
   subscribe,
   getSnapshot,
-  isMobile = false,
-  accountSlot,
+  bestDepth = 0,
+  bestScore = 0,
 }: LiveRunPanelProps) {
   const hud = useSyncExternalStore(subscribe, getSnapshot);
+  const inActiveRun = hud.phase === 'playing' || hud.phase === 'paused' || hud.phase === 'dying';
+  const suspicionActive = hud.mobAlerted || hud.suspicion > 0;
 
   return (
     <div className="panel live-run-panel">
-      <h3 className="panel-heading">
-        <span>Live Run</span>
-        {hud.combo > 1 && <span style={{ color: '#fbbf24' }}>{hud.combo}x Combo</span>}
-      </h3>
+      <div className="panel-heading" style={{ marginBottom: 10 }}>
+        <span>Live Telemetry</span>
+        {hud.combo > 1 ? (
+          <span className="combo-badge">{hud.combo}x Combo</span>
+        ) : (
+          <span className="telemetry-phase-tag">
+            {inActiveRun ? hud.stratumLabel : 'Ready on Surface'}
+          </span>
+        )}
+      </div>
 
-      {accountSlot}
-
-      <div className="stat-grid">
-        <div className="stat-box">
-          <div className="stat-label">Depth</div>
-          <div className="stat-value">{hud.depthMeters}m</div>
-        </div>
+      <div className="stat-grid live-telemetry-grid">
         <div className="stat-box">
           <div className="stat-label">Score</div>
-          <div className="stat-value">{hud.score.toLocaleString()}</div>
+          <div className="stat-value" style={{ color: '#34d399' }}>
+            {hud.score.toLocaleString()}
+          </div>
+          {bestScore > 0 && (
+            <div className="stat-sub">Best {bestScore.toLocaleString()}</div>
+          )}
+        </div>
+        <div className="stat-box">
+          <div className="stat-label">Depth</div>
+          <div className="stat-value" style={{ color: '#fbbf24' }}>
+            {hud.depthMeters}m
+          </div>
+          {bestDepth > 0 && <div className="stat-sub">PB {bestDepth}m</div>}
         </div>
       </div>
 
-      <div style={{ marginTop: 12 }}>
+      <div className="telemetry-meter-block">
         <div
+          className="telemetry-meter-row"
           style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: 12,
             color: !hud.mobAlerted
               ? hud.suspicion > 50
                 ? '#f87171'
@@ -529,18 +541,18 @@ export function LiveRunPanel({
         >
           <span>
             {hud.mobAlerted
-              ? 'Gangster Spotlight Suspicion'
+              ? 'Spotlight Suspicion'
               : hud.suspicion > 0
               ? 'Mobsters Losing Patience'
-              : 'Mobsters Watching (Surface)'}
+              : 'Surface Lookout'}
           </span>
-          <strong>{hud.mobAlerted || hud.suspicion > 0 ? `${hud.suspicion}%` : 'Calm'}</strong>
+          <strong>{suspicionActive ? `${hud.suspicion}%` : 'Calm'}</strong>
         </div>
         <div className="meter-track">
           <div
             className="meter-fill"
             style={{
-              width: `${hud.mobAlerted || hud.suspicion > 0 ? hud.suspicion : 0}%`,
+              width: `${suspicionActive ? hud.suspicion : 0}%`,
               background:
                 hud.suspicion > 65
                   ? '#ef4444'
@@ -552,107 +564,18 @@ export function LiveRunPanel({
         </div>
       </div>
 
-      <div className="meter-wrap" style={{ marginTop: 10 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: 12,
-            color:
-              hud.goldRushTimer > 0
-                ? '#fde047'
-                : hud.goldRushCharge >= 100
-                ? hud.hangoverTimer > 0
-                  ? '#cbd5e1'
-                  : '#f59e0b'
-                : '#fcd34d',
-          }}
-        >
-          <span>
-            {hud.goldRushTimer > 0
-              ? 'GOLD RUSH ACTIVE!'
-              : hud.goldRushCharge >= 100
-              ? 'GOLD RUSH READY (NEED ENLIGHTENED)'
-              : 'Gold Rush Bar'}
-          </span>
-          <strong>
-            {hud.goldRushTimer > 0 ? `${hud.goldRushTimer.toFixed(1)}s` : `${hud.goldRushCharge}%`}
-          </strong>
-        </div>
-        <div className="meter-track">
-          <div
-            className={`meter-fill ${
-              hud.goldRushTimer > 0 && hud.goldRushTimer <= 3.5 ? 'gold-rush-ending' : ''
-            }`}
-            style={{
-              width: `${
-                hud.goldRushTimer > 0
-                  ? Math.min(100, Math.round((hud.goldRushTimer / GOLD_RUSH_DURATION) * 100))
-                  : hud.goldRushCharge
-              }%`,
-              background:
-                hud.goldRushTimer > 0
-                  ? 'linear-gradient(90deg, #facc15, #f97316)'
-                  : hud.goldRushCharge >= 100
-                  ? hud.hangoverTimer > 0
-                    ? 'linear-gradient(90deg, #94a3b8, #eab308)'
-                    : 'linear-gradient(90deg, #eab308, #f59e0b)'
-                  : '#eab308',
-            }}
-          />
-        </div>
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          marginTop: 10,
-          fontSize: 12,
-          color: '#94a3b8',
-        }}
-      >
+      <div className="telemetry-meta-row">
         <span>
           {hud.mobAlerted
-            ? `Mob Squad Lead: ${hud.heatDistanceMeters}m`
-            : `Chase starts at: ${hud.depthMeters + hud.heatDistanceMeters}m`}
+            ? `Mob Lead: ${hud.heatDistanceMeters}m`
+            : `Chase Starts: ${hud.depthMeters + hud.heatDistanceMeters}m`}
         </span>
         <span>Checkpoints: {hud.checkpointsReached}</span>
       </div>
 
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginTop: 8,
-          fontSize: 12,
-          color: hud.storedFlares > 0 ? '#fdba74' : '#94a3b8',
-        }}
-      >
-        <span>{isMobile ? 'Stored Flares' : 'Stored Flares [Space]'}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          {Array.from({ length: MAX_STORED_FLARES }, (_, idx) => (
-            <FlareItemIcon key={idx} active={idx < hud.storedFlares} />
-          ))}
-          <strong>
-            {hud.storedFlares}/{MAX_STORED_FLARES}
-            {hud.storedFlares >= MAX_STORED_FLARES ? ' (MAX)' : ''}
-          </strong>
-        </span>
-      </div>
-
       {hud.longestEnlightenedSeconds > 0 && (
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            marginTop: 6,
-            fontSize: 12,
-            color: '#f0abfc',
-          }}
-        >
-          <span>Longest Enlightened (Run)</span>
+        <div className="telemetry-enlightened-row">
+          <span>Enlightened Best (Run)</span>
           <strong>{hud.longestEnlightenedSeconds.toFixed(1)}s</strong>
         </div>
       )}
