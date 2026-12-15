@@ -943,11 +943,15 @@ describe('DiggerGameEngine', () => {
     expect(state.creatureGibs.filter((g) => g.kind === 'jaw')).toHaveLength(2);
     expect(state.creatureGibs.filter((g) => g.kind === 'segment')).toHaveLength(10);
 
-    const sampleGib = state.creatureGibs[0];
-    const startX = sampleGib.x;
-    const startY = sampleGib.y;
-    updateEffects(state, internal.ops, 0.12);
-    expect(Math.hypot(sampleGib.x - startX, sampleGib.y - startY)).toBeGreaterThan(2);
+    const startPositions = state.creatureGibs.map((g) => ({ x: g.x, y: g.y, rot: g.rot }));
+    for (let i = 0; i < 3; i++) {
+      updateEffects(state, internal.ops, 0.05);
+    }
+    const displacements = state.creatureGibs.map((g, idx) =>
+      Math.hypot(g.x - startPositions[idx].x, g.y - startPositions[idx].y)
+    );
+    expect(Math.max(...displacements)).toBeGreaterThan(10);
+    expect(displacements.filter((d) => d > 2).length).toBeGreaterThanOrEqual(10);
 
     // Advance past max lifetime so gibs disappear cleanly
     for (let i = 0; i < 45; i++) {

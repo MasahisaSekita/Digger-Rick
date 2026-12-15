@@ -39,7 +39,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - name: Build & Test API (with cache-safe -llr and mirror fallback)
+      - name: Build & Test API (with cache-safe cleanup and mirror fallback)
         run: |
           if command -v mvn >/dev/null 2>&1; then
             MVN_BIN="mvn"
@@ -48,7 +48,11 @@ jobs:
             MVN_BIN="./mvnw"
           fi
 
-          MVN_FLAGS="-B -llr -Daether.connector.basic.threads=2 -Daether.connector.http.retryHandler.count=5"
+          # Maven 3.9+ removed -llr; removing _remote.repositories lets cached .m2 artifacts
+          # resolve without re-verifying unavailable repo IDs against Central.
+          find "${HOME}/.m2/repository" -name "_remote.repositories" -delete 2>/dev/null || true
+
+          MVN_FLAGS="-B -Daether.connector.basic.threads=2 -Daether.connector.http.retryHandler.count=5"
 
           if $MVN_BIN $MVN_FLAGS package; then
             exit 0
