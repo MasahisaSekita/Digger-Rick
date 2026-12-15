@@ -23,6 +23,7 @@ interface SocialPanelProps {
   friendCode: string | null;
   busy: boolean;
   onRefresh: () => Promise<void>;
+  onOpenAuth?: () => void;
   onScopeChange: (scope: LeaderboardScope) => void;
   onInviteFriend: (target: string) => Promise<boolean>;
   onAcceptInvite: (requestId: string, label: string) => Promise<void>;
@@ -53,6 +54,7 @@ export function SocialPanel({
   friendCode,
   busy,
   onRefresh,
+  onOpenAuth,
   onScopeChange,
   onInviteFriend,
   onAcceptInvite,
@@ -67,8 +69,8 @@ export function SocialPanel({
       <div className="social-offline-box">
         <span className="api-status-pill offline">Guest Mode</span>
         <p className="mode-hint" style={{ margin: '8px 0 0' }}>
-          Cloud leaderboards &amp; friend accounts connect once the backend URL (
-          <code>VITE_API_BASE_URL</code>) is configured. Local Guest stats work offline.
+          Cloud leaderboards &amp; friends are not connected in this build. Your personal bests and
+          run records stay saved locally.
         </p>
       </div>
     );
@@ -78,14 +80,15 @@ export function SocialPanel({
     return (
       <div className="social-offline-box">
         <div className="social-user-top">
-          <span className="api-status-pill offline">API Offline</span>
+          <span className="api-status-pill offline">Cloud Offline</span>
           <button type="button" className="stats-mini-btn" onClick={() => void onRefresh()}>
             Reconnect
           </button>
         </div>
         <p className="mode-hint" style={{ margin: '8px 0 0' }}>
-          Start <code>apps/api</code> on port <code>8080</code> for live leaderboards &amp; friend
-          accounts. Local Guest runs stay saved automatically.
+          {import.meta.env.DEV
+            ? 'API is unreachable on port 8080. Start apps/api for live leaderboards & friends; local Guest runs stay saved.'
+            : 'Cloud leaderboards and friend accounts are temporarily unreachable. Local Guest runs stay saved automatically.'}
         </p>
       </div>
     );
@@ -120,10 +123,10 @@ export function SocialPanel({
               </button>
             )}
           </div>
-          {!session && (
-            <span className="social-hint-inline">
-              Sign in inside Live Run to track your account &amp; filter by Friends
-            </span>
+          {!session && onOpenAuth && (
+            <button type="button" className="stats-mini-btn accent" onClick={onOpenAuth}>
+              Sign In for Friends
+            </button>
           )}
         </div>
 
@@ -174,10 +177,22 @@ export function SocialPanel({
   return (
     <div className="social-tab-body">
       {!session ? (
-        <p className="guest-note" style={{ marginTop: 6 }}>
-          Please sign in or sign up inside the <strong>Live Run</strong> panel to get your
-          shareable <code>RICK-XXXX</code> friend code, add friends, and inspect their stats.
-        </p>
+        <div className="social-offline-box">
+          <p className="mode-hint" style={{ margin: 0 }}>
+            Sign in or create an account to claim your <code>RICK-XXXX</code> friend code, add
+            friends, and compare stats.
+          </p>
+          {onOpenAuth && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ marginTop: 10, padding: '7px 14px', fontSize: 12.5 }}
+              onClick={onOpenAuth}
+            >
+              Sign In / Create Account
+            </button>
+          )}
+        </div>
       ) : (
         <>
           <form
