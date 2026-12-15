@@ -502,6 +502,91 @@ class DiggerApiIntegrationTest {
         .andExpect(jsonPath("$.code", is("RATE_LIMITED")));
   }
 
+  @Test
+  void myStatsStaysCompactWhileMyRunsPaginatesFullHistoryAcrossDates() throws Exception {
+    java.time.Instant now = java.time.Instant.now();
+    java.time.LocalDate todayUtc = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+    String oldDate = todayUtc.minusDays(5).toString();
+    String recentDate = todayUtc.toString();
+
+    // Submit 2 older runs followed by 13 newer runs -> 15 total (> 12 profile cache)
+    for (int i = 1; i <= 15; i++) {
+      boolean isOld = i <= 2;
+      String dateTag = isOld ? oldDate : recentDate;
+      String playedAt =
+          isOld
+              ? java.time.Instant.now().minus(5, java.time.temporal.ChronoUnit.DAYS).plusSeconds(i).toString()
+              : now.minusSeconds((20 - i) * 10L).toString();
+      String payload =
+          String.format(
+              """
+              {
+                "id": "history-run-%d",
+                "depthMeters": %d,
+                "durationSeconds": 30.0,
+                "obstaclesCleared": 20,
+                "coffinsSmashed": 1,
+                "score": %d,
+                "maxCombo": 4,
+                "escaped": false,
+                "checkpointsReached": 0,
+                "endStratum": "clay_mains",
+                "causeOfEnd": "dynamite",
+                "playedAt": "%s",
+                "dateTag": "%s"
+              }
+              """,
+              i, 80 + i, 2000 + i * 100, playedAt, dateTag);
+
+      mockMvc
+          .perform(
+              post("/runs")
+                  .header("X-Dev-User", "history_user")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(payload))
+          .andExpect(status().isCreated());
+    }
+
+    // /me/stats keeps profile payload compact (12 recentRuns + lifetime totals)
+    mockMvc
+        .perform(get("/me/stats").header("X-Dev-User", "history_user"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalRuns", is(15)))
+        .andExpect(jsonPath("$.recentRuns", hasSize(12)));
+
+    // /me/runs paginates cleanly: page 1 (6), page 2 (6), page 3 (3 -> hasMore=false)
+    MvcResult p1 =
+        mockMvc
+            .perform(get("/me/runs?limit=6").header("X-Dev-User", "history_user"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(6)))
+            .andExpect(jsonPath("$.hasMore", is(true)))
+            .andExpect(jsonPath("$.items[0].dateTag", is(recentDate)))
+            .andReturn();
+    String cursor1 = objectMapper.readTree(p1.getResponse().getContentAsString()).get("nextCursor").asText();
+
+    MvcResult p2 =
+        mockMvc
+            .perform(get("/me/runs?limit=6&cursor=" + cursor1).header("X-Dev-User", "history_user"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(6)))
+            .andExpect(jsonPath("$.hasMore", is(true)))
+            .andReturn();
+    String cursor2 = objectMapper.readTree(p2.getResponse().getContentAsString()).get("nextCursor").asText();
+
+    mockMvc
+        .perform(get("/me/runs?limit=6&cursor=" + cursor2).header("X-Dev-User", "history_user"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items", hasSize(3)))
+        .andExpect(jsonPath("$.hasMore", is(false)))
+        .andExpect(jsonPath("$.items[2].dateTag", is(oldDate)));
+
+    mockMvc
+        .perform(get("/me/runs?cursor=not-a-valid-cursor").header("X-Dev-User", "history_user"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("INVALID_PAYLOAD")));
+  }
+
   private static List<Integer> runConcurrently(int threads, Callable<Integer> task)
       throws Exception {
     ExecutorService pool = Executors.newFixedThreadPool(threads);

@@ -9,6 +9,7 @@ import {
   fetchFriendStats,
   fetchFriendsOverview,
   fetchLeaderboard,
+  fetchMyRuns,
   fetchMyStats,
   loadClaimedRunIds,
   loginAccount,
@@ -17,6 +18,7 @@ import {
   sendFriendRequest,
   signupAccount,
   updateMyProfile,
+  type ApiRunRecord,
   type DevAuthSession,
   type FriendsOverviewResponse,
   type LeaderboardEntry,
@@ -38,6 +40,10 @@ export function useSocialState(
   const [scope, setScope] = useState<LeaderboardScope>('global');
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [myStats, setMyStats] = useState<PlayerStatsResponse | null>(null);
+  const [extraCloudRuns, setExtraCloudRuns] = useState<ApiRunRecord[]>([]);
+  const [runsCursor, setRunsCursor] = useState<string | null>(null);
+  const [runsExhausted, setRunsExhausted] = useState(false);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
   const [friendsData, setFriendsData] = useState<FriendsOverviewResponse | null>(null);
   const [selectedFriendStats, setSelectedFriendStats] = useState<PlayerStatsResponse | null>(null);
   const [claimedIds, setClaimedIds] = useState<Set<string>>(() => loadClaimedRunIds());
@@ -47,6 +53,7 @@ export function useSocialState(
   const authInFlightRef = useRef(false);
   const profileInFlightRef = useRef(false);
   const socialActionInFlightRef = useRef(false);
+  const loadMoreRunsInFlightRef = useRef(false);
   const autoClaimingRef = useRef(false);
   const attemptedAutoClaimIdsRef = useRef<Set<string>>(new Set());
 
@@ -470,8 +477,72 @@ export function useSocialState(
     [selectedFriendStats?.userId, session]
   );
 
+  useEffect(() => {
+    setExtraCloudRuns([]);
+    setRunsCursor(null);
+    setRunsExhausted(false);
+  }, [session?.userId]);
+
+  const mergedMyStats = useMemo(() => {
+    if (!myStats) return null;
+    if (extraCloudRuns.length === 0) return myStats;
+    const byId = new Map<string, ApiRunRecord>();
+    for (const r of myStats.recentRuns) {
+      if (r?.runId) byId.set(r.runId, r);
+    }
+    for (const r of extraCloudRuns) {
+      if (r?.runId && !byId.has(r.runId)) byId.set(r.runId, r);
+    }
+    const mergedRuns = Array.from(byId.values()).sort((a, b) =>
+      (b.playedAt || '').localeCompare(a.playedAt || '')
+    );
+    return { ...myStats, recentRuns: mergedRuns };
+  }, [extraCloudRuns, myStats]);
+
+  const hasMoreCloudRuns = Boolean(
+    session &&
+      mergedMyStats &&
+      !runsExhausted &&
+      (runsCursor !== null || mergedMyStats.totalRuns > mergedMyStats.recentRuns.length)
+  );
+
+  const loadMoreRuns = useCallback(async () => {
+    if (!session || loadMoreRunsInFlightRef.current || runsExhausted) return;
+    loadMoreRunsInFlightRef.current = true;
+    setLoadingMoreRuns(true);
+    try {
+      const page = await fetchMyRuns(session, { limit: 20, cursor: runsCursor });
+      if (!mountedRef.current) return;
+      if (page.items.length > 0) {
+        setExtraCloudRuns((prev) => {
+          const byId = new Map(prev.map((r) => [r.runId, r]));
+          for (const item of page.items) {
+            if (item?.runId) byId.set(item.runId, item);
+          }
+          return Array.from(byId.values());
+        });
+      }
+      setRunsCursor(page.nextCursor);
+      if (!page.hasMore || !page.nextCursor) {
+        setRunsExhausted(true);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setStatusMsg({
+          text: err instanceof Error ? err.message : 'Failed to load older runs',
+          isError: true,
+        });
+      }
+    } finally {
+      loadMoreRunsInFlightRef.current = false;
+      if (mountedRef.current) {
+        setLoadingMoreRuns(false);
+      }
+    }
+  }, [runsCursor, runsExhausted, session]);
+
   const canClaimLatest = Boolean(latestClaimableRun && !claimedIds.has(latestClaimableRun.id));
-  const friendCode = friendsData?.myFriendCode || myStats?.friendCode || null;
+  const friendCode = friendsData?.myFriendCode || mergedMyStats?.friendCode || null;
   const incomingFriendCount = friendsData?.incomingRequests.length ?? 0;
 
   return {
@@ -480,7 +551,10 @@ export function useSocialState(
     scope: effectiveScope,
     setScope,
     leaderboard,
-    myStats,
+    myStats: mergedMyStats,
+    hasMoreCloudRuns,
+    loadingMoreRuns,
+    loadMoreRuns,
     friendsData,
     selectedFriendStats,
     friendCode,

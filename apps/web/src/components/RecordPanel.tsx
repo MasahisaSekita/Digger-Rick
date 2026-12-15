@@ -13,10 +13,17 @@ import type { CauseOfEnd, DeathLogEntry, GuestProfile, RunStats } from '../game/
 type RunBreakdownEntry = Omit<DeathLogEntry, 'cause'> & { cause: CauseOfEnd };
 type RecordSubView = 'runs' | 'cause' | 'zone';
 
+const INITIAL_RUNS_LIMIT = 12;
+const RUNS_PAGE_STEP = 12;
+const INITIAL_CHIPS_LIMIT = 12;
+
 interface RecordPanelProps {
   record: GuestProfile;
   isCloudRecord: boolean;
   cloudHandle?: string | null;
+  hasMoreRuns?: boolean;
+  loadingMoreRuns?: boolean;
+  onLoadMoreRuns?: () => Promise<void>;
   onResetGuest: () => void;
 }
 
@@ -68,12 +75,17 @@ export function RecordPanel({
   record,
   isCloudRecord,
   cloudHandle,
+  hasMoreRuns = false,
+  loadingMoreRuns = false,
+  onLoadMoreRuns,
   onResetGuest,
 }: RecordPanelProps) {
   const [subView, setSubView] = useState<RecordSubView>('runs');
   const [statsDateFilter, setStatsDateFilter] = useState<string>('all');
   const [showZeroRows, setShowZeroRows] = useState(false);
   const [expandedRowKey, setExpandedRowKey] = useState<string | null>(null);
+  const [runsDisplayLimit, setRunsDisplayLimit] = useState(INITIAL_RUNS_LIMIT);
+  const [chipDisplayLimits, setChipDisplayLimits] = useState<Record<string, number>>({});
   const [selectedDetail, setSelectedDetail] = useState<{
     scopeKey: string;
     entry: RunBreakdownEntry;
@@ -208,7 +220,6 @@ export function RecordPanel({
                   onClick={() => {
                     setStatsDateFilter(dateTag);
                     setSelectedDetail(null);
-                    setSubView('cause');
                   }}
                 >
                   Filter
@@ -272,6 +283,28 @@ export function RecordPanel({
   const visibleZones = showZeroRows
     ? ZONE_META
     : ZONE_META.filter((z) => (scopedStats.deathsByZone[z.zone] ?? 0) > 0);
+
+  const allRunItems = useMemo(() => {
+    const isFiltered = activeDateFilter !== 'all';
+    const fromRecent = record.recentRuns
+      .filter((r) => !isFiltered || (r.dateTag || toLocalDateTag(r.playedAt)) === activeDateFilter)
+      .map((r) => ({ id: r.id, entry: runStatsToDetailEntry(r) }));
+
+    if (!isFiltered) {
+      return fromRecent;
+    }
+
+    const seenKeys = new Set(
+      fromRecent.map((item) => `${item.entry.playedAt}|${item.entry.depthMeters}|${item.entry.cause}`)
+    );
+    const fromDeaths = scopedStats.deathLog
+      .filter((d) => !seenKeys.has(`${d.playedAt}|${d.depthMeters}|${d.cause}`))
+      .map((d, idx) => ({ id: `log-${d.playedAt}-${idx}`, entry: d }));
+
+    return [...fromRecent, ...fromDeaths];
+  }, [record.recentRuns, scopedStats.deathLog, activeDateFilter]);
+
+  const visibleRunItems = allRunItems.slice(0, runsDisplayLimit);
 
   return (
     <div className="record-panel">
@@ -350,31 +383,46 @@ export function RecordPanel({
 
           {subView === 'runs' && (
             <div className="run-history" style={{ marginTop: 8 }}>
-              {record.recentRuns.slice(0, 8).map((run) => {
-                const tag = shortCauseTag(run.causeOfEnd);
-                const isSelected =
-                  selectedDetail?.scopeKey === 'recent_runs' &&
-                  selectedDetail.itemId === run.id;
-                return (
-                  <div key={run.id} className="run-history-entry">
-                    <button
-                      type="button"
-                      className={`run-row is-clickable ${isSelected ? 'is-selected' : ''}`}
-                      aria-expanded={isSelected}
-                      onClick={() =>
-                        toggleDetail('recent_runs', runStatsToDetailEntry(run), run.id)
-                      }
-                    >
-                      <span className="run-row-main">
-                        <strong>{run.depthMeters}m</strong>{' '}
-                        <span style={{ color: tag.color, fontSize: 11 }}>• {tag.label}</span>
-                      </span>
-                      <span className="run-row-score">{run.score.toLocaleString()} pts</span>
-                    </button>
-                    {renderDetailCard('recent_runs', run.id)}
-                  </div>
-                );
-              })}
+              {visibleRunItems.length === 0 ? (
+                <p className="guest-note" style={{ margin: 0 }}>
+                  No runs recorded for this date filter.
+                </p>
+              ) : (
+                visibleRunItems.map(({ id, entry }) => {
+                  const tag = shortCauseTag(entry.cause);
+                  const isSelected =
+                    selectedDetail?.scopeKey === 'recent_runs' && selectedDetail.itemId === id;
+                  return (
+                    <div key={id} className="run-history-entry">
+                      <button
+                        type="button"
+                        className={`run-row is-clickable ${isSelected ? 'is-selected' : ''}`}
+                        aria-expanded={isSelected}
+                        onClick={() => toggleDetail('recent_runs', entry, id)}
+                      >
+                        <span className="run-row-main">
+                          <strong>{entry.depthMeters}m</strong>{' '}
+                          <span style={{ color: tag.color, fontSize: 11 }}>• {tag.label}</span>
+                        </span>
+                        <span className="run-row-score">
+                          {entry.score !== undefined ? `${entry.score.toLocaleString()} pts` : '—'}
+                        </span>
+                      </button>
+                      {renderDetailCard('recent_runs', id)}
+                    </div>
+                  );
+                })
+              )}
+              {allRunItems.length > runsDisplayLimit && (
+                <button
+                  type="button"
+                  className="stats-mini-btn"
+                  style={{ alignSelf: 'center', marginTop: 4 }}
+                  onClick={() => setRunsDisplayLimit((n) => n + RUNS_PAGE_STEP)}
+                >
+                  Show More ({allRunItems.length - runsDisplayLimit} remaining)
+                </button>
+              )}
             </div>
           )}
 
@@ -446,23 +494,40 @@ export function RecordPanel({
                       {isExpanded && entries.length > 0 && (
                         <div className="death-expanded-list">
                           <div className="death-height-chips">
-                            {entries.map((entry, idx) => {
-                              const chipId = `${entry.playedAt}-${idx}`;
-                              const isSelected =
-                                selectedDetail?.scopeKey === rowKey &&
-                                selectedDetail.itemId === chipId;
-                              return (
-                                <button
-                                  key={chipId}
-                                  type="button"
-                                  className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
-                                  style={{ borderColor: `${item.color}66`, color: '#e2e8f0' }}
-                                  onClick={() => toggleDetail(rowKey, entry, chipId)}
-                                >
-                                  {entry.depthMeters}m
-                                </button>
-                              );
-                            })}
+                            {entries
+                              .slice(0, chipDisplayLimits[rowKey] ?? INITIAL_CHIPS_LIMIT)
+                              .map((entry, idx) => {
+                                const chipId = `${entry.playedAt}-${idx}`;
+                                const isSelected =
+                                  selectedDetail?.scopeKey === rowKey &&
+                                  selectedDetail.itemId === chipId;
+                                return (
+                                  <button
+                                    key={chipId}
+                                    type="button"
+                                    className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
+                                    style={{ borderColor: `${item.color}66`, color: '#e2e8f0' }}
+                                    onClick={() => toggleDetail(rowKey, entry, chipId)}
+                                  >
+                                    {entry.depthMeters}m
+                                  </button>
+                                );
+                              })}
+                            {entries.length > (chipDisplayLimits[rowKey] ?? INITIAL_CHIPS_LIMIT) && (
+                              <button
+                                type="button"
+                                className="death-height-more"
+                                onClick={() =>
+                                  setChipDisplayLimits((prev) => ({
+                                    ...prev,
+                                    [rowKey]: (prev[rowKey] ?? INITIAL_CHIPS_LIMIT) + INITIAL_CHIPS_LIMIT,
+                                  }))
+                                }
+                              >
+                                +{entries.length - (chipDisplayLimits[rowKey] ?? INITIAL_CHIPS_LIMIT)}{' '}
+                                more
+                              </button>
+                            )}
                           </div>
                           {renderDetailCard(rowKey)}
                         </div>
@@ -535,25 +600,42 @@ export function RecordPanel({
                       {isExpanded && entries.length > 0 && (
                         <div className="death-expanded-list">
                           <div className="death-height-chips">
-                            {entries.map((entry, idx) => {
-                              const tag = shortCauseTag(entry.cause);
-                              const chipId = `${entry.playedAt}-${idx}`;
-                              const isSelected =
-                                selectedDetail?.scopeKey === rowKey &&
-                                selectedDetail.itemId === chipId;
-                              return (
-                                <button
-                                  key={chipId}
-                                  type="button"
-                                  className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
-                                  style={{ borderColor: `${tag.color}66` }}
-                                  onClick={() => toggleDetail(rowKey, entry, chipId)}
-                                >
-                                  <strong>{entry.depthMeters}m</strong>{' '}
-                                  <span style={{ color: tag.color }}>{tag.label}</span>
-                                </button>
-                              );
-                            })}
+                            {entries
+                              .slice(0, chipDisplayLimits[rowKey] ?? INITIAL_CHIPS_LIMIT)
+                              .map((entry, idx) => {
+                                const tag = shortCauseTag(entry.cause);
+                                const chipId = `${entry.playedAt}-${idx}`;
+                                const isSelected =
+                                  selectedDetail?.scopeKey === rowKey &&
+                                  selectedDetail.itemId === chipId;
+                                return (
+                                  <button
+                                    key={chipId}
+                                    type="button"
+                                    className={`death-height-chip ${isSelected ? 'is-selected' : ''}`}
+                                    style={{ borderColor: `${tag.color}66` }}
+                                    onClick={() => toggleDetail(rowKey, entry, chipId)}
+                                  >
+                                    <strong>{entry.depthMeters}m</strong>{' '}
+                                    <span style={{ color: tag.color }}>{tag.label}</span>
+                                  </button>
+                                );
+                              })}
+                            {entries.length > (chipDisplayLimits[rowKey] ?? INITIAL_CHIPS_LIMIT) && (
+                              <button
+                                type="button"
+                                className="death-height-more"
+                                onClick={() =>
+                                  setChipDisplayLimits((prev) => ({
+                                    ...prev,
+                                    [rowKey]: (prev[rowKey] ?? INITIAL_CHIPS_LIMIT) + INITIAL_CHIPS_LIMIT,
+                                  }))
+                                }
+                              >
+                                +{entries.length - (chipDisplayLimits[rowKey] ?? INITIAL_CHIPS_LIMIT)}{' '}
+                                more
+                              </button>
+                            )}
                           </div>
                           {renderDetailCard(rowKey)}
                         </div>
@@ -565,12 +647,28 @@ export function RecordPanel({
             </div>
           )}
 
+          {hasMoreRuns && onLoadMoreRuns && (
+            <div className="record-pagination-bar">
+              <span className="record-pagination-meta">
+                Loaded {record.recentRuns.length} of {record.totalRuns} runs
+              </span>
+              <button
+                type="button"
+                className="stats-mini-btn accent"
+                disabled={loadingMoreRuns}
+                onClick={() => void onLoadMoreRuns()}
+              >
+                {loadingMoreRuns ? 'Loading…' : 'Load Older Runs'}
+              </button>
+            </div>
+          )}
+
           <div className="record-tools-footer">
             <div className="stats-action-row">
-              {availableDeathDates.length > 0 && subView !== 'runs' && (
+              {availableDeathDates.length > 0 && (
                 <select
                   className="stats-date-select"
-                  aria-label="Filter deaths by date"
+                  aria-label="Filter runs and deaths by date"
                   value={activeDateFilter}
                   onChange={(e) => {
                     setStatsDateFilter(e.target.value);

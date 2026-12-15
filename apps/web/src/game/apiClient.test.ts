@@ -3,6 +3,7 @@ import {
   ApiRequestError,
   buildAuthHeaders,
   fetchLeaderboard,
+  fetchMyRuns,
   loadClaimedRunIds,
   loadDevSession,
   loginAccount,
@@ -163,6 +164,54 @@ describe('apiClient session & HTTP helpers', () => {
     expect(fetchMock).toHaveBeenLastCalledWith(
       expect.stringContaining('/runs/start'),
       expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('fetches paginated run history with limit, cursor, and bearer auth header', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            items: [{ runId: 'r-12', depthMeters: 150 }],
+            nextCursor: '20',
+            hasMore: true,
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            items: [{ runId: 'r-1', depthMeters: 80 }],
+            nextCursor: null,
+            hasMore: false,
+          }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const session = { token: 'tok.123', userId: 'usr_1', displayName: 'Rick' };
+    const page1 = await fetchMyRuns(session, { limit: 20 });
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toBe('20');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/me/runs?limit=20'),
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({ Authorization: 'Bearer tok.123' }),
+      })
+    );
+
+    const page2 = await fetchMyRuns(session, { limit: 20, cursor: page1.nextCursor });
+    expect(page2.hasMore).toBe(false);
+    expect(page2.nextCursor).toBeNull();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('/me/runs?limit=20&cursor=20'),
+      expect.objectContaining({ method: 'GET' })
     );
   });
 });

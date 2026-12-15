@@ -846,6 +846,9 @@ export default function App() {
                   record={activeRecord}
                   isCloudRecord={isCloudRecord}
                   cloudHandle={social.myStats?.handle}
+                  hasMoreRuns={social.hasMoreCloudRuns}
+                  loadingMoreRuns={social.loadingMoreRuns}
+                  onLoadMoreRuns={social.loadMoreRuns}
                   onResetGuest={() => setGuest(clearGuestProfile())}
                 />
               )}

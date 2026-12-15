@@ -5,6 +5,7 @@ import com.diggerrick.api.domain.FriendshipRecord;
 import com.diggerrick.api.domain.LeaderboardEntry;
 import com.diggerrick.api.domain.PlayerProfile;
 import com.diggerrick.api.domain.PlayerStatsResponse;
+import com.diggerrick.api.domain.RunHistoryPageResponse;
 import com.diggerrick.api.domain.RunRecord;
 import com.diggerrick.api.domain.RunStartRequests.RunStartResponse;
 import com.diggerrick.api.domain.RunSubmissionRequest;
@@ -137,9 +138,21 @@ public class RunService {
     }
   }
 
+  private static final int DEFAULT_RUN_HISTORY_PAGE_SIZE = 20;
+  private static final int MAX_RUN_HISTORY_PAGE_SIZE = 50;
+
   public PlayerStatsResponse getMyStats(String userId, String preferredDisplayName) {
     PlayerProfile profile = profileService.getOrProvision(userId, preferredDisplayName);
     return PlayerStatsResponse.fromProfile(profile);
+  }
+
+  public RunHistoryPageResponse getMyRuns(
+      String userId, Integer requestedLimit, String cursor) {
+    int limit =
+        requestedLimit == null
+            ? DEFAULT_RUN_HISTORY_PAGE_SIZE
+            : Math.max(1, Math.min(MAX_RUN_HISTORY_PAGE_SIZE, requestedLimit));
+    return runRepository.findRunsByUser(userId, limit, cursor);
   }
 
   public List<LeaderboardEntry> getLeaderboard(

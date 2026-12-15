@@ -65,6 +65,12 @@ export interface PlayerStatsResponse {
   recentRuns: ApiRunRecord[];
 }
 
+export interface RunHistoryPageResponse {
+  items: ApiRunRecord[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 export interface LeaderboardEntry {
   rank: number;
   runId: string;
@@ -316,6 +322,17 @@ export async function fetchLeaderboard(
 
 export async function fetchMyStats(session: DevAuthSession): Promise<PlayerStatsResponse> {
   return apiRequest('/me/stats', { session });
+}
+
+export async function fetchMyRuns(
+  session: DevAuthSession,
+  options: { limit?: number; cursor?: string | null } = {}
+): Promise<RunHistoryPageResponse> {
+  const params = new URLSearchParams();
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+  if (options.cursor) params.set('cursor', options.cursor);
+  const qs = params.toString();
+  return apiRequest(`/me/runs${qs ? `?${qs}` : ''}`, { session });
 }
 
 export async function updateMyProfile(

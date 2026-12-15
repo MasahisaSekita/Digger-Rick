@@ -78,6 +78,7 @@ public class DiggerRouterConfig {
             })
         .GET("/leaderboard", req -> handleLeaderboard(req, runService))
         .GET("/me/stats", req -> handleMyStats(req, runService))
+        .GET("/me/runs", req -> handleMyRuns(req, runService, rateLimiterService))
         .PUT(
             "/me/profile",
             req -> handleUpdateProfile(req, profileService, rateLimiterService, validator))
@@ -171,6 +172,15 @@ public class DiggerRouterConfig {
   private ServerResponse handleMyStats(ServerRequest req, RunService runService) {
     CurrentPlayer me = requirePlayer(req);
     return ServerResponse.ok().body(runService.getMyStats(me.userId(), me.displayName()));
+  }
+
+  private ServerResponse handleMyRuns(
+      ServerRequest req, RunService runService, RateLimiterService rateLimiterService) {
+    CurrentPlayer me = requirePlayer(req);
+    rateLimiterService.checkRun(runRateKey(req, me));
+    Integer limit = req.param("limit").map(Integer::valueOf).orElse(null);
+    String cursor = req.param("cursor").orElse(null);
+    return ServerResponse.ok().body(runService.getMyRuns(me.userId(), limit, cursor));
   }
 
   private ServerResponse handleUpdateProfile(

@@ -3,6 +3,7 @@ package com.diggerrick.api.repository.aws;
 import com.diggerrick.api.domain.CauseOfEnd;
 import com.diggerrick.api.domain.FriendshipRecord;
 import com.diggerrick.api.domain.PlayerProfile;
+import com.diggerrick.api.domain.RunHistoryPageResponse;
 import com.diggerrick.api.domain.RunRecord;
 import com.diggerrick.api.domain.StratumId;
 import com.diggerrick.api.domain.UserAccount;
@@ -11,10 +12,13 @@ import com.diggerrick.api.repository.PlayerProfileRepository;
 import com.diggerrick.api.repository.RunRepository;
 import com.diggerrick.api.repository.UserAccountRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -134,6 +138,14 @@ class DynamoRunRepository implements RunRepository {
           .thenComparing(Comparator.comparingInt(RunRecord::depthMeters).reversed())
           .thenComparing(RunRecord::durationSeconds);
 
+  private static final Comparator<RunRecord> RECENT_ORDER =
+      Comparator.comparing(
+              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
+              Comparator.reverseOrder())
+          .thenComparing(
+              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
+              Comparator.reverseOrder());
+
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
   private final String tableName;
@@ -217,6 +229,70 @@ class DynamoRunRepository implements RunRepository {
     return merged.stream().sorted(LEADERBOARD_ORDER).limit(limit).toList();
   }
 
+  @Override
+  public RunHistoryPageResponse findRunsByUser(String userId, int limit, String cursor) {
+    if (userId == null || userId.isBlank() || limit <= 0) {
+      return new RunHistoryPageResponse(List.of(), null, false);
+    }
+
+    QueryRequest.Builder query =
+        QueryRequest.builder()
+            .tableName(tableName)
+            .indexName("GSI1")
+            .keyConditionExpression("GSI1PK = :pk")
+            .expressionAttributeValues(Map.of(":pk", DynamoDbConfig.s("USER_RUNS#" + userId)))
+            .scanIndexForward(false)
+            .limit(limit);
+
+    if (cursor != null && !cursor.isBlank()) {
+      query.exclusiveStartKey(decodeCursor(cursor));
+    }
+
+    var resp = client.query(query.build());
+    List<RunRecord> rows = new ArrayList<>(resp.items().size());
+    for (var item : resp.items()) {
+      rows.add(DynamoDbConfig.deserialize(mapper, item, RunRecord.class));
+    }
+    rows.sort(RECENT_ORDER);
+
+    boolean hasMore = resp.hasLastEvaluatedKey() && !resp.lastEvaluatedKey().isEmpty();
+    String nextCursor = hasMore ? encodeCursor(resp.lastEvaluatedKey()) : null;
+    return new RunHistoryPageResponse(rows, nextCursor, hasMore);
+  }
+
+  private String encodeCursor(Map<String, AttributeValue> key) {
+    Map<String, String> flat = new HashMap<>();
+    for (var entry : key.entrySet()) {
+      if (entry.getValue() != null && entry.getValue().s() != null) {
+        flat.put(entry.getKey(), entry.getValue().s());
+      }
+    }
+    String json = DynamoDbConfig.serialize(mapper, flat);
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private Map<String, AttributeValue> decodeCursor(String rawCursor) {
+    try {
+      byte[] decoded = Base64.getUrlDecoder().decode(rawCursor.trim());
+      Map<String, String> flat =
+          mapper.readValue(decoded, new TypeReference<Map<String, String>>() {});
+      if (flat.isEmpty() || !flat.containsKey("PK") || !flat.containsKey("GSI1PK")) {
+        throw new IllegalArgumentException("Invalid pagination cursor");
+      }
+      Map<String, AttributeValue> out = new HashMap<>();
+      for (var entry : flat.entrySet()) {
+        if (entry.getValue() != null) {
+          out.put(entry.getKey(), DynamoDbConfig.s(entry.getValue()));
+        }
+      }
+      return out;
+    } catch (IllegalArgumentException ex) {
+      throw ex;
+    } catch (Exception ex) {
+      throw new IllegalArgumentException("Invalid pagination cursor");
+    }
+  }
+
   private List<RunRecord> queryLeaderboardPartition(String pk, int limit) {
     var resp =
         client.query(
@@ -293,6 +369,14 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
       return p;
     }
   }
+
+  private static final Comparator<RunRecord> RECENT_ORDER =
+      Comparator.comparing(
+              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
+              Comparator.reverseOrder())
+          .thenComparing(
+              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
+              Comparator.reverseOrder());
 
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
@@ -377,6 +461,14 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
 @Repository
 @Profile("aws")
 class DynamoFriendshipRepository implements FriendshipRepository {
+  private static final Comparator<RunRecord> RECENT_ORDER =
+      Comparator.comparing(
+              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
+              Comparator.reverseOrder())
+          .thenComparing(
+              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
+              Comparator.reverseOrder());
+
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
   private final String tableName;
@@ -491,6 +583,14 @@ class DynamoFriendshipRepository implements FriendshipRepository {
 @Repository
 @Profile("aws")
 class DynamoUserAccountRepository implements UserAccountRepository {
+  private static final Comparator<RunRecord> RECENT_ORDER =
+      Comparator.comparing(
+              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
+              Comparator.reverseOrder())
+          .thenComparing(
+              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
+              Comparator.reverseOrder());
+
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
   private final String tableName;

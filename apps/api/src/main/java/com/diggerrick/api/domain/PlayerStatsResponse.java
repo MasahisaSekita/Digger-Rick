@@ -19,6 +19,10 @@ public record PlayerStatsResponse(
     List<RunRecord> recentRuns
 ) {
   public static PlayerStatsResponse fromProfile(PlayerProfile p) {
+    return fromProfile(p, p.getRecentRuns());
+  }
+
+  public static PlayerStatsResponse fromProfile(PlayerProfile p, List<RunRecord> recentRuns) {
     return new PlayerStatsResponse(
         p.getUserId(),
         p.getHandle(),
@@ -32,7 +36,7 @@ public record PlayerStatsResponse(
         Map.copyOf(p.getCauseCounts()),
         Map.copyOf(p.getDepthByCause()),
         Map.copyOf(p.getDeathsByZone()),
-        List.copyOf(p.getRecentRuns())
+        List.copyOf(recentRuns != null ? recentRuns : p.getRecentRuns())
     );
   }
 }
