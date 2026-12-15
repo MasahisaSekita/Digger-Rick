@@ -3,6 +3,7 @@ package com.diggerrick.api;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +13,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -341,5 +350,180 @@ class DiggerApiIntegrationTest {
                 .content("{\"handle\":\"spam_user\",\"displayName\":\"Spam User\"}"))
         .andExpect(status().isTooManyRequests())
         .andExpect(jsonPath("$.code", is("RATE_LIMITED")));
+  }
+
+  @Test
+  void concurrentEndpointSpamDeduplicatesRunsClaimsProfilesAndFriendRequests() throws Exception {
+    // 1. Concurrent duplicate POST /runs with identical run.id: exactly 1 succeeds, rest get 409
+    String runPayload =
+        """
+        {
+          "id": "concurrent-run-1",
+          "depthMeters": 140,
+          "durationSeconds": 35.0,
+          "obstaclesCleared": 24,
+          "coffinsSmashed": 2,
+          "score": 5200,
+          "maxCombo": 6,
+          "escaped": false,
+          "checkpointsReached": 0,
+          "endStratum": "clay_mains",
+          "causeOfEnd": "dynamite"
+        }
+        """;
+    List<Integer> runStatuses =
+        runConcurrently(
+            8,
+            () ->
+                mockMvc
+                    .perform(
+                        post("/runs")
+                            .header("X-Dev-User", "concurrent_alice")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(runPayload))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
+    assertEquals(1L, runStatuses.stream().filter(s -> s == 201).count());
+    assertEquals(7L, runStatuses.stream().filter(s -> s == 409).count());
+
+    // 2. Concurrent POST /me/claim-guest on the same guest run is idempotent (increments totalRuns once)
+    String claimPayload =
+        """
+        {
+          "id": "concurrent-guest-claim-1",
+          "depthMeters": 95,
+          "durationSeconds": 24.0,
+          "obstaclesCleared": 14,
+          "coffinsSmashed": 1,
+          "score": 2800,
+          "maxCombo": 4,
+          "escaped": false,
+          "checkpointsReached": 0,
+          "endStratum": "clay_mains",
+          "causeOfEnd": "cave_in"
+        }
+        """;
+    List<Integer> claimStatuses =
+        runConcurrently(
+            8,
+            () ->
+                mockMvc
+                    .perform(
+                        post("/me/claim-guest")
+                            .header("X-Dev-User", "concurrent_alice")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(claimPayload))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
+    assertEquals(8L, claimStatuses.stream().filter(s -> s == 200).count());
+
+    mockMvc
+        .perform(get("/me/stats").header("X-Dev-User", "concurrent_alice"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalRuns", is(2)));
+
+    // 3. Concurrent friend request spam between alice & bob creates only 1 pending request
+    mockMvc
+        .perform(
+            put("/me/profile")
+                .header("X-Dev-User", "concurrent_bob")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"handle\":\"conc_bob\",\"displayName\":\"Concurrent Bob\"}"))
+        .andExpect(status().isOk());
+
+    List<Integer> inviteStatuses =
+        runConcurrently(
+            8,
+            () ->
+                mockMvc
+                    .perform(
+                        post("/friends/requests")
+                            .header("X-Dev-User", "concurrent_alice")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"target\":\"@conc_bob\"}"))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
+    assertEquals(1L, inviteStatuses.stream().filter(s -> s == 201).count());
+    assertEquals(7L, inviteStatuses.stream().filter(s -> s == 409).count());
+
+    MvcResult bobOverview =
+        mockMvc
+            .perform(get("/friends").header("X-Dev-User", "concurrent_bob"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.incomingRequests", hasSize(1)))
+            .andReturn();
+    String requestId =
+        objectMapper
+            .readTree(bobOverview.getResponse().getContentAsString())
+            .get("incomingRequests")
+            .get(0)
+            .get("requestId")
+            .asText();
+
+    // 4. Concurrent double-accept on the same request produces 1 accepted friendship cleanly
+    List<Integer> acceptStatuses =
+        runConcurrently(
+            6,
+            () ->
+                mockMvc
+                    .perform(
+                        post("/friends/requests/" + requestId + "/accept")
+                            .header("X-Dev-User", "concurrent_bob"))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
+    assertEquals(6L, acceptStatuses.stream().filter(s -> s == 200).count());
+
+    mockMvc
+        .perform(get("/friends").header("X-Dev-User", "concurrent_bob"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.friends", hasSize(1)));
+
+    // 5. Friend mutation endpoints enforce rate limiting past 30 req/min
+    for (int i = 0; i < 22; i++) {
+      mockMvc
+          .perform(
+              post("/friends/requests")
+                  .header("X-Dev-User", "concurrent_alice")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"target\":\"@conc_bob\"}"))
+          .andExpect(status().isConflict());
+    }
+    mockMvc
+        .perform(
+            post("/friends/requests")
+                .header("X-Dev-User", "concurrent_alice")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"target\":\"@conc_bob\"}"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code", is("RATE_LIMITED")));
+  }
+
+  private static List<Integer> runConcurrently(int threads, Callable<Integer> task)
+      throws Exception {
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch ready = new CountDownLatch(threads);
+    CountDownLatch go = new CountDownLatch(1);
+    List<Future<Integer>> futures = new ArrayList<>(threads);
+    for (int i = 0; i < threads; i++) {
+      futures.add(
+          pool.submit(
+              () -> {
+                ready.countDown();
+                go.await(5, TimeUnit.SECONDS);
+                return task.call();
+              }));
+    }
+    ready.await(5, TimeUnit.SECONDS);
+    go.countDown();
+    List<Integer> statuses = new ArrayList<>(threads);
+    for (Future<Integer> future : futures) {
+      statuses.add(future.get(10, TimeUnit.SECONDS));
+    }
+    pool.shutdownNow();
+    return statuses;
   }
 }

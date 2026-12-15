@@ -1,6 +1,7 @@
 package com.diggerrick.api.service;
 
 import com.diggerrick.api.domain.PlayerProfile;
+import com.diggerrick.api.domain.RunRecord;
 import com.diggerrick.api.repository.PlayerProfileRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -92,6 +93,14 @@ public class ProfileService {
       }
 
       return changed ? profileRepository.save(profile) : profile;
+    }
+  }
+
+  public PlayerProfile recordRun(String userId, String preferredDisplayName, RunRecord run) {
+    synchronized (lockFor(userId)) {
+      PlayerProfile profile = getOrProvision(userId, preferredDisplayName);
+      profile.recordRun(run);
+      return profileRepository.save(profile);
     }
   }
 

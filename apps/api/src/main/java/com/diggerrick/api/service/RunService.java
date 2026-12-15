@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +34,7 @@ public class RunService {
   private final FriendshipRepository friendshipRepository;
   private final ApiProperties apiProperties;
   private final BearerTokenService tokenService;
+  private final ConcurrentHashMap<String, Object> runLocks = new ConcurrentHashMap<>();
 
   public RunService(
       RunPlausibilityValidator validator,
@@ -47,6 +49,13 @@ public class RunService {
     this.friendshipRepository = friendshipRepository;
     this.apiProperties = apiProperties;
     this.tokenService = tokenService;
+  }
+
+  private Object lockForRun(String runId) {
+    if (runLocks.size() > 10_000) {
+      runLocks.clear();
+    }
+    return runLocks.computeIfAbsent(runId, k -> new Object());
   }
 
   public RunStartResponse startRun(String authenticatedUserId, String requestedRunId) {
@@ -69,33 +78,33 @@ public class RunService {
     validator.validateOrThrow(req, authenticatedUserId, Instant.now());
 
     String runId = req.id().trim();
-    if (runRepository.findByRunId(runId).isPresent()) {
-      throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_RUN", "Run ID already submitted");
+    synchronized (lockForRun(runId)) {
+      if (runRepository.findByRunId(runId).isPresent()) {
+        throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_RUN", "Run ID already submitted");
+      }
+
+      boolean isAuthenticated = authenticatedUserId != null && !authenticatedUserId.isBlank();
+      String ownerId = isAuthenticated ? authenticatedUserId : "guest-" + runId;
+
+      String handle;
+      String displayName;
+      if (isAuthenticated) {
+        PlayerProfile profile = profileService.getOrProvision(ownerId, preferredDisplayName);
+        handle = profile.getHandle();
+        displayName = profile.getDisplayName();
+      } else {
+        handle = "guest";
+        displayName = "Anonymous Digger";
+      }
+
+      RunRecord record = toRunRecord(runId, ownerId, handle, displayName, req, false);
+      runRepository.save(record);
+
+      if (isAuthenticated) {
+        profileService.recordRun(ownerId, preferredDisplayName, record);
+      }
+      return record;
     }
-
-    boolean isAuthenticated = authenticatedUserId != null && !authenticatedUserId.isBlank();
-    String ownerId = isAuthenticated ? authenticatedUserId : "guest-" + runId;
-
-    String handle;
-    String displayName;
-    PlayerProfile profile = null;
-    if (isAuthenticated) {
-      profile = profileService.getOrProvision(ownerId, preferredDisplayName);
-      handle = profile.getHandle();
-      displayName = profile.getDisplayName();
-    } else {
-      handle = "guest";
-      displayName = "Anonymous Digger";
-    }
-
-    RunRecord record = toRunRecord(runId, ownerId, handle, displayName, req, false);
-    runRepository.save(record);
-
-    if (profile != null) {
-      profile.recordRun(record);
-      profileService.save(profile);
-    }
-    return record;
   }
 
   public PlayerStatsResponse claimGuestRun(
@@ -103,28 +112,29 @@ public class RunService {
     validator.validateOrThrow(req, userId, Instant.now());
 
     String runId = req.id().trim();
-    PlayerProfile profile = profileService.getOrProvision(userId, preferredDisplayName);
+    synchronized (lockForRun(runId)) {
+      Optional<RunRecord> existing = runRepository.findByRunId(runId);
+      if (existing.isPresent()) {
+        RunRecord found = existing.get();
+        if (found.userId().equals(userId)) {
+          return PlayerStatsResponse.fromProfile(
+              profileService.getOrProvision(userId, preferredDisplayName));
+        }
+        if (!found.userId().startsWith("guest-")) {
+          throw new ApiException(
+              HttpStatus.CONFLICT,
+              "RUN_ALREADY_CLAIMED",
+              "That run has already been claimed by another account");
+        }
+      }
 
-    Optional<RunRecord> existing = runRepository.findByRunId(runId);
-    if (existing.isPresent()) {
-      RunRecord found = existing.get();
-      if (found.userId().equals(userId)) {
-        return PlayerStatsResponse.fromProfile(profile);
-      }
-      if (!found.userId().startsWith("guest-")) {
-        throw new ApiException(
-            HttpStatus.CONFLICT,
-            "RUN_ALREADY_CLAIMED",
-            "That run has already been claimed by another account");
-      }
+      PlayerProfile profile = profileService.getOrProvision(userId, preferredDisplayName);
+      RunRecord claimed =
+          toRunRecord(runId, userId, profile.getHandle(), profile.getDisplayName(), req, true);
+      runRepository.save(claimed);
+      PlayerProfile updated = profileService.recordRun(userId, preferredDisplayName, claimed);
+      return PlayerStatsResponse.fromProfile(updated);
     }
-
-    RunRecord claimed =
-        toRunRecord(runId, userId, profile.getHandle(), profile.getDisplayName(), req, true);
-    runRepository.save(claimed);
-    profile.recordRun(claimed);
-    profileService.save(profile);
-    return PlayerStatsResponse.fromProfile(profile);
   }
 
   public PlayerStatsResponse getMyStats(String userId, String preferredDisplayName) {
