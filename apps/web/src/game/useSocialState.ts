@@ -45,6 +45,7 @@ export function useSocialState(
   const [busy, setBusy] = useState(false);
   const mountedRef = useRef(true);
   const authInFlightRef = useRef(false);
+  const profileInFlightRef = useRef(false);
   const autoClaimingRef = useRef(false);
   const attemptedAutoClaimIdsRef = useRef<Set<string>>(new Set());
 
@@ -309,14 +310,22 @@ export function useSocialState(
   }, [onSessionChange]);
 
   const saveProfile = useCallback(
-    async (handle: string, displayName: string) => {
-      if (!session) return false;
+    async (handle: string, displayName: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!session || profileInFlightRef.current) return { ok: false };
+      const cleanHandle = handle.trim();
+      const cleanDisplayName = displayName.trim();
+      if (!cleanHandle && !cleanDisplayName) {
+        const msg = 'Enter a handle or display name.';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
+      }
+      profileInFlightRef.current = true;
       setBusy(true);
       try {
         const updated = await updateMyProfile(
           {
-            handle: handle.trim() || undefined,
-            displayName: displayName.trim() || undefined,
+            handle: cleanHandle || undefined,
+            displayName: cleanDisplayName || undefined,
           },
           session
         );
@@ -329,14 +338,13 @@ export function useSocialState(
         });
         setStatusMsg({ text: `Updated profile (@${updated.handle}).` });
         await refreshAll();
-        return true;
+        return { ok: true };
       } catch (err) {
-        setStatusMsg({
-          text: err instanceof Error ? err.message : 'Failed to update profile',
-          isError: true,
-        });
-        return false;
+        const msg = err instanceof Error ? err.message : 'Failed to update profile';
+        setStatusMsg({ text: msg, isError: true });
+        return { ok: false, error: msg };
       } finally {
+        profileInFlightRef.current = false;
         setBusy(false);
       }
     },

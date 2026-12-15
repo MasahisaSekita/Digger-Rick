@@ -78,7 +78,9 @@ public class DiggerRouterConfig {
             })
         .GET("/leaderboard", req -> handleLeaderboard(req, runService))
         .GET("/me/stats", req -> handleMyStats(req, runService))
-        .PUT("/me/profile", req -> handleUpdateProfile(req, profileService, validator))
+        .PUT(
+            "/me/profile",
+            req -> handleUpdateProfile(req, profileService, rateLimiterService, validator))
         .POST(
             "/me/claim-guest",
             req -> {
@@ -167,8 +169,13 @@ public class DiggerRouterConfig {
   }
 
   private ServerResponse handleUpdateProfile(
-      ServerRequest req, ProfileService profileService, Validator validator) throws Exception {
+      ServerRequest req,
+      ProfileService profileService,
+      RateLimiterService rateLimiterService,
+      Validator validator)
+      throws Exception {
     CurrentPlayer me = requirePlayer(req);
+    rateLimiterService.checkProfile(me.userId());
     UpdateProfileRequest body = readAndValidate(req, UpdateProfileRequest.class, validator);
     PlayerProfile updated =
         profileService.updateProfile(me.userId(), body.handle(), body.displayName());

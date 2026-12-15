@@ -311,4 +311,35 @@ class DiggerApiIntegrationTest {
         .perform(get("/friends/bob/stats").header("X-Dev-User", "alice"))
         .andExpect(status().isForbidden());
   }
+
+  @Test
+  void updateProfileRejectsEmptyPayloadAndRateLimitsSpam() throws Exception {
+    mockMvc
+        .perform(
+            put("/me/profile")
+                .header("X-Dev-User", "spammer")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("VALIDATION_ERROR")));
+
+    for (int i = 0; i < 19; i++) {
+      mockMvc
+          .perform(
+              put("/me/profile")
+                  .header("X-Dev-User", "spammer")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"handle\":\"spam_user\",\"displayName\":\"Spam User\"}"))
+          .andExpect(status().isOk());
+    }
+
+    mockMvc
+        .perform(
+            put("/me/profile")
+                .header("X-Dev-User", "spammer")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"handle\":\"spam_user\",\"displayName\":\"Spam User\"}"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code", is("RATE_LIMITED")));
+  }
 }

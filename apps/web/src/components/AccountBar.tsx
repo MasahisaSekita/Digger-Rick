@@ -28,7 +28,7 @@ interface AccountBarProps {
     confirmPassword: string
   ) => Promise<AuthActionResult>;
   onSignOut: () => void;
-  onSaveProfile: (handle: string, displayName: string) => Promise<boolean>;
+  onSaveProfile: (handle: string, displayName: string) => Promise<AuthActionResult>;
 }
 
 export function AccountBar({
@@ -62,6 +62,7 @@ export function AccountBar({
   const submittingRef = useRef(false);
   const [editHandle, setEditHandle] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const isControlled = authModalOpen !== undefined && onAuthModalOpenChange !== undefined;
@@ -180,9 +181,11 @@ export function AccountBar({
             <button
               type="button"
               className="header-chip-btn"
+              disabled={isSubmitting}
               onClick={() => {
                 setEditHandle(myStats?.handle || '');
                 setEditDisplayName(myStats?.displayName || session.displayName);
+                setProfileError(null);
                 setEditing(true);
               }}
             >
@@ -456,7 +459,7 @@ export function AccountBar({
           aria-modal="true"
           aria-label="Edit player profile"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !busy) setEditing(false);
+            if (e.target === e.currentTarget && !isSubmitting) setEditing(false);
           }}
         >
           <div className="noir-modal-card">
@@ -471,7 +474,7 @@ export function AccountBar({
                 type="button"
                 className="noir-modal-close"
                 aria-label="Close profile dialog"
-                disabled={busy}
+                disabled={isSubmitting}
                 onClick={() => setEditing(false)}
               >
                 ×
@@ -493,11 +496,38 @@ export function AccountBar({
 
             <form
               className="account-modal-form"
+              aria-busy={isSubmitting}
               onSubmit={(e) => {
                 e.preventDefault();
-                void onSaveProfile(editHandle, editDisplayName).then((ok) => {
-                  if (ok) setEditing(false);
-                });
+                if (submittingRef.current || busy) return;
+
+                const cleanHandle = editHandle.trim();
+                const cleanDisplayName = editDisplayName.trim();
+                const currentHandle = myStats?.handle || '';
+                const currentDisplayName = myStats?.displayName || session.displayName;
+
+                if (cleanHandle === currentHandle && cleanDisplayName === currentDisplayName) {
+                  setProfileError(null);
+                  setEditing(false);
+                  return;
+                }
+
+                setProfileError(null);
+                submittingRef.current = true;
+                setSubmitting(true);
+                void onSaveProfile(editHandle, editDisplayName)
+                  .then((res) => {
+                    if (res.ok) {
+                      setProfileError(null);
+                      setEditing(false);
+                    } else if (res.error) {
+                      setProfileError(res.error);
+                    }
+                  })
+                  .finally(() => {
+                    submittingRef.current = false;
+                    setSubmitting(false);
+                  });
               }}
             >
               <div className="social-input-row">
@@ -506,29 +536,54 @@ export function AccountBar({
                   className="social-input modal-input"
                   placeholder="handle (3-24 chars)"
                   aria-label="New handle"
+                  disabled={isSubmitting}
                   value={editHandle}
-                  onChange={(e) => setEditHandle(e.target.value)}
+                  onChange={(e) => {
+                    setEditHandle(e.target.value);
+                    setProfileError(null);
+                  }}
                 />
                 <input
                   type="text"
                   className="social-input modal-input"
                   placeholder="Display name"
                   aria-label="New display name"
+                  disabled={isSubmitting}
                   value={editDisplayName}
-                  onChange={(e) => setEditDisplayName(e.target.value)}
+                  onChange={(e) => {
+                    setEditDisplayName(e.target.value);
+                    setProfileError(null);
+                  }}
                 />
               </div>
+
+              {profileError && <div className="auth-inline-error">{profileError}</div>}
+
+              {isSubmitting && (
+                <div
+                  className="auth-progress-wrap"
+                  role="progressbar"
+                  aria-busy="true"
+                  aria-label="Saving profile"
+                >
+                  <div className="auth-progress-track">
+                    <div className="auth-progress-bar" />
+                  </div>
+                  <span className="auth-progress-label">Saving profile…</span>
+                </div>
+              )}
+
               <div className="account-form-footer" style={{ marginTop: 4 }}>
                 <button
                   type="button"
                   className="stats-mini-btn"
-                  disabled={busy}
+                  disabled={isSubmitting}
                   onClick={() => setEditing(false)}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary modal-submit-btn" disabled={busy}>
-                  Save Profile
+                <button type="submit" className="btn btn-primary modal-submit-btn" disabled={isSubmitting}>
+                  {isSubmitting ? 'Saving…' : 'Save Profile'}
                 </button>
               </div>
             </form>

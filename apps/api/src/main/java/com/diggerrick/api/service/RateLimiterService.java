@@ -27,6 +27,10 @@ public class RateLimiterService {
     enforce("run:" + normalizeKey(key), properties.rateLimit().runRequestsPerMinute());
   }
 
+  public void checkProfile(String userId) {
+    enforce("profile:" + normalizeKey(userId), properties.rateLimit().authRequestsPerMinute());
+  }
+
   private void enforce(String bucketKey, int maxPerMinute) {
     if (!properties.rateLimit().enabled()) return;
 
