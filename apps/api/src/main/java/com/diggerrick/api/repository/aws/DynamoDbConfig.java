@@ -370,14 +370,6 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
     }
   }
 
-  private static final Comparator<RunRecord> RECENT_ORDER =
-      Comparator.comparing(
-              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
-              Comparator.reverseOrder())
-          .thenComparing(
-              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
-              Comparator.reverseOrder());
-
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
   private final String tableName;
@@ -461,14 +453,6 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
 @Repository
 @Profile("aws")
 class DynamoFriendshipRepository implements FriendshipRepository {
-  private static final Comparator<RunRecord> RECENT_ORDER =
-      Comparator.comparing(
-              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
-              Comparator.reverseOrder())
-          .thenComparing(
-              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
-              Comparator.reverseOrder());
-
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
   private final String tableName;
@@ -583,14 +567,6 @@ class DynamoFriendshipRepository implements FriendshipRepository {
 @Repository
 @Profile("aws")
 class DynamoUserAccountRepository implements UserAccountRepository {
-  private static final Comparator<RunRecord> RECENT_ORDER =
-      Comparator.comparing(
-              (RunRecord r) -> r.playedAt() != null ? r.playedAt() : "",
-              Comparator.reverseOrder())
-          .thenComparing(
-              r -> r.submittedAt() != null ? r.submittedAt() : Instant.EPOCH,
-              Comparator.reverseOrder());
-
   private final DynamoDbClient client;
   private final ObjectMapper mapper;
   private final String tableName;
