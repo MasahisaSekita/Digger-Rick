@@ -283,6 +283,9 @@ describe('DiggerGameEngine', () => {
     expect(canDigTile(internal.s, 'boulder')).toBe(true);
     expect(canDigTile(internal.s, 'pipe')).toBe(true);
     expect(canDigTile(internal.s, 'crypt_brick')).toBe(true);
+    // Clear directly above so randomly spawned coffins/pickups in row 5 cannot drop into row 6
+    internal.s.rows[5][4] = createTile('empty');
+    internal.s.rows[5][5] = createTile('empty');
     internal.s.rows[6][4] = createTile('boulder');
     internal.s.rows[6][5] = createTile('pipe');
     swingAtTile(internal.s, internal.ops, 6, 4, 4, false, 0.05);
