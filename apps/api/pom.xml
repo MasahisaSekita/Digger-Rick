@@ -20,7 +20,7 @@
   <properties>
     <java.version>21</java.version>
     <aws.sdk.version>2.29.52</aws.sdk.version>
-    <aws.serverless.version>2.1.5</aws.serverless.version>
+    <aws.serverless.version>2.1.8</aws.serverless.version>
   </properties>
 
   <dependencyManagement>
