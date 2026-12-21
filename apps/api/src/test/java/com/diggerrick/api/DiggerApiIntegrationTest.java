@@ -377,11 +377,16 @@ class DiggerApiIntegrationTest {
         .andExpect(status().isUnsupportedMediaType())
         .andExpect(jsonPath("$.code", is("UNSUPPORTED_MEDIA_TYPE")));
 
-    // 3. Unknown route returns structured JSON 404
+    // 3. Unknown route & wrong method return structured JSON 404 / 405
     mockMvc
         .perform(get("/nonexistent-endpoint").header("X-Dev-User", "edge_tester"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code", is("NOT_FOUND")));
+
+    mockMvc
+        .perform(post("/health").header("X-Dev-User", "edge_tester"))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(jsonPath("$.code", is("METHOD_NOT_ALLOWED")));
 
     // 4. Read endpoints enforce 60 req/min limit with Retry-After header
     for (int i = 0; i < 60; i++) {

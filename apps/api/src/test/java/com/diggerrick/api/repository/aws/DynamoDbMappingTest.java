@@ -127,6 +127,16 @@ class DynamoDbMappingTest {
     assertEquals(1, decodedProfile.getCauseCounts().get(CauseOfEnd.DYNAMITE));
     assertEquals(1L, decodedProfile.getVersion());
 
+    // Subsequent save (version 1 -> 2) enforces exact version condition
+    decodedProfile.setDisplayName("Digger Rick Jr.");
+    profileRepo.save(decodedProfile);
+    assertEquals(2L, decodedProfile.getVersion());
+    verify(client, org.mockito.Mockito.times(3)).transactWriteItems(profTxCap.capture());
+    var profPut2 = profTxCap.getValue().transactItems().get(0).put();
+    assertEquals("version = :expected", profPut2.conditionExpression());
+    assertEquals("1", profPut2.expressionAttributeValues().get(":expected").n());
+    assertEquals("2", profPut2.item().get("version").n());
+
     // 3. Account + Friendship round-trips + conditional race rejection
     DynamoUserAccountRepository accountRepo =
         new DynamoUserAccountRepository(client, mapper, "digger-rick-main");
