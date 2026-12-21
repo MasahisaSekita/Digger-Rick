@@ -11,7 +11,7 @@ variable "aws_region" {
 }
 
 variable "budget_alert_email" {
-  description = "Email address to receive AWS $1 budget alerts"
+  description = "Email address to receive AWS budget and CloudWatch error alerts"
   type        = string
 }
 

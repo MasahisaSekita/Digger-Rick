@@ -21,3 +21,7 @@ variable "lambda_zip_path" {
 variable "cors_origins" {
   type = list(string)
 }
+
+variable "alert_email" {
+  type = string
+}

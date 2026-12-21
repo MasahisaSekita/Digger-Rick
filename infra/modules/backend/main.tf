@@ -171,3 +171,56 @@ resource "aws_lambda_permission" "eventbridge_keepwarm" {
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.keep_snapstart_warm.arn
 }
+
+# CloudWatch error alarms -> SNS email notifications (Free Tier: 10 alarm metrics & 1,000 emails/mo)
+resource "aws_sns_topic" "api_alerts" {
+  name = "${var.project_name}-api-alerts"
+}
+
+resource "aws_sns_topic_subscription" "api_alerts_email" {
+  topic_arn = aws_sns_topic.api_alerts.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  alarm_name          = "${var.project_name}-lambda-errors"
+  alarm_description   = "Triggers when the API Lambda function logs any execution errors"
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = aws_lambda_function.api.function_name
+    Resource     = "${aws_lambda_function.api.function_name}:${aws_lambda_alias.live.name}"
+  }
+
+  alarm_actions = [aws_sns_topic.api_alerts.arn]
+  ok_actions    = [aws_sns_topic.api_alerts.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "apigw_5xx" {
+  alarm_name          = "${var.project_name}-apigw-5xx"
+  alarm_description   = "Triggers when API Gateway HTTP API returns any 5XX responses"
+  namespace           = "AWS/ApiGateway"
+  metric_name         = "5XXError"
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    ApiId = aws_apigatewayv2_api.http.id
+    Stage = aws_apigatewayv2_stage.default.name
+  }
+
+  alarm_actions = [aws_sns_topic.api_alerts.arn]
+  ok_actions    = [aws_sns_topic.api_alerts.arn]
+}

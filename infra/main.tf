@@ -35,6 +35,7 @@ module "backend" {
   dynamodb_table_arn  = module.data.table_arn
   lambda_zip_path     = var.lambda_zip_path
   cors_origins        = local.all_cors_origins
+  alert_email         = var.budget_alert_email
 
   depends_on = [module.budgets, module.data]
 }
