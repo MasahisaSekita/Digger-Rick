@@ -54,13 +54,17 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 1. **1 Unique Block per Biome (Partially Implemented):** Signature interactive/environmental tiles beyond each stratum's base earth block:
    - **Still needed:** Unique signature blocks for **Topsoil**, **Clay & Mains**, **Crypts**, and **Bedrock**.
    - *(Already implemented: Hollow Earth `bounce_cap`, Infernal Core `tar_oil`, Ancient Ruins `shock_relic`, Flesh Abyss `bile_acid`, and Alien Station `station_alloy` circuit/machinery tiles.)*
-2. **Biome-Specific Roaming Monsters (Expanding Giant Worm):** Expand the tunneling Giant Worm boss/chaser concept into hostile roaming monsters tailored to different biomes that stalk, patrol, or ambush Digger Rick underground (beyond current ambient critters and fleeing Lizard Men).
-3. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop (Partially Implemented):** Add arcade progression unlocks (cosmetic hats / light perks tied to lifetime milestones like deep depth, Enlightened streaks, and escapes) and a seeded **Daily Drop** gameplay mode *(the `daily` leaderboard filter already exists in the API & `SocialPanel`, but runs aren't daily-seeded yet)*.
-4. **Terraria-Style Varied Terrain & Loot Pockets (Partially Implemented):** Strata currently blend adjacent earth types alongside vaults, caverns, and gag chambers; still room for richer multi-material vein layering and frequent small natural open pockets stuffed with loot/pickups scattered through normal earth.
-5. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches / Loot Rooms).
-6. **Boss Fights:** Full boss encounters during runs (e.g., milestone depth / biome guardians or escalated Hit Squad / monster battles).
+2. **Milestones, Flat-Cap Unlocks & Daily Seeded Drop (Partially Implemented):** Add arcade progression unlocks (cosmetic hats / light perks tied to lifetime milestones like deep depth, Enlightened streaks, and escapes) and a seeded **Daily Drop** gameplay mode *(the `daily` leaderboard filter and paginated cross-date run history `GET /me/runs` already exist, but runs aren't daily-seeded yet)*.
+3. **Terraria-Style Varied Terrain & Loot Pockets (Partially Implemented):** Strata currently blend adjacent earth types alongside vaults, caverns, and gag chambers; still room for richer multi-material vein layering and frequent small natural open pockets stuffed with loot/pickups scattered through normal earth.
+4. **Tutorial Section (Low Priority):** Dedicated interactive/visual guide teaching core mechanics (digging & aiming, Moonshine + Mushroom Enlightened chaining up to `5x`, Gold Rush, Flares, Escape Hatches / Loot Rooms).
+5. **Boss Fights:** Full boss encounters during runs (e.g., milestone depth / biome guardians or escalated Hit Squad / monster battles).
 
 ## Implemented Features (Moved from Roadmap)
+- **Biome-Exclusive Deep Roaming Enemies (`460m+`):** Each deep biome pairs players against a distinct primary threat rather than overlapping multiple hostile enemies at once:
+  - **Digworms (`hollow_earth` & `infernal_core`):** Armored burrowing worms that dig toward Rick (`1` HP damage, scattered gibs on death, blinded by Flares, killed by TNT, Bore Bombs, or Enlightened/Gold Rush drills). Explicitly excluded from `ancient_ruins`, `flesh_abyss`, and `alien_station`.
+  - **Clockwork Spiders (`ancient_ruins`):** Dwemer-inspired brass spiders in open temple/library rooms that hiss (`0.7s` wind-up) before discharging an arc shock (`1` HP + brief stun, counter-shocking un-immortal shovel swings, killed by drop-stomps, TNT, Bore Bombs, or Enlightened/Gold Rush).
+  - **Bile Spiders (`flesh_abyss`):** Wall-crawling volatile spiders (`150 px/s` chase) that wind up and lunge/explode in an acid/TNT blast + toxic gas cloud (blinded by Flares, killed by TNT, Bore Bombs, or Enlightened/Gold Rush).
+  - **Lizard Security (`alien_station`):** Patrolling guards that alert on sight and fire plasma shots after wind-up (`1` HP damage, drop-stompable, blinded by Flares).
 - **Opening Cutscene:** Dedicated 4-beat animated `IntroSlideshow` establishing the surface mobster confrontation before digging begins.
 - **Improved Death Visuals:** Dedicated `DeathIllustration` artwork per cause of death alongside in-canvas death sequences and the `0.65s` 1-UP heart-break hit-stop + progressively beat-up HUD portrait (`0 / 1 / 2` spare lives).
 - **Buried Structures, Fossils & Open Biomes / Caverns:** Embedded structures & silhouettes (`ruins_temple`, `ruins_library`, fossils, organs), giant kaiju ribcage vaults, Hollow Earth tree & giant-mushroom shroom caverns, and compact man-made temple/library halls in Ancient Ruins.
@@ -74,7 +78,7 @@ Controlled by `ACTIVE_MUSHROOM_PRESET` & `MUSHROOM_SPAWN_PRESETS` in `apps/web/s
 - **Clutch Survival & Anti-Mob Counterplay Extras:** Ideas under evaluation for Phase 2 survival—`"CLUTCH!"` bonus for triggering flares within `1–2m` of the Hit Squad, hitting lit TNT upward to rattle/stall the squad’s ropes, and Greed Bonuses (`+1 Flare` / Gold Rush charge) for intentionally skipping Escape Hatches.
 
 ## Technical & Bundle Size Budget
-- **2 MB Browser Cap:** The shipped web game (`apps/web/dist`) should try to **never exceed 2 MB** total in the browser, keeping initial load instant and CloudFront/S3 Free Tier bandwidth usage minimal. Favor procedural Canvas/Web Audio generation, keep JS lean (code-split non-essential UI if needed), and avoid shipping heavy unoptimized media/assets.
+- **2 MB Browser Cap:** The shipped web game (`apps/web/dist`) should try to **never exceed 2 MB** total in the browser, keeping initial load instant and CloudFront/S3 Free Tier bandwidth usage minimal. Currently builds at ~`810 kB` raw / ~`226 kB` gzipped (`767.45 kB` JS, `37.91 kB` CSS) via procedural Canvas/Web Audio generation with zero heavy external media assets.
 
 ## Backend Stack Direction Note
 - **Spring Boot for Phase 2 (`apps/api`):** The Phase 2 backend is built on **Spring Boot (Java 21)** instead of ASP.NET Core (`.NET`), reserving `.NET` for a planned future **Godot-powered** game project.

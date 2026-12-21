@@ -36,14 +36,15 @@ A 2D noir / dark-comedy endless digger web game built with **React + TypeScript 
 ## Key Features & Engineering Highlights
 
 - **Frontend (`apps/web`):**
-  - Custom 60 FPS Canvas runner engine, procedural multi-biome underground generator (`generator.ts`) with guaranteed navigable paths, dynamic spotlight/cave-in pressure, escape hatches into endless mode, and animated status portraits + death illustrations.
-  - Procedural Web Audio soundtrack & reactive SFX with persistent **Master / Music / SFX** mix controls (`localStorage`).
-  - Guest-first local persistence + seamless auto-save of guest runs and stats onto your account upon Sign In or Sign Up.
-  - Mobile-friendly touch controls & responsive layout alongside desktop **Keyboard Only** and **Mouse + Keys** modes.
+  - Custom 60 FPS Canvas runner engine, procedural multi-biome underground generator (`generator.ts`) with guaranteed navigable paths, biome-exclusive deep monsters (`Digworms`, `Clockwork Spiders`, `Bile Spiders`, `Lizard Security`), dynamic spotlight/cave-in pressure, escape hatches into endless mode, and animated status portraits + death illustrations.
+  - Procedural Web Audio soundtrack & reactive SFX with persistent **Master** slider + **Music / SFX** mix controls (`localStorage`).
+  - Guest-first local persistence, seamless auto-save of guest runs upon Sign In/Up, cursor-paginated run history across all dates (`Load Older Runs`), and visual distinction on leaderboards between registered accounts and guest runs.
+  - Mobile-friendly touch controls & responsive layout alongside desktop **Keyboard Only** and **Mouse + Keys** modes (`~226 kB` gzipped production bundle).
 - **Backend API (`apps/api`):**
   - **Salted password auth & stateless sessions:** PBKDF2-HMAC-SHA256 (`Pbkdf2PasswordEncoder`) with per-user random salts, timing-safe login verification, and HS256 signed Bearer tokens (`BearerTokenService`).
-  - **Server anti-cheat (`RunPlausibilityValidator`):** Signed `POST /runs/start` wall-clock `runToken` bound to `runId` and player identity, plus depth/duration bounds on score, descent speed, obstacles cleared, coffins smashed, and sub-timers.
-  - **Single-table DynamoDB (`DynamoDbConfig`):** Global, Daily, and Friends leaderboards, friend invites/codes (`RICK-XXXX`), player stats, and accounts served via direct `GetItem`/`Query` patterns (with an in-memory `local` profile for zero-AWS dev).
+  - **Server anti-cheat (`RunPlausibilityValidator`):** Signed `POST /runs/start` wall-clock `runToken` bound to `runId` and player identity, `dateTag`/`playedAt` bounds, plus depth/duration limits on score, descent speed, obstacles cleared, coffins smashed, and sub-timers.
+  - **Hardened DynamoDB & HTTP endpoints:** Conditional `transactWriteItems` writes + `PlayerProfile` `version` optimistic locking across Lambda instances, per-route rate limits (`20/min` auth/profile, `30/min` runs/social/history, `60/min` reads with `Retry-After`), `64 KB` body caps (`413`/`415`), and explicit DynamoDB timeouts (`8s` call / `3s` attempt -> `503`/`504` JSON).
+  - **Single-table DynamoDB (`DynamoDbConfig`):** Global, Daily, and Friends leaderboards, paginated player run history (`GET /me/runs`), friend invites/codes (`RICK-XXXX`), player stats, and accounts served via direct `GetItem`/`Query` patterns (with an in-memory `local` profile for zero-AWS dev).
 - **Infrastructure (`infra/`):**
   - Modular Terraform (`budgets`, `data`, `backend`, `frontend`) with Java 21 Lambda **SnapStart**, **EventBridge 5-day keep-warm**, API Gateway **edge throttling**, and `$1/mo` budget alerts.
 
@@ -57,8 +58,9 @@ Digger-Rick/
 ├── apps/
 │   ├── web/                   # React + TypeScript + HTML5 Canvas game
 │   └── api/                   # Java 21 + Spring Boot 3.4 API & Lambda handler
-├── docs/                      # Screenshots & media
-└── infra/                     # Modular Terraform (Budgets, DynamoDB, Lambda+APIGW, S3/CloudFront)
+├── docs/                      # Screenshots, media & concurrency/spam testing guide
+├── infra/                     # Modular Terraform (Budgets, DynamoDB, Lambda+APIGW, S3/CloudFront)
+└── DESIGN_NOTES.md            # Pacing, balance, monsters, and roadmap notes
 ```
 
 ---

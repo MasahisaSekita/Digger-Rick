@@ -23,12 +23,17 @@ Spring Boot 3.4 (**Java 21 + Maven**) REST API with dual-mode persistence and AW
 - `DELETE /friends/{friendUserId}` — Remove an accepted friend
 - `GET /friends/{friendUserId}/stats` — View accepted friend's full stats (`403` if not friends)
 
+## Hardening & Reliability
+- **Rate limiting:** Sliding-window limits in `RateLimiterService` (`20/min` auth & profile, `30/min` runs, guest claims, `/me/runs`, and social actions, `60/min` reads) returning `429 RATE_LIMITED` with `Retry-After` headers.
+- **Payload & HTTP edge validation:** `64 KB` request body cap (`413 PAYLOAD_TOO_LARGE`), JSON `Content-Type` validation (`415 UNSUPPORTED_MEDIA_TYPE`), `dateTag`/`playedAt` anti-cheat bounds, and structured JSON errors (`404`, `405`, `503`, `504`) via `DiggerRouterConfig` and `GlobalApiExceptionHandler`.
+- **Multi-Lambda DynamoDB safety:** Conditional `transactWriteItems` for new runs (`createIfAbsent`), guest claims (`claimRun`), and friend requests (`createPendingIfAbsent`), `PlayerProfile` `version` optimistic locking with conflict retries, and explicit AWS SDK timeouts (`8s` call / `3s` attempt, `DefaultRetryStrategy` `maxAttempts = 3`).
+
 ## Running Locally & Packaging for Lambda
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21'
 cd apps/api
-.\mvnw.cmd package        # Runs tests + produces target/digger-rick-api-lambda.zip
+.\mvnw.cmd package        # Runs 26 tests (Surefire auto-attaches byte-buddy-agent) + produces target/digger-rick-api-lambda.zip
 .\mvnw.cmd spring-boot:run
 ```
 
