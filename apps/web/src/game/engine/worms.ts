@@ -35,6 +35,7 @@ export function isDigwormEligibleStratum(
 ): boolean {
   return (
     depthMeters >= DEEP_CYCLE_START_DEPTH &&
+    stratum !== 'ancient_ruins' &&
     stratum !== 'alien_station' &&
     stratum !== 'flesh_abyss'
   );
