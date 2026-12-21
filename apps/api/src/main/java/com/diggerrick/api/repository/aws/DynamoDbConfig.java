@@ -16,6 +16,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -26,12 +27,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.diggerrick.api.service.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.retries.DefaultRetryStrategy;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
@@ -40,9 +45,13 @@ import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedExce
 import software.amazon.awssdk.services.dynamodb.model.DeleteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.DeleteRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.Put;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutRequest;
 import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
+import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
+import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
 
 /**
@@ -66,7 +75,15 @@ public class DynamoDbConfig {
   DynamoDbClient dynamoDbClient(
       @Value("${digger.aws.region:us-east-1}") String region,
       @Value("${digger.aws.dynamodb-endpoint:}") String endpointOverride) {
-    DynamoDbClientBuilder builder = DynamoDbClient.builder().region(Region.of(region));
+    ClientOverrideConfiguration overrideConfig =
+        ClientOverrideConfiguration.builder()
+            .apiCallTimeout(Duration.ofSeconds(8))
+            .apiCallAttemptTimeout(Duration.ofSeconds(3))
+            .retryStrategy(
+                DefaultRetryStrategy.standardStrategyBuilder().maxAttempts(3).build())
+            .build();
+    DynamoDbClientBuilder builder =
+        DynamoDbClient.builder().region(Region.of(region)).overrideConfiguration(overrideConfig);
     if (endpointOverride != null && !endpointOverride.isBlank()) {
       builder.endpointOverride(URI.create(endpointOverride.trim()));
     }
@@ -79,6 +96,38 @@ public class DynamoDbConfig {
 
   static AttributeValue s(String val) {
     return AttributeValue.builder().s(val).build();
+  }
+
+  static AttributeValue n(long val) {
+    return AttributeValue.builder().n(String.valueOf(val)).build();
+  }
+
+  static TransactWriteItem transactPut(String tableName, Map<String, AttributeValue> item) {
+    return TransactWriteItem.builder()
+        .put(Put.builder().tableName(tableName).item(item).build())
+        .build();
+  }
+
+  static TransactWriteItem transactPut(
+      String tableName,
+      Map<String, AttributeValue> item,
+      String conditionExpression,
+      Map<String, AttributeValue> expressionValues) {
+    Put.Builder put =
+        Put.builder()
+            .tableName(tableName)
+            .item(item)
+            .conditionExpression(conditionExpression);
+    if (expressionValues != null && !expressionValues.isEmpty()) {
+      put.expressionAttributeValues(expressionValues);
+    }
+    return TransactWriteItem.builder().put(put.build()).build();
+  }
+
+  static boolean isConditionalCheckCanceled(TransactionCanceledException ex) {
+    return ex.hasCancellationReasons()
+        && ex.cancellationReasons().stream()
+            .anyMatch(r -> "ConditionalCheckFailed".equals(r.code()));
   }
 
   static String serialize(ObjectMapper mapper, Object obj) {
@@ -165,30 +214,85 @@ class DynamoRunRepository implements RunRepository {
     String sk = leaderboardSortKey(run);
 
     List<WriteRequest> writes = new ArrayList<>(3);
+    writes.add(DynamoDbConfig.putWrite(buildMetaItem(run, payload, sk)));
+    writes.add(DynamoDbConfig.putWrite(buildGlobalItem(payload, sk)));
 
+    if (run.dateTag() != null && !run.dateTag().isBlank()) {
+      writes.add(DynamoDbConfig.putWrite(buildDailyItem(run.dateTag().trim(), payload, sk)));
+    }
+
+    DynamoDbConfig.batchWrite(client, tableName, writes);
+  }
+
+  @Override
+  public boolean createIfAbsent(RunRecord run) {
+    return writeRunTransaction(run, "attribute_not_exists(PK)", null);
+  }
+
+  @Override
+  public boolean claimRun(RunRecord run) {
+    return writeRunTransaction(
+        run,
+        "attribute_not_exists(PK) OR begins_with(ownerUserId, :guestPrefix)",
+        Map.of(":guestPrefix", DynamoDbConfig.s("guest-")));
+  }
+
+  private boolean writeRunTransaction(
+      RunRecord run,
+      String metaCondition,
+      Map<String, AttributeValue> conditionValues) {
+    String payload = DynamoDbConfig.serialize(mapper, run);
+    String sk = leaderboardSortKey(run);
+
+    List<TransactWriteItem> items = new ArrayList<>(3);
+    items.add(
+        DynamoDbConfig.transactPut(
+            tableName, buildMetaItem(run, payload, sk), metaCondition, conditionValues));
+    items.add(DynamoDbConfig.transactPut(tableName, buildGlobalItem(payload, sk)));
+    if (run.dateTag() != null && !run.dateTag().isBlank()) {
+      items.add(
+          DynamoDbConfig.transactPut(
+              tableName, buildDailyItem(run.dateTag().trim(), payload, sk)));
+    }
+
+    try {
+      client.transactWriteItems(TransactWriteItemsRequest.builder().transactItems(items).build());
+      return true;
+    } catch (TransactionCanceledException ex) {
+      if (DynamoDbConfig.isConditionalCheckCanceled(ex)) {
+        return false;
+      }
+      throw ex;
+    }
+  }
+
+  private static Map<String, AttributeValue> buildMetaItem(
+      RunRecord run, String payload, String sk) {
     Map<String, AttributeValue> metaItem = new HashMap<>();
     metaItem.put("PK", DynamoDbConfig.s("RUN#" + run.runId()));
     metaItem.put("SK", DynamoDbConfig.s("META"));
     metaItem.put("GSI1PK", DynamoDbConfig.s("USER_RUNS#" + run.userId()));
     metaItem.put("GSI1SK", DynamoDbConfig.s(sk));
+    metaItem.put("ownerUserId", DynamoDbConfig.s(run.userId()));
     metaItem.put("payload", DynamoDbConfig.s(payload));
-    writes.add(DynamoDbConfig.putWrite(metaItem));
+    return metaItem;
+  }
 
+  private static Map<String, AttributeValue> buildGlobalItem(String payload, String sk) {
     Map<String, AttributeValue> globalItem = new HashMap<>();
     globalItem.put("PK", DynamoDbConfig.s("LB#GLOBAL"));
     globalItem.put("SK", DynamoDbConfig.s(sk));
     globalItem.put("payload", DynamoDbConfig.s(payload));
-    writes.add(DynamoDbConfig.putWrite(globalItem));
+    return globalItem;
+  }
 
-    if (run.dateTag() != null && !run.dateTag().isBlank()) {
-      Map<String, AttributeValue> dailyItem = new HashMap<>();
-      dailyItem.put("PK", DynamoDbConfig.s("LB#DAILY#" + run.dateTag().trim()));
-      dailyItem.put("SK", DynamoDbConfig.s(sk));
-      dailyItem.put("payload", DynamoDbConfig.s(payload));
-      writes.add(DynamoDbConfig.putWrite(dailyItem));
-    }
-
-    DynamoDbConfig.batchWrite(client, tableName, writes);
+  private static Map<String, AttributeValue> buildDailyItem(
+      String dateTag, String payload, String sk) {
+    Map<String, AttributeValue> dailyItem = new HashMap<>();
+    dailyItem.put("PK", DynamoDbConfig.s("LB#DAILY#" + dateTag));
+    dailyItem.put("SK", DynamoDbConfig.s(sk));
+    dailyItem.put("payload", DynamoDbConfig.s(payload));
+    return dailyItem;
   }
 
   @Override
@@ -334,8 +438,9 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
       Map<CauseOfEnd, Long> depthByCause,
       Map<StratumId, Integer> deathsByZone,
       List<RunRecord> recentRuns,
-      Instant updatedAt) {
-    static ProfileSnapshot from(PlayerProfile p) {
+      Instant updatedAt,
+      long version) {
+    static ProfileSnapshot from(PlayerProfile p, long versionOverride) {
       return new ProfileSnapshot(
           p.getUserId(),
           p.getHandle(),
@@ -350,10 +455,11 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
           p.getDepthByCause(),
           p.getDeathsByZone(),
           p.getRecentRuns(),
-          p.getUpdatedAt());
+          p.getUpdatedAt(),
+          versionOverride);
     }
 
-    PlayerProfile toProfile() {
+    PlayerProfile toProfile(long itemVersion) {
       PlayerProfile p = new PlayerProfile(userId, handle, displayName, friendCode);
       p.restoreStats(
           bestDepth,
@@ -366,6 +472,7 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
           deathsByZone,
           recentRuns,
           updatedAt);
+      p.setVersion(Math.max(version, itemVersion));
       return p;
     }
   }
@@ -383,10 +490,20 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
     this.tableName = tableName;
   }
 
+  private PlayerProfile decodeProfileItem(Map<String, AttributeValue> item) {
+    ProfileSnapshot snap = DynamoDbConfig.deserialize(mapper, item, ProfileSnapshot.class);
+    long itemVersion = 0L;
+    AttributeValue verAttr = item.get("version");
+    if (verAttr != null && verAttr.n() != null) {
+      itemVersion = Long.parseLong(verAttr.n());
+    }
+    return snap.toProfile(itemVersion);
+  }
+
   @Override
   public Optional<PlayerProfile> findByUserId(String userId) {
     return DynamoDbConfig.getItem(client, tableName, "PROFILE#" + userId, "META")
-        .map(item -> DynamoDbConfig.deserialize(mapper, item, ProfileSnapshot.class).toProfile());
+        .map(this::decodeProfileItem);
   }
 
   @Override
@@ -406,8 +523,7 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
                 .limit(1)
                 .build());
     if (resp.items().isEmpty()) return Optional.empty();
-    return Optional.of(
-        DynamoDbConfig.deserialize(mapper, resp.items().get(0), ProfileSnapshot.class).toProfile());
+    return Optional.of(decodeProfileItem(resp.items().get(0)));
   }
 
   @Override
@@ -424,8 +540,9 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
 
   @Override
   public PlayerProfile save(PlayerProfile profile) {
-    String payload = DynamoDbConfig.serialize(mapper, ProfileSnapshot.from(profile));
-    List<WriteRequest> writes = new ArrayList<>(2);
+    long expectedVersion = profile.getVersion();
+    long nextVersion = expectedVersion + 1;
+    String payload = DynamoDbConfig.serialize(mapper, ProfileSnapshot.from(profile, nextVersion));
 
     Map<String, AttributeValue> profileItem = new HashMap<>();
     profileItem.put("PK", DynamoDbConfig.s("PROFILE#" + profile.getUserId()));
@@ -433,8 +550,17 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
     profileItem.put(
         "GSI1PK", DynamoDbConfig.s("HANDLE#" + profile.getHandle().toLowerCase(Locale.ROOT)));
     profileItem.put("GSI1SK", DynamoDbConfig.s("PROFILE"));
+    profileItem.put("version", DynamoDbConfig.n(nextVersion));
     profileItem.put("payload", DynamoDbConfig.s(payload));
-    writes.add(DynamoDbConfig.putWrite(profileItem));
+
+    String condition =
+        expectedVersion == 0L
+            ? "attribute_not_exists(PK) OR attribute_not_exists(version) OR version = :expected"
+            : "version = :expected";
+    Map<String, AttributeValue> exprValues = Map.of(":expected", DynamoDbConfig.n(expectedVersion));
+
+    List<TransactWriteItem> items = new ArrayList<>(2);
+    items.add(DynamoDbConfig.transactPut(tableName, profileItem, condition, exprValues));
 
     if (profile.getFriendCode() != null && !profile.getFriendCode().isBlank()) {
       Map<String, AttributeValue> codeItem = new HashMap<>();
@@ -442,10 +568,22 @@ class DynamoPlayerProfileRepository implements PlayerProfileRepository {
           "PK", DynamoDbConfig.s("FCODE#" + profile.getFriendCode().toUpperCase(Locale.ROOT)));
       codeItem.put("SK", DynamoDbConfig.s("LOOKUP"));
       codeItem.put("userId", DynamoDbConfig.s(profile.getUserId()));
-      writes.add(DynamoDbConfig.putWrite(codeItem));
+      items.add(DynamoDbConfig.transactPut(tableName, codeItem));
     }
 
-    DynamoDbConfig.batchWrite(client, tableName, writes);
+    try {
+      client.transactWriteItems(TransactWriteItemsRequest.builder().transactItems(items).build());
+    } catch (TransactionCanceledException ex) {
+      if (DynamoDbConfig.isConditionalCheckCanceled(ex)) {
+        throw new ApiException(
+            HttpStatus.CONFLICT,
+            "PROFILE_CONFLICT",
+            "Profile was updated concurrently; please retry");
+      }
+      throw ex;
+    }
+
+    profile.setVersion(nextVersion);
     return profile;
   }
 }
@@ -501,6 +639,52 @@ class DynamoFriendshipRepository implements FriendshipRepository {
 
     DynamoDbConfig.batchWrite(client, tableName, writes);
     return record;
+  }
+
+  @Override
+  public boolean createPendingIfAbsent(FriendshipRecord record) {
+    String payload = DynamoDbConfig.serialize(mapper, record);
+    List<TransactWriteItem> items =
+        List.of(
+            DynamoDbConfig.transactPut(
+                tableName,
+                Map.of(
+                    "PK", DynamoDbConfig.s("FRIENDSHIP#" + record.friendshipId()),
+                    "SK", DynamoDbConfig.s("META"),
+                    "payload", DynamoDbConfig.s(payload))),
+            DynamoDbConfig.transactPut(
+                tableName,
+                Map.of(
+                    "PK",
+                    DynamoDbConfig.s(pairPk(record.requesterUserId(), record.addresseeUserId())),
+                    "SK",
+                    DynamoDbConfig.s("META"),
+                    "payload",
+                    DynamoDbConfig.s(payload)),
+                "attribute_not_exists(PK)",
+                null),
+            DynamoDbConfig.transactPut(
+                tableName,
+                Map.of(
+                    "PK", DynamoDbConfig.s("USER_FRIENDS#" + record.requesterUserId()),
+                    "SK", DynamoDbConfig.s("F#" + record.friendshipId()),
+                    "payload", DynamoDbConfig.s(payload))),
+            DynamoDbConfig.transactPut(
+                tableName,
+                Map.of(
+                    "PK", DynamoDbConfig.s("USER_FRIENDS#" + record.addresseeUserId()),
+                    "SK", DynamoDbConfig.s("F#" + record.friendshipId()),
+                    "payload", DynamoDbConfig.s(payload))));
+
+    try {
+      client.transactWriteItems(TransactWriteItemsRequest.builder().transactItems(items).build());
+      return true;
+    } catch (TransactionCanceledException ex) {
+      if (DynamoDbConfig.isConditionalCheckCanceled(ex)) {
+        return false;
+      }
+      throw ex;
+    }
   }
 
   @Override

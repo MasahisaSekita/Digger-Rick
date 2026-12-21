@@ -9,6 +9,10 @@ import java.util.Set;
 public interface RunRepository {
   void save(RunRecord run);
 
+  boolean createIfAbsent(RunRecord run);
+
+  boolean claimRun(RunRecord run);
+
   Optional<RunRecord> findByRunId(String runId);
 
   List<RunRecord> findTopGlobal(int limit);

@@ -21,6 +21,7 @@ public class PlayerProfile {
   private final Map<StratumId, Integer> deathsByZone = new EnumMap<>(StratumId.class);
   private final List<RunRecord> recentRuns = new ArrayList<>();
   private Instant updatedAt = Instant.now();
+  private long version;
 
   public PlayerProfile(String userId, String handle, String displayName, String friendCode) {
     this.userId = userId;
@@ -102,6 +103,14 @@ public class PlayerProfile {
 
   public Instant getUpdatedAt() {
     return updatedAt;
+  }
+
+  public long getVersion() {
+    return version;
+  }
+
+  public void setVersion(long version) {
+    this.version = Math.max(0L, version);
   }
 
   public void recordRun(RunRecord run) {

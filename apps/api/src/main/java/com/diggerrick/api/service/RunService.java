@@ -99,7 +99,9 @@ public class RunService {
       }
 
       RunRecord record = toRunRecord(runId, ownerId, handle, displayName, req, false);
-      runRepository.save(record);
+      if (!runRepository.createIfAbsent(record)) {
+        throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_RUN", "Run ID already submitted");
+      }
 
       if (isAuthenticated) {
         profileService.recordRun(ownerId, preferredDisplayName, record);
@@ -132,7 +134,17 @@ public class RunService {
       PlayerProfile profile = profileService.getOrProvision(userId, preferredDisplayName);
       RunRecord claimed =
           toRunRecord(runId, userId, profile.getHandle(), profile.getDisplayName(), req, true);
-      runRepository.save(claimed);
+      if (!runRepository.claimRun(claimed)) {
+        Optional<RunRecord> rechecked = runRepository.findByRunId(runId);
+        if (rechecked.isPresent() && rechecked.get().userId().equals(userId)) {
+          return PlayerStatsResponse.fromProfile(
+              profileService.getOrProvision(userId, preferredDisplayName));
+        }
+        throw new ApiException(
+            HttpStatus.CONFLICT,
+            "RUN_ALREADY_CLAIMED",
+            "That run has already been claimed by another account");
+      }
       PlayerProfile updated = profileService.recordRun(userId, preferredDisplayName, claimed);
       return PlayerStatsResponse.fromProfile(updated);
     }

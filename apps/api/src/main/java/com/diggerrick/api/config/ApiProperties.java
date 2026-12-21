@@ -27,7 +27,7 @@ public record ApiProperties(
       antiCheat = new AntiCheatProperties(true);
     }
     if (rateLimit == null) {
-      rateLimit = new RateLimitProperties(true, 20, 30);
+      rateLimit = new RateLimitProperties(true, 20, 30, 60);
     }
   }
 
@@ -40,10 +40,19 @@ public record ApiProperties(
   public record AntiCheatProperties(boolean requireRunToken) {}
 
   public record RateLimitProperties(
-      boolean enabled, int authRequestsPerMinute, int runRequestsPerMinute) {
+      boolean enabled,
+      int authRequestsPerMinute,
+      int runRequestsPerMinute,
+      int readRequestsPerMinute) {
+    public RateLimitProperties(
+        boolean enabled, int authRequestsPerMinute, int runRequestsPerMinute) {
+      this(enabled, authRequestsPerMinute, runRequestsPerMinute, 60);
+    }
+
     public RateLimitProperties {
       if (authRequestsPerMinute <= 0) authRequestsPerMinute = 20;
       if (runRequestsPerMinute <= 0) runRequestsPerMinute = 30;
+      if (readRequestsPerMinute <= 0) readRequestsPerMinute = 60;
     }
   }
 }

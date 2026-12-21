@@ -6,6 +6,8 @@ import com.diggerrick.api.domain.RunSubmissionRequest;
 import com.diggerrick.api.security.BearerTokenService;
 import com.diggerrick.api.security.BearerTokenService.RunTokenClaims;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,15 +118,29 @@ public class RunPlausibilityValidator {
       violations.add("score exceeds plausible bounds for reported depth, clears, and duration");
     }
 
+    Instant parsedPlayedAt = null;
     if (req.playedAt() != null && !req.playedAt().isBlank()) {
       try {
-        Instant played = Instant.parse(req.playedAt().trim());
+        parsedPlayedAt = Instant.parse(req.playedAt().trim());
         Instant maxFuture = now.plus(5, ChronoUnit.MINUTES);
-        if (played.isAfter(maxFuture)) {
+        if (parsedPlayedAt.isAfter(maxFuture)) {
           violations.add("playedAt timestamp cannot be in the future");
         }
       } catch (Exception ex) {
         violations.add("playedAt must be valid ISO-8601 UTC timestamp");
+      }
+    }
+
+    if (req.dateTag() != null && !req.dateTag().isBlank()) {
+      try {
+        LocalDate tagDate = LocalDate.parse(req.dateTag().trim());
+        LocalDate referenceDate =
+            (parsedPlayedAt != null ? parsedPlayedAt : now).atZone(ZoneOffset.UTC).toLocalDate();
+        if (Math.abs(ChronoUnit.DAYS.between(referenceDate, tagDate)) > 1) {
+          violations.add("dateTag must be within 1 calendar day of playedAt");
+        }
+      } catch (Exception ex) {
+        violations.add("dateTag must be valid YYYY-MM-DD");
       }
     }
 
@@ -160,6 +176,18 @@ public class RunPlausibilityValidator {
 
     if (claims.userId() != null && !claims.userId().equals(authenticatedUserId)) {
       violations.add("runToken belongs to a different player");
+    }
+
+    if (req.playedAt() != null && !req.playedAt().isBlank()) {
+      try {
+        Instant played = Instant.parse(req.playedAt().trim());
+        Instant earliestAllowed = Instant.ofEpochMilli(claims.issuedAtMillis()).minusSeconds(60);
+        if (played.isBefore(earliestAllowed)) {
+          violations.add("playedAt cannot predate run start token");
+        }
+      } catch (Exception ignored) {
+        // Format violation already recorded above
+      }
     }
 
     double wallElapsedSeconds = Math.max(0.0, (now.toEpochMilli() - claims.issuedAtMillis()) / 1000.0);

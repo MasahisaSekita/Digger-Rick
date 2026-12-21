@@ -18,6 +18,7 @@ import com.diggerrick.api.domain.RunHistoryPageResponse;
 import com.diggerrick.api.domain.RunRecord;
 import com.diggerrick.api.domain.StratumId;
 import com.diggerrick.api.domain.UserAccount;
+import com.diggerrick.api.service.ApiException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -30,6 +31,7 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.CancellationReason;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
@@ -37,6 +39,9 @@ import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
 import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
+import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
+import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsResponse;
+import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
 class DynamoDbMappingTest {
 
@@ -50,6 +55,8 @@ class DynamoDbMappingTest {
     DynamoDbClient client = mock(DynamoDbClient.class);
     when(client.batchWriteItem(any(BatchWriteItemRequest.class)))
         .thenReturn(BatchWriteItemResponse.builder().build());
+    when(client.transactWriteItems(any(TransactWriteItemsRequest.class)))
+        .thenReturn(TransactWriteItemsResponse.builder().build());
     when(client.putItem(any(PutItemRequest.class))).thenReturn(PutItemResponse.builder().build());
 
     // 1. Run persistence writes RUN#<id>, LB#GLOBAL, LB#DAILY#<date>
@@ -77,40 +84,50 @@ class DynamoDbMappingTest {
             "2026-12-06",
             Instant.now(),
             false);
-    runRepo.save(run);
+    assertTrue(runRepo.createIfAbsent(run));
 
-    ArgumentCaptor<BatchWriteItemRequest> batchCap =
-        ArgumentCaptor.forClass(BatchWriteItemRequest.class);
-    verify(client).batchWriteItem(batchCap.capture());
-    var runWrites = batchCap.getValue().requestItems().get("digger-rick-main");
+    ArgumentCaptor<TransactWriteItemsRequest> runTxCap =
+        ArgumentCaptor.forClass(TransactWriteItemsRequest.class);
+    verify(client).transactWriteItems(runTxCap.capture());
+    var runWrites = runTxCap.getValue().transactItems();
     assertEquals(3, runWrites.size());
+    assertEquals("attribute_not_exists(PK)", runWrites.get(0).put().conditionExpression());
 
-    Map<String, AttributeValue> storedMeta = runWrites.get(0).putRequest().item();
+    Map<String, AttributeValue> storedMeta = runWrites.get(0).put().item();
     assertEquals("RUN#run_abc", storedMeta.get("PK").s());
     assertEquals("USER_RUNS#usr_1", storedMeta.get("GSI1PK").s());
+    assertEquals("usr_1", storedMeta.get("ownerUserId").s());
 
     when(client.getItem(any(GetItemRequest.class)))
         .thenReturn(GetItemResponse.builder().item(storedMeta).build());
     assertEquals(489_124, runRepo.findByRunId("run_abc").orElseThrow().score());
 
-    // 2. Profile round-trip preserves EnumMaps and recent runs
+    // 2. Profile round-trip preserves EnumMaps, recent runs, and optimistic version
     PlayerProfile profile = new PlayerProfile("usr_1", "rick", "Digger Rick", "RICK-AA11");
     profile.recordRun(run);
     DynamoPlayerProfileRepository profileRepo =
         new DynamoPlayerProfileRepository(client, mapper, "digger-rick-main");
     profileRepo.save(profile);
+    assertEquals(1L, profile.getVersion());
 
-    ArgumentCaptor<BatchWriteItemRequest> profBatch =
-        ArgumentCaptor.forClass(BatchWriteItemRequest.class);
-    verify(client, org.mockito.Mockito.times(2)).batchWriteItem(profBatch.capture());
-    var profItem = profBatch.getValue().requestItems().get("digger-rick-main").get(0).putRequest().item();
+    ArgumentCaptor<TransactWriteItemsRequest> profTxCap =
+        ArgumentCaptor.forClass(TransactWriteItemsRequest.class);
+    verify(client, org.mockito.Mockito.times(2)).transactWriteItems(profTxCap.capture());
+    var profPut = profTxCap.getValue().transactItems().get(0).put();
+    assertEquals(
+        "attribute_not_exists(PK) OR attribute_not_exists(version) OR version = :expected",
+        profPut.conditionExpression());
+    var profItem = profPut.item();
+    assertEquals("1", profItem.get("version").n());
+
     when(client.getItem(any(GetItemRequest.class)))
         .thenReturn(GetItemResponse.builder().item(profItem).build());
     PlayerProfile decodedProfile = profileRepo.findByUserId("usr_1").orElseThrow();
     assertEquals(482, decodedProfile.getBestDepth());
     assertEquals(1, decodedProfile.getCauseCounts().get(CauseOfEnd.DYNAMITE));
+    assertEquals(1L, decodedProfile.getVersion());
 
-    // 3. Account + Friendship round-trips
+    // 3. Account + Friendship round-trips + conditional race rejection
     DynamoUserAccountRepository accountRepo =
         new DynamoUserAccountRepository(client, mapper, "digger-rick-main");
     UserAccount account =
@@ -131,9 +148,22 @@ class DynamoDbMappingTest {
         new DynamoFriendshipRepository(client, mapper, "digger-rick-main");
     FriendshipRecord fr =
         new FriendshipRecord(
-            "fr_1", "usr_1", "usr_2", FriendshipRecord.Status.ACCEPTED, Instant.now(), Instant.now());
-    friendRepo.save(fr);
+            "fr_1", "usr_1", "usr_2", FriendshipRecord.Status.PENDING, Instant.now(), Instant.now());
+    assertTrue(friendRepo.createPendingIfAbsent(fr));
     assertTrue(fr.involves("usr_2"));
+
+    TransactionCanceledException conditionalCancel =
+        TransactionCanceledException.builder()
+            .cancellationReasons(
+                CancellationReason.builder().code("ConditionalCheckFailed").build())
+            .build();
+    when(client.transactWriteItems(any(TransactWriteItemsRequest.class)))
+        .thenThrow(conditionalCancel);
+    assertFalse(runRepo.createIfAbsent(run));
+    assertFalse(runRepo.claimRun(run));
+    assertFalse(friendRepo.createPendingIfAbsent(fr));
+    ApiException conflictEx = assertThrows(ApiException.class, () -> profileRepo.save(decodedProfile));
+    assertEquals("PROFILE_CONFLICT", conflictEx.getCode());
   }
 
   @Test
