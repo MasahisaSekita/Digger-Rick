@@ -12,6 +12,8 @@ import com.diggerrick.api.domain.StratumId;
 import com.diggerrick.api.security.BearerTokenService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -55,7 +57,7 @@ class RunPlausibilityValidatorTest {
             CauseOfEnd.DYNAMITE,
             "Thirty years of digging...",
             now.minusSeconds(1).toString(),
-            "2026-12-06",
+            LocalDate.ofInstant(now, ZoneOffset.UTC).toString(),
             token);
 
     assertDoesNotThrow(() -> validator.validateOrThrow(req, "usr_1", now));
@@ -295,7 +297,7 @@ class RunPlausibilityValidatorTest {
             CauseOfEnd.ESCAPED,
             null,
             now.minusSeconds(1).toString(),
-            "2026-12-07",
+            LocalDate.ofInstant(now, ZoneOffset.UTC).toString(),
             token);
 
     assertDoesNotThrow(() -> validator.validateOrThrow(escapedBoosted, "usr_1", now));
@@ -332,8 +334,65 @@ class RunPlausibilityValidatorTest {
             CauseOfEnd.DIGWORM,
             null,
             now.minusSeconds(1).toString(),
-            "2026-12-14",
+            LocalDate.ofInstant(now, ZoneOffset.UTC).toString(),
             token);
     assertDoesNotThrow(() -> validator.validateOrThrow(wormRun, "usr_1", now));
+  }
+
+  @Test
+  void rejectsTamperedDateTagAndBackdatedPlayedAtWhileAllowingTimezoneOffset() {
+    Instant now = Instant.parse("2026-12-21T00:30:00Z");
+    String token = tokenService.issueRunToken("run-tz-1", "usr_1", now.minusSeconds(60));
+
+    // +14h local timezone dateTag ("2026-12-21") or -12h ("2026-12-20") within +/- 1 day is allowed
+    RunSubmissionRequest validTzOffset =
+        new RunSubmissionRequest(
+            "run-tz-1",
+            50,
+            20.0,
+            30,
+            1,
+            1_200,
+            2,
+            false,
+            0,
+            0.0,
+            0.0,
+            20.0,
+            StratumId.TOPSOIL,
+            CauseOfEnd.DYNAMITE,
+            null,
+            now.minusSeconds(5).toString(),
+            "2026-12-20",
+            token);
+    assertDoesNotThrow(() -> validator.validateOrThrow(validTzOffset, "usr_1", now));
+
+    // Forged old dateTag & backdated playedAt before runToken issuedAt must fail
+    RunSubmissionRequest tampered =
+        new RunSubmissionRequest(
+            "run-tz-1",
+            50,
+            20.0,
+            30,
+            1,
+            1_200,
+            2,
+            false,
+            0,
+            0.0,
+            0.0,
+            20.0,
+            StratumId.TOPSOIL,
+            CauseOfEnd.DYNAMITE,
+            null,
+            now.minusSeconds(600).toString(),
+            "2026-12-10",
+            token);
+    PlausibilityViolationException ex =
+        assertThrows(
+            PlausibilityViolationException.class,
+            () -> validator.validateOrThrow(tampered, "usr_1", now));
+    assertTrue(ex.getReasons().stream().anyMatch(r -> r.contains("dateTag")));
+    assertTrue(ex.getReasons().stream().anyMatch(r -> r.contains("predate run start token")));
   }
 }

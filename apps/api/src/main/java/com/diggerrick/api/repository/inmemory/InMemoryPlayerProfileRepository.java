@@ -42,6 +42,7 @@ public class InMemoryPlayerProfileRepository implements PlayerProfileRepository 
 
   @Override
   public PlayerProfile save(PlayerProfile profile) {
+    profile.setVersion(profile.getVersion() + 1);
     profilesByUserId.put(profile.getUserId(), profile);
     return profile;
   }

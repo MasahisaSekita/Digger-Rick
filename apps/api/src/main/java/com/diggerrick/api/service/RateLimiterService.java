@@ -35,6 +35,10 @@ public class RateLimiterService {
     enforce("social:" + normalizeKey(userId), properties.rateLimit().runRequestsPerMinute());
   }
 
+  public void checkRead(String key) {
+    enforce("read:" + normalizeKey(key), properties.rateLimit().readRequestsPerMinute());
+  }
+
   private void enforce(String bucketKey, int maxPerMinute) {
     if (!properties.rateLimit().enabled()) return;
 
@@ -47,10 +51,13 @@ public class RateLimiterService {
         timestamps.pollFirst();
       }
       if (timestamps.size() >= maxPerMinute) {
+        long oldest = timestamps.peekFirst() != null ? timestamps.peekFirst() : now;
+        int retryAfterSeconds = (int) Math.max(1L, (oldest + WINDOW_MILLIS - now + 999L) / 1000L);
         throw new ApiException(
             HttpStatus.TOO_MANY_REQUESTS,
             "RATE_LIMITED",
-            "Too many requests; please slow down and try again shortly");
+            "Too many requests; please slow down and try again shortly",
+            retryAfterSeconds);
       }
       timestamps.addLast(now);
     }

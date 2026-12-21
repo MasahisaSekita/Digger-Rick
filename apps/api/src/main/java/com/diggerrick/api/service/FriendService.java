@@ -148,7 +148,35 @@ public class FriendService {
               FriendshipRecord.Status.PENDING,
               now,
               now);
-      return friendshipRepository.save(created);
+      if (friendshipRepository.createPendingIfAbsent(created)) {
+        return created;
+      }
+
+      // Lost a cross-instance race against a concurrent invite for the same pair
+      Optional<FriendshipRecord> raced =
+          friendshipRepository.findBetweenUsers(me.getUserId(), target.getUserId());
+      if (raced.isPresent()) {
+        FriendshipRecord record = raced.get();
+        if (record.status() == FriendshipRecord.Status.ACCEPTED) {
+          throw new ApiException(
+              HttpStatus.CONFLICT, "ALREADY_FRIENDS", "You are already friends with this player");
+        }
+        if (record.requesterUserId().equals(me.getUserId())) {
+          throw new ApiException(
+              HttpStatus.CONFLICT, "REQUEST_ALREADY_SENT", "Friend request already pending");
+        }
+        FriendshipRecord accepted =
+            new FriendshipRecord(
+                record.friendshipId(),
+                record.requesterUserId(),
+                record.addresseeUserId(),
+                FriendshipRecord.Status.ACCEPTED,
+                record.createdAt(),
+                Instant.now());
+        return friendshipRepository.save(accepted);
+      }
+      throw new ApiException(
+          HttpStatus.CONFLICT, "REQUEST_ALREADY_SENT", "Friend request already pending");
     }
   }
 

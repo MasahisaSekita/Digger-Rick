@@ -53,7 +53,10 @@ public class ProfileService {
                     HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Player profile not found"));
   }
 
-  public PlayerProfile updateProfile(String userId, String requestedHandle, String requestedDisplayName) {
+  private static final int MAX_OPTIMISTIC_RETRIES = 3;
+
+  public PlayerProfile updateProfile(
+      String userId, String requestedHandle, String requestedDisplayName) {
     boolean hasHandle = requestedHandle != null && !requestedHandle.isBlank();
     boolean hasDisplayName = requestedDisplayName != null && !requestedDisplayName.isBlank();
     if (!hasHandle && !hasDisplayName) {
@@ -63,45 +66,65 @@ public class ProfileService {
           "At least one of handle or displayName is required");
     }
 
-    synchronized (lockFor(userId)) {
-      PlayerProfile profile = getOrProvision(userId, requestedDisplayName);
-      boolean changed = false;
+    for (int attempt = 0; attempt < MAX_OPTIMISTIC_RETRIES; attempt++) {
+      try {
+        synchronized (lockFor(userId)) {
+          PlayerProfile profile = getOrProvision(userId, requestedDisplayName);
+          boolean changed = false;
 
-      if (hasHandle) {
-        String trimmed = requestedHandle.trim();
-        if (!trimmed.equals(profile.getHandle())) {
-          profileRepository
-              .findByHandle(trimmed)
-              .ifPresent(
-                  existing -> {
-                    if (!existing.getUserId().equals(userId)) {
-                      throw new ApiException(
-                          HttpStatus.CONFLICT, "HANDLE_TAKEN", "Handle is already claimed");
-                    }
-                  });
-          profile.setHandle(trimmed);
-          changed = true;
+          if (hasHandle) {
+            String trimmed = requestedHandle.trim();
+            if (!trimmed.equals(profile.getHandle())) {
+              profileRepository
+                  .findByHandle(trimmed)
+                  .ifPresent(
+                      existing -> {
+                        if (!existing.getUserId().equals(userId)) {
+                          throw new ApiException(
+                              HttpStatus.CONFLICT, "HANDLE_TAKEN", "Handle is already claimed");
+                        }
+                      });
+              profile.setHandle(trimmed);
+              changed = true;
+            }
+          }
+
+          if (hasDisplayName) {
+            String trimmedName = requestedDisplayName.trim();
+            if (!trimmedName.equals(profile.getDisplayName())) {
+              profile.setDisplayName(trimmedName);
+              changed = true;
+            }
+          }
+
+          return changed ? profileRepository.save(profile) : profile;
+        }
+      } catch (ApiException ex) {
+        if (!"PROFILE_CONFLICT".equals(ex.getCode()) || attempt == MAX_OPTIMISTIC_RETRIES - 1) {
+          throw ex;
         }
       }
-
-      if (hasDisplayName) {
-        String trimmedName = requestedDisplayName.trim();
-        if (!trimmedName.equals(profile.getDisplayName())) {
-          profile.setDisplayName(trimmedName);
-          changed = true;
-        }
-      }
-
-      return changed ? profileRepository.save(profile) : profile;
     }
+    throw new ApiException(
+        HttpStatus.CONFLICT, "PROFILE_CONFLICT", "Profile was updated concurrently; please retry");
   }
 
   public PlayerProfile recordRun(String userId, String preferredDisplayName, RunRecord run) {
-    synchronized (lockFor(userId)) {
-      PlayerProfile profile = getOrProvision(userId, preferredDisplayName);
-      profile.recordRun(run);
-      return profileRepository.save(profile);
+    for (int attempt = 0; attempt < MAX_OPTIMISTIC_RETRIES; attempt++) {
+      try {
+        synchronized (lockFor(userId)) {
+          PlayerProfile profile = getOrProvision(userId, preferredDisplayName);
+          profile.recordRun(run);
+          return profileRepository.save(profile);
+        }
+      } catch (ApiException ex) {
+        if (!"PROFILE_CONFLICT".equals(ex.getCode()) || attempt == MAX_OPTIMISTIC_RETRIES - 1) {
+          throw ex;
+        }
+      }
     }
+    throw new ApiException(
+        HttpStatus.CONFLICT, "PROFILE_CONFLICT", "Profile was updated concurrently; please retry");
   }
 
   public PlayerProfile save(PlayerProfile profile) {

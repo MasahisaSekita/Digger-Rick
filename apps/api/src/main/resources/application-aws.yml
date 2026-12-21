@@ -10,6 +10,7 @@ digger:
     enabled: true
     auth-requests-per-minute: 20
     run-requests-per-minute: 30
+    read-requests-per-minute: 60
   aws:
     region: ${AWS_REGION:us-east-1}
     table-name: ${DIGGER_DDB_TABLE:digger-rick-main}

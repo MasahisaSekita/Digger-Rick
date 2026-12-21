@@ -21,6 +21,15 @@ public class InMemoryFriendshipRepository implements FriendshipRepository {
   }
 
   @Override
+  public synchronized boolean createPendingIfAbsent(FriendshipRecord record) {
+    if (findBetweenUsers(record.requesterUserId(), record.addresseeUserId()).isPresent()) {
+      return false;
+    }
+    friendshipsById.put(record.friendshipId(), record);
+    return true;
+  }
+
+  @Override
   public Optional<FriendshipRecord> findById(String friendshipId) {
     return Optional.ofNullable(friendshipsById.get(friendshipId));
   }

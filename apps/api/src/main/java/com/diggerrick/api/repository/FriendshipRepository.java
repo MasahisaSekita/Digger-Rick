@@ -7,6 +7,8 @@ import java.util.Optional;
 public interface FriendshipRepository {
   FriendshipRecord save(FriendshipRecord record);
 
+  boolean createPendingIfAbsent(FriendshipRecord record);
+
   Optional<FriendshipRecord> findById(String friendshipId);
 
   Optional<FriendshipRecord> findBetweenUsers(String userA, String userB);

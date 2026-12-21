@@ -16,9 +16,14 @@ import com.diggerrick.api.service.PlausibilityViolationException;
 import com.diggerrick.api.service.ProfileService;
 import com.diggerrick.api.service.RateLimiterService;
 import com.diggerrick.api.service.RunService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.context.annotation.Bean;
@@ -30,9 +35,14 @@ import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.dynamodb.model.ProvisionedThroughputExceededException;
 
 @Configuration
 public class DiggerRouterConfig {
+  private static final int MAX_REQUEST_BODY_BYTES = 65_536;
 
   @Bean
   RouterFunction<ServerResponse> diggerRoutes(
@@ -41,20 +51,21 @@ public class DiggerRouterConfig {
       ProfileService profileService,
       FriendService friendService,
       RateLimiterService rateLimiterService,
-      Validator validator) {
+      Validator validator,
+      ObjectMapper objectMapper) {
     return RouterFunctions.route()
         .POST(
             "/auth/signup",
             req -> {
               rateLimiterService.checkAuth(clientIp(req));
-              SignupRequest body = readAndValidate(req, SignupRequest.class, validator);
+              SignupRequest body = readAndValidate(req, SignupRequest.class, validator, objectMapper);
               return ServerResponse.status(HttpStatus.CREATED).body(authService.signup(body));
             })
         .POST(
             "/auth/login",
             req -> {
               rateLimiterService.checkAuth(clientIp(req));
-              LoginRequest body = readAndValidate(req, LoginRequest.class, validator);
+              LoginRequest body = readAndValidate(req, LoginRequest.class, validator, objectMapper);
               return ServerResponse.ok().body(authService.login(body));
             })
         .POST(
@@ -62,7 +73,8 @@ public class DiggerRouterConfig {
             req -> {
               CurrentPlayer player = extractPlayer(req);
               rateLimiterService.checkRun(runRateKey(req, player));
-              RunStartRequest body = readOptionalBody(req, RunStartRequest.class, validator);
+              RunStartRequest body =
+                  readOptionalBody(req, RunStartRequest.class, validator, objectMapper);
               return ServerResponse.status(HttpStatus.CREATED)
                   .body(
                       runService.startRun(
@@ -74,25 +86,28 @@ public class DiggerRouterConfig {
             req -> {
               CurrentPlayer player = extractPlayer(req);
               rateLimiterService.checkRun(runRateKey(req, player));
-              return handleSubmitRun(req, runService, validator);
+              return handleSubmitRun(req, runService, validator, objectMapper);
             })
-        .GET("/leaderboard", req -> handleLeaderboard(req, runService))
-        .GET("/me/stats", req -> handleMyStats(req, runService))
+        .GET("/leaderboard", req -> handleLeaderboard(req, runService, rateLimiterService))
+        .GET("/me/stats", req -> handleMyStats(req, runService, rateLimiterService))
         .GET("/me/runs", req -> handleMyRuns(req, runService, rateLimiterService))
         .PUT(
             "/me/profile",
-            req -> handleUpdateProfile(req, profileService, rateLimiterService, validator))
+            req ->
+                handleUpdateProfile(req, profileService, rateLimiterService, validator, objectMapper))
         .POST(
             "/me/claim-guest",
             req -> {
               CurrentPlayer me = requirePlayer(req);
               rateLimiterService.checkRun(runRateKey(req, me));
-              return handleClaimGuest(req, runService, validator);
+              return handleClaimGuest(req, runService, validator, objectMapper);
             })
-        .GET("/friends", req -> handleFriendsOverview(req, friendService))
+        .GET("/friends", req -> handleFriendsOverview(req, friendService, rateLimiterService))
         .POST(
             "/friends/requests",
-            req -> handleSendFriendRequest(req, friendService, rateLimiterService, validator))
+            req ->
+                handleSendFriendRequest(
+                    req, friendService, rateLimiterService, validator, objectMapper))
         .POST(
             "/friends/requests/{requestId}/accept",
             req -> {
@@ -121,6 +136,7 @@ public class DiggerRouterConfig {
             "/friends/{friendUserId}/stats",
             req -> {
               CurrentPlayer me = requirePlayer(req);
+              rateLimiterService.checkRead(runRateKey(req, me));
               PlayerStatsResponse stats =
                   friendService.getFriendStats(me.userId(), req.pathVariable("friendUserId"));
               return ServerResponse.ok().body(stats);
@@ -137,8 +153,30 @@ public class DiggerRouterConfig {
                             "error", ex.getMessage(),
                             "reasons", ex.getReasons()));
               } catch (ApiException ex) {
-                return ServerResponse.status(ex.getStatus())
-                    .body(Map.of("code", ex.getCode(), "error", ex.getMessage()));
+                var builder = ServerResponse.status(ex.getStatus());
+                if (ex.getRetryAfterSeconds() != null) {
+                  builder.header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()));
+                }
+                return builder.body(Map.of("code", ex.getCode(), "error", ex.getMessage()));
+              } catch (ProvisionedThroughputExceededException ex) {
+                return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header("Retry-After", "2")
+                    .body(
+                        Map.of(
+                            "code", "DATABASE_THROTTLED",
+                            "error", "Service is busy; please retry shortly"));
+              } catch (ApiCallTimeoutException | ApiCallAttemptTimeoutException ex) {
+                return ServerResponse.status(HttpStatus.GATEWAY_TIMEOUT)
+                    .body(
+                        Map.of(
+                            "code", "UPSTREAM_TIMEOUT",
+                            "error", "Database request timed out; please retry"));
+              } catch (SdkException ex) {
+                return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(
+                        Map.of(
+                            "code", "DATABASE_UNAVAILABLE",
+                            "error", "Temporary storage error; please retry shortly"));
               } catch (HttpMessageNotReadableException | IllegalArgumentException ex) {
                 return ServerResponse.badRequest()
                     .body(Map.of("code", "INVALID_PAYLOAD", "error", ex.getMessage()));
@@ -148,8 +186,10 @@ public class DiggerRouterConfig {
   }
 
   private ServerResponse handleSubmitRun(
-      ServerRequest req, RunService runService, Validator validator) throws Exception {
-    RunSubmissionRequest body = readAndValidate(req, RunSubmissionRequest.class, validator);
+      ServerRequest req, RunService runService, Validator validator, ObjectMapper objectMapper)
+      throws Exception {
+    RunSubmissionRequest body =
+        readAndValidate(req, RunSubmissionRequest.class, validator, objectMapper);
     CurrentPlayer player = extractPlayer(req);
     var saved =
         runService.submitRun(
@@ -159,18 +199,22 @@ public class DiggerRouterConfig {
     return ServerResponse.status(HttpStatus.CREATED).body(saved);
   }
 
-  private ServerResponse handleLeaderboard(ServerRequest req, RunService runService) {
+  private ServerResponse handleLeaderboard(
+      ServerRequest req, RunService runService, RateLimiterService rateLimiterService) {
+    CurrentPlayer viewer = extractPlayer(req);
+    rateLimiterService.checkRead(runRateKey(req, viewer));
     String scope = req.param("scope").orElse("global");
     String dateTag = req.param("dateTag").orElse(null);
     Integer limit = req.param("limit").map(Integer::valueOf).orElse(null);
-    CurrentPlayer viewer = extractPlayer(req);
     var rows =
         runService.getLeaderboard(scope, dateTag, limit, viewer != null ? viewer.userId() : null);
     return ServerResponse.ok().body(rows);
   }
 
-  private ServerResponse handleMyStats(ServerRequest req, RunService runService) {
+  private ServerResponse handleMyStats(
+      ServerRequest req, RunService runService, RateLimiterService rateLimiterService) {
     CurrentPlayer me = requirePlayer(req);
+    rateLimiterService.checkRead(runRateKey(req, me));
     return ServerResponse.ok().body(runService.getMyStats(me.userId(), me.displayName()));
   }
 
@@ -187,26 +231,32 @@ public class DiggerRouterConfig {
       ServerRequest req,
       ProfileService profileService,
       RateLimiterService rateLimiterService,
-      Validator validator)
+      Validator validator,
+      ObjectMapper objectMapper)
       throws Exception {
     CurrentPlayer me = requirePlayer(req);
     rateLimiterService.checkProfile(me.userId());
-    UpdateProfileRequest body = readAndValidate(req, UpdateProfileRequest.class, validator);
+    UpdateProfileRequest body =
+        readAndValidate(req, UpdateProfileRequest.class, validator, objectMapper);
     PlayerProfile updated =
         profileService.updateProfile(me.userId(), body.handle(), body.displayName());
     return ServerResponse.ok().body(PlayerStatsResponse.fromProfile(updated));
   }
 
   private ServerResponse handleClaimGuest(
-      ServerRequest req, RunService runService, Validator validator) throws Exception {
+      ServerRequest req, RunService runService, Validator validator, ObjectMapper objectMapper)
+      throws Exception {
     CurrentPlayer me = requirePlayer(req);
-    RunSubmissionRequest body = readAndValidate(req, RunSubmissionRequest.class, validator);
+    RunSubmissionRequest body =
+        readAndValidate(req, RunSubmissionRequest.class, validator, objectMapper);
     return ServerResponse.ok()
         .body(runService.claimGuestRun(me.userId(), me.displayName(), body));
   }
 
-  private ServerResponse handleFriendsOverview(ServerRequest req, FriendService friendService) {
+  private ServerResponse handleFriendsOverview(
+      ServerRequest req, FriendService friendService, RateLimiterService rateLimiterService) {
     CurrentPlayer me = requirePlayer(req);
+    rateLimiterService.checkRead(runRateKey(req, me));
     return ServerResponse.ok().body(friendService.getOverview(me.userId(), me.displayName()));
   }
 
@@ -214,11 +264,13 @@ public class DiggerRouterConfig {
       ServerRequest req,
       FriendService friendService,
       RateLimiterService rateLimiterService,
-      Validator validator)
+      Validator validator,
+      ObjectMapper objectMapper)
       throws Exception {
     CurrentPlayer me = requirePlayer(req);
     rateLimiterService.checkSocial(me.userId());
-    SendFriendRequest body = readAndValidate(req, SendFriendRequest.class, validator);
+    SendFriendRequest body =
+        readAndValidate(req, SendFriendRequest.class, validator, objectMapper);
     var record = friendService.sendFriendRequest(me.userId(), me.displayName(), body.target());
     return ServerResponse.status(HttpStatus.CREATED).body(record);
   }
@@ -236,12 +288,14 @@ public class DiggerRouterConfig {
     return player;
   }
 
-  private static <T> T readOptionalBody(ServerRequest req, Class<T> type, Validator validator)
+  private static <T> T readOptionalBody(
+      ServerRequest req, Class<T> type, Validator validator, ObjectMapper objectMapper)
       throws Exception {
-    if (req.servletRequest().getContentLengthLong() == 0) {
+    byte[] bytes = readBoundedBodyBytes(req);
+    if (bytes.length == 0) {
       return null;
     }
-    return readAndValidate(req, type, validator);
+    return parseAndValidateBytes(req, bytes, type, validator, objectMapper);
   }
 
   private static String clientIp(ServerRequest req) {
@@ -253,9 +307,66 @@ public class DiggerRouterConfig {
     return player != null ? "u:" + player.userId() : "ip:" + clientIp(req);
   }
 
-  private static <T> T readAndValidate(ServerRequest req, Class<T> type, Validator validator)
+  private static <T> T readAndValidate(
+      ServerRequest req, Class<T> type, Validator validator, ObjectMapper objectMapper)
       throws Exception {
-    T body = req.body(type);
+    byte[] bytes = readBoundedBodyBytes(req);
+    if (bytes.length == 0) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INVALID_PAYLOAD", "JSON request body is required");
+    }
+    return parseAndValidateBytes(req, bytes, type, validator, objectMapper);
+  }
+
+  private static byte[] readBoundedBodyBytes(ServerRequest req) throws Exception {
+    long contentLength = req.servletRequest().getContentLengthLong();
+    if (contentLength > MAX_REQUEST_BODY_BYTES) {
+      throw new ApiException(
+          HttpStatus.PAYLOAD_TOO_LARGE,
+          "PAYLOAD_TOO_LARGE",
+          "Request body exceeds " + MAX_REQUEST_BODY_BYTES + " byte limit");
+    }
+    InputStream in = req.servletRequest().getInputStream();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[4096];
+    int total = 0;
+    int read;
+    while ((read = in.read(buffer)) != -1) {
+      total += read;
+      if (total > MAX_REQUEST_BODY_BYTES) {
+        throw new ApiException(
+            HttpStatus.PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "Request body exceeds " + MAX_REQUEST_BODY_BYTES + " byte limit");
+      }
+      out.write(buffer, 0, read);
+    }
+    return out.toByteArray();
+  }
+
+  private static <T> T parseAndValidateBytes(
+      ServerRequest req,
+      byte[] bytes,
+      Class<T> type,
+      Validator validator,
+      ObjectMapper objectMapper) {
+    String contentType = req.servletRequest().getContentType();
+    if (contentType != null && !contentType.toLowerCase(Locale.ROOT).contains("json")) {
+      throw new ApiException(
+          HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+          "UNSUPPORTED_MEDIA_TYPE",
+          "Content-Type must be application/json");
+    }
+    final T body;
+    try {
+      body = objectMapper.readValue(bytes, type);
+    } catch (JsonProcessingException ex) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INVALID_PAYLOAD", "Malformed JSON request body");
+    } catch (Exception ex) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INVALID_PAYLOAD", "Could not read JSON request body");
+    }
     Set<ConstraintViolation<T>> violations = validator.validate(body);
     if (!violations.isEmpty()) {
       List<String> details =

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -349,6 +350,54 @@ class DiggerApiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"handle\":\"spam_user\",\"displayName\":\"Spam User\"}"))
         .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"))
+        .andExpect(jsonPath("$.code", is("RATE_LIMITED")));
+  }
+
+  @Test
+  void enforcesPayloadCapMediaTypeReadRateLimitsAndJsonEdgeErrors() throws Exception {
+    // 1. Oversized payload (> 64 KB) rejected cleanly with 413
+    String oversized = "{\"handle\":\"big\",\"displayName\":\"" + "a".repeat(70_000) + "\"}";
+    mockMvc
+        .perform(
+            put("/me/profile")
+                .header("X-Dev-User", "edge_tester")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(oversized))
+        .andExpect(status().isPayloadTooLarge())
+        .andExpect(jsonPath("$.code", is("PAYLOAD_TOO_LARGE")));
+
+    // 2. Non-JSON Content-Type rejected cleanly with 415
+    mockMvc
+        .perform(
+            put("/me/profile")
+                .header("X-Dev-User", "edge_tester")
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("{\"handle\":\"edge_ok\"}"))
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.code", is("UNSUPPORTED_MEDIA_TYPE")));
+
+    // 3. Unknown route & wrong method return structured JSON 404 / 405
+    mockMvc
+        .perform(get("/nonexistent-endpoint").header("X-Dev-User", "edge_tester"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code", is("NOT_FOUND")));
+
+    mockMvc
+        .perform(post("/health").header("X-Dev-User", "edge_tester"))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(jsonPath("$.code", is("METHOD_NOT_ALLOWED")));
+
+    // 4. Read endpoints enforce 60 req/min limit with Retry-After header
+    for (int i = 0; i < 60; i++) {
+      mockMvc
+          .perform(get("/leaderboard?scope=global").header("X-Dev-User", "read_spammer"))
+          .andExpect(status().isOk());
+    }
+    mockMvc
+        .perform(get("/leaderboard?scope=global").header("X-Dev-User", "read_spammer"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"))
         .andExpect(jsonPath("$.code", is("RATE_LIMITED")));
   }
 

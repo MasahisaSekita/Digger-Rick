@@ -37,6 +37,26 @@ public class InMemoryRunRepository implements RunRepository {
   }
 
   @Override
+  public boolean createIfAbsent(RunRecord run) {
+    return runsById.putIfAbsent(run.runId(), run) == null;
+  }
+
+  @Override
+  public boolean claimRun(RunRecord run) {
+    final boolean[] claimed = {false};
+    runsById.compute(
+        run.runId(),
+        (id, existing) -> {
+          if (existing == null || existing.userId().startsWith("guest-")) {
+            claimed[0] = true;
+            return run;
+          }
+          return existing;
+        });
+    return claimed[0];
+  }
+
+  @Override
   public Optional<RunRecord> findByRunId(String runId) {
     return Optional.ofNullable(runsById.get(runId));
   }
