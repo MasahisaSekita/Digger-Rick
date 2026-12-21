@@ -138,6 +138,7 @@ export function SocialPanel({
           <div className="below-grid-list">
             {leaderboard.map((entry) => {
               const meta = causeMeta(entry.causeOfEnd);
+              const isGuest = entry.userId.startsWith('guest-');
               return (
                 <div key={entry.runId} className="run-row">
                   <span className="lb-left">
@@ -156,7 +157,12 @@ export function SocialPanel({
                     >
                       #{entry.rank}
                     </strong>
-                    <strong>{entry.displayName}</strong>{' '}
+                    <strong
+                      style={{ color: isGuest ? '#94a3b8' : '#fde68a' }}
+                      title={isGuest ? 'Guest run (no account)' : `@${entry.handle}`}
+                    >
+                      {entry.displayName}
+                    </strong>{' '}
                     <span style={{ color: '#64748b', fontSize: 10.5 }}>
                       • {entry.depthMeters}m
                     </span>{' '}
