@@ -4,7 +4,7 @@ import { populateCrittersForRows, updateCritters } from './engine/critters';
 import { carveBrushAt, canDigTile, swingAtTile } from './engine/digging';
 import { checkTileOverlaps, detonateBoreBomb, detonateDynamite } from './engine/hazards';
 import { updateEffects } from './engine/effects';
-import { detonateFlareAtLight, launchFlare } from './engine/pressure';
+import { detonateFlareAtLight, launchFlare, updatePressure } from './engine/pressure';
 import {
   createDigworm,
   isDigwormEligibleStratum,
@@ -927,6 +927,46 @@ describe('DiggerGameEngine', () => {
     expect(state.activeFlares[0].targetWorm).toBeUndefined();
   });
 
+  it('blinding the rappelling hit squad with a flare freezes them in place instead of making them disappear', () => {
+    const engine = new DiggerGameEngine(
+      () => {},
+      () => {}
+    );
+    engine.skipIntroToPlay();
+    const internal = engine as unknown as { s: EngineState; ops: EngineOps };
+    const state = internal.s;
+
+    state.mobAlerted = true;
+    state.cameraY = 6 * TILE_SIZE;
+    state.player.x = 12 * TILE_SIZE;
+    state.player.y = 14 * TILE_SIZE;
+    const squadY = 10 * TILE_SIZE;
+    const squadX = 8 * TILE_SIZE;
+    state.collapseY = squadY;
+    state.spotlightX = squadX;
+
+    detonateFlareAtLight(state, internal.ops, squadX, squadY);
+    expect(state.flareBlindTimer).toBeGreaterThan(0);
+    // Squad does not get teleported off-screen above cameraY
+    expect(state.collapseY).toBe(squadY);
+
+    // While blinded, squad stays frozen in place (neither descending nor tracking horizontally)
+    updatePressure(state, internal.ops, 0.5);
+    expect(state.collapseY).toBe(squadY);
+    expect(state.spotlightX).toBe(squadX);
+
+    // Even if Rick jumps slightly above the frozen pursuit line while blinded, they don't execute him
+    state.player.y = squadY - 2;
+    updatePressure(state, internal.ops, 0.1);
+    expect(state.phase).toBe('playing');
+
+    // Once the blind timer expires, the hit squad resumes descending
+    state.player.y = 14 * TILE_SIZE;
+    state.flareBlindTimer = 0;
+    updatePressure(state, internal.ops, 0.5);
+    expect(state.collapseY).toBeGreaterThan(squadY);
+  });
+
   it('Digworm death scatters head, jaws, and segment gibs across the screen before fading out', () => {
     const engine = new DiggerGameEngine(
       () => {},
@@ -1099,7 +1139,7 @@ describe('DiggerGameEngine', () => {
     expect(spawnedSpider).toBeDefined();
     expect(spawnedSpider?.speed).toBe(BILE_SPIDER_CHASE_SPEED);
 
-    // 2. Crawls toward Rick along solid meat wall at 185 px/s (and can be blinded by Flare)
+    // 2. Crawls toward Rick along solid meat wall at 160 px/s (and halts momentarily before exploding when hit by Flare)
     const makeBileSpider = (x: number, y: number): Critter => ({
       x,
       y,
@@ -1120,15 +1160,35 @@ describe('DiggerGameEngine', () => {
     const startX = crawler.x;
     updateCritters(state, internal.ops, 0.25, false);
     expect(crawler.wallAlerted).toBe(true);
-    expect(BILE_SPIDER_CHASE_SPEED).toBe(150);
-    expect(crawler.x).toBeLessThan(startX - 30); // ~37.5px at 150 px/s over 0.25s
+    expect(BILE_SPIDER_CHASE_SPEED).toBe(160);
+    expect(crawler.x).toBeLessThan(startX - 35); // ~40px at 160 px/s over 0.25s
 
-    // Flare blinds Bile Spider & clears lunge state
+    // Flare clears lunge state and arms a momentary 1.05s halt-and-hiss fuse before exploding safely away from Rick
     crawler.lungeWindupTimer = 0.2;
-    detonateFlareAtLight(state, internal.ops, state.player.x + 14, state.player.y + 18);
+    state.tntBlasts = [];
+    state.gasClouds = [];
+    state.creatureGibs = [];
+    state.extraLives = 1;
+    detonateFlareAtLight(state, internal.ops, crawler.x, crawler.y);
     expect(crawler.blindTimer).toBeGreaterThan(0);
     expect(crawler.wallAlerted).toBe(false);
     expect(crawler.lungeWindupTimer).toBeUndefined();
+    expect(crawler.fuseTimer).toBeCloseTo(TNT_FUSE_DURATION, 2);
+    expect(crawler.fuseFromFlare).toBe(true);
+
+    const haltedX = crawler.x;
+    const haltedY = crawler.y;
+    updateCritters(state, internal.ops, 0.4, false);
+    expect(crawler.x).toBe(haltedX);
+    expect(crawler.y).toBe(haltedY);
+    expect(state.critters).toHaveLength(1);
+
+    updateCritters(state, internal.ops, TNT_FUSE_DURATION, false);
+    expect(state.critters).toHaveLength(0);
+    expect(state.tntBlasts.length).toBeGreaterThan(0);
+    expect(state.gasClouds).toHaveLength(1);
+    expect(state.creatureGibs.some((g) => g.kind === 'bile_sac')).toBe(true);
+    expect(state.extraLives).toBe(1);
 
     // 3. Lunge/contact arms a 1.05s TNT-style hiss fuse (does not insta-explode), then ruptures for 1 HP, TNT crater, gibs, gas cloud + Hangover + Tar blindness
     state.extraLives = 1;

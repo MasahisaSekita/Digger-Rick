@@ -392,6 +392,7 @@ export interface Critter {
   lungeWindupTimer?: number;
   lungeTimer?: number;
   fuseTimer?: number;
+  fuseFromFlare?: boolean;
   clangCooldown?: number;
 }
 

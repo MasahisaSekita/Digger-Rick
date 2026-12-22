@@ -579,7 +579,7 @@ export function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderS
     const gx = centerX + ropeOffsets[i];
     if (gx < leftX + 20 || gx > rightX - 20) continue;
 
-    const bob = Math.sin(state.time * 2.8 + i * 2.1) * 4;
+    const bob = blinded ? 0 : Math.sin(state.time * 2.8 + i * 2.1) * 4;
     const recoil = blinded ? -9 : 0;
     const gy = screenLineY - 14 + bob + recoil;
 

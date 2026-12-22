@@ -18,6 +18,7 @@ import {
 } from '../constants';
 import { castSpotlightRayY, findTopDugOpeningSpan } from '../generator';
 import type { Digworm, MobBarkTone } from '../types';
+import { armBileSpiderFuse } from './critters';
 import {
   type EngineOps,
   type EngineState,
@@ -106,7 +107,7 @@ export function updatePressure(s: EngineState, ops: EngineOps, dt: number): void
   }
 
   // 1. Rappelling Hit Squad descent (smooth scaling through deep cycled zones + extra heat in Infernal Core)
-  if (!s.nearEscapeHatch) {
+  if (!s.nearEscapeHatch && s.flareBlindTimer <= 0) {
     const zone = s.generator.getStratumForDepth(depth);
     const baseSpeed =
       Math.min(165, 39 + Math.min(300, depth) * 0.14 + Math.max(0, depth - 300) * 0.068) +
@@ -120,7 +121,7 @@ export function updatePressure(s: EngineState, ops: EngineOps, dt: number): void
     }
   }
 
-  if (s.collapseY >= s.player.y + 8) {
+  if (s.flareBlindTimer <= 0 && s.collapseY >= s.player.y + 8) {
     if (isInvulnerable(s)) {
       s.collapseY = s.player.y - 10;
       const px = s.player.x + PLAYER_WIDTH / 2;
@@ -164,6 +165,11 @@ export function updatePressure(s: EngineState, ops: EngineOps, dt: number): void
   }
 
   // 2. Gangster Spotlight tracks the top opening with a fair reaction window
+  if (s.flareBlindTimer > 0) {
+    s.suspicion = Math.max(0, s.suspicion - 35 * dt);
+    return;
+  }
+
   const rawOriginWorldY = Math.max(
     SURFACE_GROUND_ROW * TILE_SIZE,
     Math.max(s.cameraY, s.collapseY + 2)
@@ -175,7 +181,7 @@ export function updatePressure(s: EngineState, ops: EngineOps, dt: number): void
   );
   s.spotlightX += (span.centerX - s.spotlightX) * Math.min(1, dt * 7.8);
 
-  if (s.flareBlindTimer > 0 || s.activeFlares.length > 0 || s.nearEscapeHatch) {
+  if (s.activeFlares.length > 0 || s.nearEscapeHatch) {
     s.suspicion = Math.max(0, s.suspicion - 35 * dt);
     return;
   }
@@ -322,7 +328,6 @@ export function launchFlare(s: EngineState, originX: number, originY: number, an
 export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number, y: number): void {
   s.flareBlindTimer = FLARE_BLIND_DURATION;
   s.suspicion = 0;
-  s.collapseY = Math.min(s.collapseY, s.cameraY - 170);
   s.shakeAmount = Math.max(s.shakeAmount, 5.5);
   soundFx.playFlareBurst();
 
@@ -359,7 +364,10 @@ export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number,
       continue;
     }
     const crCy = cr.kind === 'bile_spider' ? cr.y : cr.y - 18;
-    if (Math.hypot(cr.x - rickX, crCy - rickY) > FLARE_CREATURE_BLIND_RADIUS_PX) {
+    const nearRick = Math.hypot(cr.x - rickX, crCy - rickY) <= FLARE_CREATURE_BLIND_RADIUS_PX;
+    const nearDetonation =
+      cr.kind === 'bile_spider' && Math.hypot(cr.x - x, crCy - y) <= TILE_SIZE * 2.0;
+    if (!nearRick && !nearDetonation) {
       continue;
     }
     cr.blindTimer = FLARE_BLIND_DURATION;
@@ -369,10 +377,11 @@ export function detonateFlareAtLight(s: EngineState, _ops: EngineOps, x: number,
     cr.lungeTimer = undefined;
     if (cr.kind !== 'bile_spider') {
       cr.aimAngle = undefined;
+      spawnParticles(s, cr.x, crCy, '#fde047', 8);
+      addFloatingText(s, cr.x, crCy - 24, 'BLINDED!', '#fb923c');
     } else {
       cr.wallAlerted = false;
+      armBileSpiderFuse(s, cr, true);
     }
-    spawnParticles(s, cr.x, crCy, '#fde047', 8);
-    addFloatingText(s, cr.x, crCy - 24, 'BLINDED!', '#fb923c');
   }
 }

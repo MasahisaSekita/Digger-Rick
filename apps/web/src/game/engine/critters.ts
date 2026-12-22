@@ -415,9 +415,10 @@ function tryStepBileSpiderOnWall(
   return false;
 }
 
-function armBileSpiderFuse(s: EngineState, sp: Critter): void {
+export function armBileSpiderFuse(s: EngineState, sp: Critter, fromFlare = false): void {
   if (sp.fuseTimer !== undefined) return;
   sp.fuseTimer = TNT_FUSE_DURATION;
+  sp.fuseFromFlare = fromFlare || undefined;
   sp.lungeTimer = undefined;
   sp.lungeWindupTimer = undefined;
   sp.vx = 0;
@@ -475,7 +476,11 @@ function updateBileSpider(
       spawnParticles(s, sp.x, sp.y - 10, Math.random() < 0.5 ? '#fde047' : '#f97316', 1);
     }
     if (sp.fuseTimer <= 0) {
-      ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      if (sp.fuseFromFlare) {
+        ops.detonateBileSac(sp, 'FLARE BLAST!', 150, false, 0);
+      } else {
+        ops.detonateBileSac(sp, 'RUPTURED!', 0, true, 0);
+      }
     }
     return;
   }
