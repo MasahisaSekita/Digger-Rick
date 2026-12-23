@@ -36,6 +36,7 @@ module "backend" {
   lambda_zip_path     = var.lambda_zip_path
   cors_origins        = local.all_cors_origins
   alert_email         = var.budget_alert_email
+  sentry_dsn          = var.sentry_dsn
 
   depends_on = [module.budgets, module.data]
 }

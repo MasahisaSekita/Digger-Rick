@@ -38,3 +38,10 @@ variable "lambda_zip_path" {
   type        = string
   default     = "../apps/api/target/digger-rick-api-lambda.zip"
 }
+
+variable "sentry_dsn" {
+  description = "Optional Sentry DSN for API exception tracking (leave empty to disable)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}

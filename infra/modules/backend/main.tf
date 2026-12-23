@@ -75,6 +75,7 @@ resource "aws_lambda_function" "api" {
       DIGGER_DDB_TABLE       = var.dynamodb_table_name
       DIGGER_AUTH_SECRET     = random_password.auth_secret.result
       DIGGER_CORS_ORIGINS    = join(",", var.cors_origins)
+      SENTRY_DSN             = var.sentry_dsn
     }
   }
 

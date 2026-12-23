@@ -62,6 +62,16 @@
       <artifactId>aws-serverless-java-container-springboot3</artifactId>
       <version>${aws.serverless.version}</version>
     </dependency>
+    <dependency>
+      <groupId>io.sentry</groupId>
+      <artifactId>sentry-spring-boot-starter-jakarta</artifactId>
+      <version>8.69.1</version>
+    </dependency>
+    <dependency>
+      <groupId>io.sentry</groupId>
+      <artifactId>sentry-logback</artifactId>
+      <version>8.69.1</version>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

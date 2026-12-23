@@ -90,7 +90,9 @@ public class SecurityConfig {
     CorsConfiguration cors = new CorsConfiguration();
     cors.setAllowedOrigins(properties.corsAllowedOrigins());
     cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-    cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Dev-User", "X-Dev-Name"));
+    cors.setAllowedHeaders(
+        List.of(
+            "Authorization", "Content-Type", "X-Dev-User", "X-Dev-Name", "sentry-trace", "baggage"));
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/**", cors);
     return source;

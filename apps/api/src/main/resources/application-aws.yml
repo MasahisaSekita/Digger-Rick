@@ -15,3 +15,13 @@ digger:
     region: ${AWS_REGION:us-east-1}
     table-name: ${DIGGER_DDB_TABLE:digger-rick-main}
     dynamodb-endpoint: ${DIGGER_DDB_ENDPOINT:}
+
+sentry:
+  dsn: ${SENTRY_DSN:}
+  environment: aws
+  release: digger-rick-api@0.1.0
+  traces-sample-rate: 0.1
+  logs:
+    enabled: true
+  data-collection:
+    user-info: false

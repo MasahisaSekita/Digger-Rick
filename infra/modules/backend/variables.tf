@@ -25,3 +25,9 @@ variable "cors_origins" {
 variable "alert_email" {
   type = string
 }
+
+variable "sentry_dsn" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
