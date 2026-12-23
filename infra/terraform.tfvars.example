@@ -7,3 +7,5 @@ extra_cors_origins = [
   "http://localhost:5173",
   "https://your-vercel.vercel.app/"
 ]
+# Optional: paste your Sentry API project DSN here (or leave empty to disable)
+sentry_dsn = ""

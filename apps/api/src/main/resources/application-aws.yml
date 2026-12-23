@@ -15,3 +15,5 @@ digger:
     region: ${AWS_REGION:us-east-1}
     table-name: ${DIGGER_DDB_TABLE:digger-rick-main}
     dynamodb-endpoint: ${DIGGER_DDB_ENDPOINT:}
+  sentry:
+    dsn: ${SENTRY_DSN:}

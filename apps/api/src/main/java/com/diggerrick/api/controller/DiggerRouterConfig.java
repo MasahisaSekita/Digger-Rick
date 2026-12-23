@@ -11,6 +11,7 @@ import com.diggerrick.api.domain.SocialRequests.UpdateProfileRequest;
 import com.diggerrick.api.security.CurrentPlayer;
 import com.diggerrick.api.service.ApiException;
 import com.diggerrick.api.service.AuthService;
+import com.diggerrick.api.service.ErrorTrackingService;
 import com.diggerrick.api.service.FriendService;
 import com.diggerrick.api.service.PlausibilityViolationException;
 import com.diggerrick.api.service.ProfileService;
@@ -44,7 +45,6 @@ import software.amazon.awssdk.services.dynamodb.model.ProvisionedThroughputExcee
 public class DiggerRouterConfig {
   private static final int MAX_REQUEST_BODY_BYTES = 65_536;
 
-  @Bean
   RouterFunction<ServerResponse> diggerRoutes(
       AuthService authService,
       RunService runService,
@@ -53,6 +53,27 @@ public class DiggerRouterConfig {
       RateLimiterService rateLimiterService,
       Validator validator,
       ObjectMapper objectMapper) {
+    return diggerRoutes(
+        authService,
+        runService,
+        profileService,
+        friendService,
+        rateLimiterService,
+        validator,
+        objectMapper,
+        new ErrorTrackingService());
+  }
+
+  @Bean
+  RouterFunction<ServerResponse> diggerRoutes(
+      AuthService authService,
+      RunService runService,
+      ProfileService profileService,
+      FriendService friendService,
+      RateLimiterService rateLimiterService,
+      Validator validator,
+      ObjectMapper objectMapper,
+      ErrorTrackingService errorTracking) {
     return RouterFunctions.route()
         .POST(
             "/auth/signup",
@@ -159,6 +180,12 @@ public class DiggerRouterConfig {
                 }
                 return builder.body(Map.of("code", ex.getCode(), "error", ex.getMessage()));
               } catch (ProvisionedThroughputExceededException ex) {
+                errorTracking.captureException(
+                    ex,
+                    Map.of(
+                        "handler", "router",
+                        "code", "DATABASE_THROTTLED",
+                        "path", req.path()));
                 return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header("Retry-After", "2")
                     .body(
@@ -166,12 +193,24 @@ public class DiggerRouterConfig {
                             "code", "DATABASE_THROTTLED",
                             "error", "Service is busy; please retry shortly"));
               } catch (ApiCallTimeoutException | ApiCallAttemptTimeoutException ex) {
+                errorTracking.captureException(
+                    ex,
+                    Map.of(
+                        "handler", "router",
+                        "code", "UPSTREAM_TIMEOUT",
+                        "path", req.path()));
                 return ServerResponse.status(HttpStatus.GATEWAY_TIMEOUT)
                     .body(
                         Map.of(
                             "code", "UPSTREAM_TIMEOUT",
                             "error", "Database request timed out; please retry"));
               } catch (SdkException ex) {
+                errorTracking.captureException(
+                    ex,
+                    Map.of(
+                        "handler", "router",
+                        "code", "DATABASE_UNAVAILABLE",
+                        "path", req.path()));
                 return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(
                         Map.of(
