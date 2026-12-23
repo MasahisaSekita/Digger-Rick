@@ -7,30 +7,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import com.diggerrick.api.config.ApiProperties;
 import com.diggerrick.api.controller.GlobalApiExceptionHandler;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 class ErrorTrackingServiceTest {
 
   @Test
-  void remainsDisabledWhenDsnIsBlank() {
-    ApiProperties props =
-        new ApiProperties(
-            "0.1.0",
-            List.of("http://localhost:5173"),
-            25,
-            100,
-            new ApiProperties.AuthProperties(false, "", 3600L),
-            new ApiProperties.AntiCheatProperties(true),
-            new ApiProperties.RateLimitProperties(true, 20, 30, 60));
-
-    ErrorTrackingService service = new ErrorTrackingService("   ", props, new MockEnvironment());
+  void remainsDisabledWhenNotInitialized() {
+    ErrorTrackingService service = new ErrorTrackingService();
     assertFalse(service.isEnabled());
     service.captureException(new RuntimeException("boom"), Map.of("handler", "test"));
   }

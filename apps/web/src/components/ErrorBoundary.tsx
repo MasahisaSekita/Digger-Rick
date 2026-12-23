@@ -1,5 +1,4 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { captureUiError } from '../sentry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -25,7 +24,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Digger Rick UI crashed:', error, info.componentStack);
-    captureUiError(error, { componentStack: info.componentStack });
   }
 
   render() {

@@ -25,5 +25,13 @@ digger:
     auth-requests-per-minute: 20
     run-requests-per-minute: 30
     read-requests-per-minute: 60
-  sentry:
-    dsn: ${SENTRY_DSN:}
+
+sentry:
+  dsn: ${SENTRY_DSN:}
+  environment: local
+  release: digger-rick-api@0.1.0
+  traces-sample-rate: 1.0
+  logs:
+    enabled: true
+  data-collection:
+    user-info: false
