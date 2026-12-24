@@ -198,12 +198,7 @@ export function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: Rend
   ctx.fillStyle = activeTheme.bgLeft;
   ctx.fillRect(0, 0, w, vh);
 
-  // Clip scrolling geological stratum bands & ticks strictly below the header
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 25, w, vh - 25);
-  ctx.clip();
-
+  // Header is painted opaque at the end over y < 25, so no clip() pass is needed here.
   // Draw themed stratum bands aligned to dynamic seeded zoneSegments (including deep cycles)
   const depthToY = (m: number) => (m + zeroOffset) * TILE_SIZE - state.cameraY;
   const worldSegments =
@@ -385,8 +380,6 @@ export function drawDepthGaugeFixture(ctx: CanvasRenderingContext2D, state: Rend
   ctx.lineTo(w - 9, playerScreenY + 5);
   ctx.closePath();
   ctx.fill();
-
-  ctx.restore();
 
   // Right outer rail edge border
   ctx.fillStyle = activeTheme.accentSoft;

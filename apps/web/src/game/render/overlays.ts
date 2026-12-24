@@ -1,6 +1,43 @@
 import { CANVAS_WIDTH } from '../constants';
 import { getViewHeight } from './canvasUtils';
 
+const OVERLAY_SPRITE_CACHE = new Map<string, HTMLCanvasElement>();
+const MAX_OVERLAY_SPRITES = 16;
+
+function getOrBuildOverlayVignette(
+  key: string,
+  width: number,
+  height: number,
+  build: (ctx: CanvasRenderingContext2D, w: number, h: number) => void
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const fullKey = `${key}|${width}x${height}`;
+  const existing = OVERLAY_SPRITE_CACHE.get(fullKey);
+  if (existing) {
+    OVERLAY_SPRITE_CACHE.delete(fullKey);
+    OVERLAY_SPRITE_CACHE.set(fullKey, existing);
+    return existing;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const octx = canvas.getContext('2d');
+  if (!octx) return null;
+  build(octx, width, height);
+  if (OVERLAY_SPRITE_CACHE.size >= MAX_OVERLAY_SPRITES) {
+    const oldest = OVERLAY_SPRITE_CACHE.keys().next().value;
+    if (oldest !== undefined) OVERLAY_SPRITE_CACHE.delete(oldest);
+  }
+  OVERLAY_SPRITE_CACHE.set(fullKey, canvas);
+  return canvas;
+}
+
+let superTripCanvas: HTMLCanvasElement | null = null;
+let superTripCtx: CanvasRenderingContext2D | null = null;
+let superTripLastHueBucket = -1;
+let superTripLastIntensityBucket = -1;
+let superTripLastVh = 0;
+
 export function drawNauseaOverlay(
   ctx: CanvasRenderingContext2D,
   time: number,
@@ -12,21 +49,24 @@ export function drawNauseaOverlay(
   const cy = vh / 2;
   const pulse = 0.74 + 0.26 * Math.sin(time * 3.8);
 
-  // Swirling green-violet nausea vignette (gentler for solo Nausea II; Nausea III stays intense)
-  const grad = ctx.createRadialGradient(
-    cx + Math.sin(time * 2.0) * 14,
-    cy + Math.cos(time * 1.6) * 14,
-    CANVAS_WIDTH * 0.28,
-    cx,
-    cy,
-    vh * 0.68
-  );
-  grad.addColorStop(0, 'rgba(132, 204, 22, 0)');
-  grad.addColorStop(0.55, `rgba(101, 163, 13, ${(0.125 * pulse * intensity).toFixed(3)})`);
-  grad.addColorStop(0.85, `rgba(126, 34, 206, ${(0.2 * pulse * intensity).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(59, 7, 100, ${(0.3 * intensity).toFixed(3)})`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
+  // Swirling green-violet nausea vignette drawn from cached offscreen texture
+  const pad = 32;
+  const vigSprite = getOrBuildOverlayVignette('nausea_vig', CANVAS_WIDTH + pad * 2, vh + pad * 2, (vctx, w, h) => {
+    const vcx = w / 2;
+    const vcy = h / 2;
+    const grad = vctx.createRadialGradient(vcx, vcy, CANVAS_WIDTH * 0.28, vcx, vcy, vh * 0.68);
+    grad.addColorStop(0, 'rgba(132, 204, 22, 0)');
+    grad.addColorStop(0.55, 'rgba(101, 163, 13, 0.14)');
+    grad.addColorStop(0.85, 'rgba(126, 34, 206, 0.22)');
+    grad.addColorStop(1, 'rgba(59, 7, 100, 0.34)');
+    vctx.fillStyle = grad;
+    vctx.fillRect(0, 0, w, h);
+  });
+  if (vigSprite) {
+    ctx.globalAlpha = Math.min(1, pulse * intensity);
+    ctx.drawImage(vigSprite, -pad + Math.sin(time * 2.0) * 14, -pad + Math.cos(time * 1.6) * 14);
+    ctx.globalAlpha = 1;
+  }
 
   // Drifting hallucinatory spore motes around viewport
   for (let i = 0; i < 9; i++) {
@@ -57,25 +97,25 @@ export function drawHangoverOverlay(
 ): void {
   const vh = getViewHeight(ctx);
   ctx.save();
-  const cx = CANVAS_WIDTH / 2;
-  const cy = vh / 2;
   const throb = 0.65 + 0.35 * Math.sin(time * 2.1);
 
-  // Heavy morning-after slate-ash vignette with slow headache throb (softer than Nausea II)
-  const grad = ctx.createRadialGradient(
-    cx + Math.sin(time * 1.1) * 8,
-    cy + Math.cos(time * 0.9) * 8,
-    CANVAS_WIDTH * 0.24,
-    cx,
-    cy,
-    vh * 0.68
-  );
-  grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
-  grad.addColorStop(0.58, `rgba(51, 65, 85, ${(0.11 * throb * intensity).toFixed(3)})`);
-  grad.addColorStop(0.86, `rgba(100, 116, 139, ${(0.16 * throb * intensity).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(15, 23, 42, ${(0.34 * intensity).toFixed(3)})`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
+  const pad = 20;
+  const vigSprite = getOrBuildOverlayVignette('hangover_vig', CANVAS_WIDTH + pad * 2, vh + pad * 2, (vctx, w, h) => {
+    const vcx = w / 2;
+    const vcy = h / 2;
+    const grad = vctx.createRadialGradient(vcx, vcy, CANVAS_WIDTH * 0.24, vcx, vcy, vh * 0.68);
+    grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+    grad.addColorStop(0.58, 'rgba(51, 65, 85, 0.13)');
+    grad.addColorStop(0.86, 'rgba(100, 116, 139, 0.18)');
+    grad.addColorStop(1, 'rgba(15, 23, 42, 0.36)');
+    vctx.fillStyle = grad;
+    vctx.fillRect(0, 0, w, h);
+  });
+  if (vigSprite) {
+    ctx.globalAlpha = Math.min(1, throb * intensity);
+    ctx.drawImage(vigSprite, -pad + Math.sin(time * 1.1) * 8, -pad + Math.cos(time * 0.9) * 8);
+    ctx.globalAlpha = 1;
+  }
 
   // Subtle dull grey-amber edge throb ring
   ctx.strokeStyle = `rgba(148, 163, 184, ${(0.18 * throb * intensity).toFixed(3)})`;
@@ -99,18 +139,24 @@ export function drawTipsyLightingOverlay(
     ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
   } else {
     const darkAmt = -wave * intensity;
-    const grad = ctx.createRadialGradient(
-      CANVAS_WIDTH / 2,
-      vh / 2,
-      CANVAS_WIDTH * 0.18,
-      CANVAS_WIDTH / 2,
-      vh / 2,
-      vh * 0.68
-    );
-    grad.addColorStop(0, `rgba(6, 10, 14, ${(0.12 * darkAmt).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(4, 7, 12, ${(0.42 * darkAmt).toFixed(3)})`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
+    const vigSprite = getOrBuildOverlayVignette('tipsy_dark_vig', CANVAS_WIDTH, vh, (vctx, w, h) => {
+      const grad = vctx.createRadialGradient(
+        w / 2,
+        h / 2,
+        CANVAS_WIDTH * 0.18,
+        w / 2,
+        h / 2,
+        h * 0.68
+      );
+      grad.addColorStop(0, 'rgba(6, 10, 14, 0.12)');
+      grad.addColorStop(1, 'rgba(4, 7, 12, 0.42)');
+      vctx.fillStyle = grad;
+      vctx.fillRect(0, 0, w, h);
+    });
+    if (vigSprite) {
+      ctx.globalAlpha = Math.min(1, darkAmt);
+      ctx.drawImage(vigSprite, 0, 0);
+    }
   }
   ctx.restore();
 }
@@ -125,35 +171,58 @@ export function drawSuperTripOverlay(
   const cx = CANVAS_WIDTH / 2;
   const cy = vh / 2;
   const hueA = Math.round((time * 110) % 360);
-  const hueB = Math.round((hueA + 135) % 360);
-  const hueC = Math.round((hueA + 250) % 360);
+  const hueBucket = Math.floor(hueA / 12);
+  const intensityBucket = Math.round(intensity * 10);
 
-  // Single-pass source-over psychedelic wash + animated radial vignette (avoids slow screen/multiply readbacks)
-  const washGrad = ctx.createLinearGradient(
-    0,
-    Math.sin(time * 1.9) * 140,
-    CANVAS_WIDTH,
-    vh + Math.cos(time * 1.7) * 140
-  );
-  washGrad.addColorStop(0, `hsla(${hueA}, 92%, 58%, ${(0.16 * intensity).toFixed(3)})`);
-  washGrad.addColorStop(0.5, `hsla(${hueB}, 90%, 54%, ${(0.12 * intensity).toFixed(3)})`);
-  washGrad.addColorStop(1, `hsla(${hueC}, 92%, 56%, ${(0.18 * intensity).toFixed(3)})`);
-  ctx.fillStyle = washGrad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
+  if (typeof document !== 'undefined') {
+    if (!superTripCanvas) {
+      superTripCanvas = document.createElement('canvas');
+      superTripCanvas.width = 160;
+      superTripCanvas.height = 224;
+      superTripCtx = superTripCanvas.getContext('2d');
+    }
+    if (
+      superTripCtx &&
+      (superTripLastHueBucket !== hueBucket ||
+        superTripLastIntensityBucket !== intensityBucket ||
+        superTripLastVh !== vh)
+    ) {
+      superTripLastHueBucket = hueBucket;
+      superTripLastIntensityBucket = intensityBucket;
+      superTripLastVh = vh;
+      const sw = superTripCanvas.width;
+      const sh = superTripCanvas.height;
+      const qHueA = hueBucket * 12;
+      const qHueB = (qHueA + 135) % 360;
+      const qHueC = (qHueA + 250) % 360;
+      const qInt = intensityBucket / 10;
 
-  const vig = ctx.createRadialGradient(
-    cx + Math.sin(time * 2.8) * 26,
-    cy + Math.cos(time * 2.3) * 26,
-    CANVAS_WIDTH * 0.2,
-    cx,
-    cy,
-    vh * 0.66
-  );
-  vig.addColorStop(0, `hsla(${hueA}, 95%, 60%, 0)`);
-  vig.addColorStop(0.55, `hsla(${hueB}, 90%, 52%, ${(0.2 * intensity).toFixed(3)})`);
-  vig.addColorStop(1, `hsla(${hueC}, 85%, 28%, ${(0.44 * intensity).toFixed(3)})`);
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, vh);
+      superTripCtx.clearRect(0, 0, sw, sh);
+      const washGrad = superTripCtx.createLinearGradient(0, 0, sw, sh);
+      washGrad.addColorStop(0, `hsla(${qHueA}, 92%, 58%, ${(0.16 * qInt).toFixed(3)})`);
+      washGrad.addColorStop(0.5, `hsla(${qHueB}, 90%, 54%, ${(0.12 * qInt).toFixed(3)})`);
+      washGrad.addColorStop(1, `hsla(${qHueC}, 92%, 56%, ${(0.18 * qInt).toFixed(3)})`);
+      superTripCtx.fillStyle = washGrad;
+      superTripCtx.fillRect(0, 0, sw, sh);
+
+      const vig = superTripCtx.createRadialGradient(
+        sw / 2,
+        sh / 2,
+        sw * 0.2,
+        sw / 2,
+        sh / 2,
+        sh * 0.66
+      );
+      vig.addColorStop(0, `hsla(${qHueA}, 95%, 60%, 0)`);
+      vig.addColorStop(0.55, `hsla(${qHueB}, 90%, 52%, ${(0.2 * qInt).toFixed(3)})`);
+      vig.addColorStop(1, `hsla(${qHueC}, 85%, 28%, ${(0.44 * qInt).toFixed(3)})`);
+      superTripCtx.fillStyle = vig;
+      superTripCtx.fillRect(0, 0, sw, sh);
+    }
+    if (superTripCanvas) {
+      ctx.drawImage(superTripCanvas, 0, 0, CANVAS_WIDTH, vh);
+    }
+  }
 
   // Swirling rainbow trip motes
   for (let i = 0; i < 12; i++) {

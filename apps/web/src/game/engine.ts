@@ -529,7 +529,9 @@ export class DiggerGameEngine {
 
   private startLoop(): void {
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    this.lastTimestamp = performance.now();
+    const startNow = performance.now();
+    this.lastTimestamp = startNow;
+    let lastRenderTime = startNow - 20;
 
     const tick = (now: number) => {
       const rawDt = (now - this.lastTimestamp) / 1000;
@@ -538,11 +540,16 @@ export class DiggerGameEngine {
 
       this.update(dt);
       const isAnimatedPhase = this.s.phase === 'playing' || this.s.phase === 'dying';
-      if (isAnimatedPhase || this.needsPausedRender) {
-        this.render();
-        if (!isAnimatedPhase) {
-          this.needsPausedRender = false;
+      if (isAnimatedPhase) {
+        // Keep 60Hz monitors at full rate (~16.7ms >= 12.5ms) while halving Skia load on 120Hz/144Hz displays.
+        if (now - lastRenderTime >= 12.5) {
+          this.render();
+          lastRenderTime = now;
         }
+      } else if (this.needsPausedRender) {
+        this.render();
+        lastRenderTime = now;
+        this.needsPausedRender = false;
       }
 
       this.rafId = requestAnimationFrame(tick);

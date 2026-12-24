@@ -19,7 +19,51 @@ import {
 } from '../generator';
 import type { PlayerState, RenderState, Tile } from '../types';
 import { drawLizardScientistSprite, drawLizardSecuritySprite } from '../tileDecor';
-import { getViewHeight } from './canvasUtils';
+import { drawRadialGlowSprite, getViewHeight, type GradientStop } from './canvasUtils';
+
+const CLOCKWORK_GLOW_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(34, 211, 238, 0.45)'],
+  [1, 'rgba(34, 211, 238, 0)'],
+];
+const GLOW_GRUB_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(45, 212, 191, 0.35)'],
+  [1, 'rgba(45, 212, 191, 0)'],
+];
+const DIGWORM_ALERT_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(244, 63, 94, 0.36)'],
+  [1, 'rgba(244, 63, 94, 0)'],
+];
+const DIGWORM_IDLE_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(225, 29, 72, 0.2)'],
+  [1, 'rgba(244, 63, 94, 0)'],
+];
+const SPIT_GLOW_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(134, 239, 172, 0.85)'],
+  [0.45, 'rgba(34, 197, 94, 0.45)'],
+  [1, 'rgba(34, 197, 94, 0)'],
+];
+const SPIDER_HISS_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(249, 115, 22, 0.65)'],
+  [1, 'rgba(234, 179, 8, 0)'],
+];
+const SPIDER_BLIND_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(251, 146, 60, 0.34)'],
+  [1, 'rgba(234, 179, 8, 0)'],
+];
+const SPIDER_WIND_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(250, 204, 21, 0.56)'],
+  [1, 'rgba(234, 179, 8, 0)'],
+];
+const SPIDER_IDLE_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(234, 179, 8, 0.34)'],
+  [1, 'rgba(234, 179, 8, 0)'],
+];
+const GAS_CLOUD_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(234, 179, 8, 0.34)'],
+  [0.55, 'rgba(132, 204, 22, 0.22)'],
+  [0.85, 'rgba(24, 24, 27, 0.2)'],
+  [1, 'rgba(24, 24, 27, 0)'],
+];
 import {
   drawBoreChargeSprite,
   drawGoldVisionGlow,
@@ -952,13 +996,7 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
 
         // Subtle electric glow when charging a shock
         if (charging) {
-          const glow = ctx.createRadialGradient(0, -13, 3, 0, -13, 24);
-          glow.addColorStop(0, 'rgba(34, 211, 238, 0.45)');
-          glow.addColorStop(1, 'rgba(34, 211, 238, 0)');
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(0, -13, 24, 0, Math.PI * 2);
-          ctx.fill();
+          drawRadialGlowSprite(ctx, 'clockwork_glow', 0, -13, 24, CLOCKWORK_GLOW_STOPS, 1, 24, 3);
         }
 
         // 6 articulated bronze legs (3 per flank)
@@ -1058,13 +1096,7 @@ export function drawCritters(ctx: CanvasRenderingContext2D, state: RenderState):
 
       case 'glow_grub': {
         // Bioluminescent Hollow Earth grub / spore slug with glowing spots
-        const halo = ctx.createRadialGradient(0, -6, 2, 0, -6, 16);
-        halo.addColorStop(0, 'rgba(45, 212, 191, 0.35)');
-        halo.addColorStop(1, 'rgba(45, 212, 191, 0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(0, -6, 16, 0, Math.PI * 2);
-        ctx.fill();
+        drawRadialGlowSprite(ctx, 'glow_grub_halo', 0, -6, 16, GLOW_GRUB_STOPS, 1, 16, 2);
 
         const wiggle = Math.sin(cr.phase * 3) * 1.4;
         const segments = [
@@ -1346,16 +1378,17 @@ export function drawDigworms(ctx: CanvasRenderingContext2D, state: RenderState):
     const hx = worm.x - state.cameraX;
     const hy = worm.y - state.cameraY;
     const glowRadius = worm.alerted ? 34 : 24;
-    const halo = ctx.createRadialGradient(hx, hy, 4, hx, hy, glowRadius);
-    halo.addColorStop(
-      0,
-      worm.alerted ? 'rgba(244, 63, 94, 0.36)' : 'rgba(225, 29, 72, 0.2)'
+    drawRadialGlowSprite(
+      ctx,
+      worm.alerted ? 'digworm_alert_halo' : 'digworm_idle_halo',
+      hx,
+      hy,
+      glowRadius,
+      worm.alerted ? DIGWORM_ALERT_STOPS : DIGWORM_IDLE_STOPS,
+      1,
+      glowRadius,
+      4
     );
-    halo.addColorStop(1, 'rgba(244, 63, 94, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(hx, hy, glowRadius, 0, Math.PI * 2);
-    ctx.fill();
 
     // 2. Draw segmented Digworm body from tail up to head so plates overlap forward naturally
     const segCount = worm.segments.length;
@@ -1531,14 +1564,7 @@ export function drawLizardProjectiles(ctx: CanvasRenderingContext2D, state: Rend
     ctx.rotate(angle);
 
     // Outer emerald plasma glow
-    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 14);
-    glow.addColorStop(0, 'rgba(134, 239, 172, 0.85)');
-    glow.addColorStop(0.45, 'rgba(34, 197, 94, 0.45)');
-    glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, Math.PI * 2);
-    ctx.fill();
+    drawRadialGlowSprite(ctx, 'spit_bolt_glow', 0, 0, 14, SPIT_GLOW_STOPS, 1, 14, 1);
 
     // Crisp bright laser-plasma bolt
     ctx.fillStyle = '#22c55e';
@@ -1722,22 +1748,15 @@ export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderStat
 
     // Eerie toxic yellow-green glow so the bulbous sac & clustered eyes read through abyss darkness
     const glowR = hissing ? 40 : windingUp ? 34 : lunging ? 30 : sp.wallAlerted ? 26 : 20;
-    const aura = ctx.createRadialGradient(-4, 0, 3, 0, 0, glowR);
-    aura.addColorStop(
-      0,
-      hissing
-        ? 'rgba(249, 115, 22, 0.65)'
-        : blinded
-        ? 'rgba(251, 146, 60, 0.34)'
-        : windingUp
-        ? 'rgba(250, 204, 21, 0.56)'
-        : 'rgba(234, 179, 8, 0.34)'
-    );
-    aura.addColorStop(1, 'rgba(234, 179, 8, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
-    ctx.fill();
+    const auraKey = hissing ? 'spider_hiss' : blinded ? 'spider_blind' : windingUp ? 'spider_wind' : 'spider_idle';
+    const auraStops = hissing
+      ? SPIDER_HISS_STOPS
+      : blinded
+      ? SPIDER_BLIND_STOPS
+      : windingUp
+      ? SPIDER_WIND_STOPS
+      : SPIDER_IDLE_STOPS;
+    drawRadialGlowSprite(ctx, auraKey, -1, 0, 32, auraStops, 1, glowR, 3);
 
     ctx.save();
     ctx.rotate(angle);
@@ -1909,61 +1928,62 @@ export function drawBileSpiders(ctx: CanvasRenderingContext2D, state: RenderStat
       ctx.ellipse(0, 0, rx + 1.1, ry + 1.0, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Clipped blinking eyeball aperture
-      ctx.save();
-      ctx.scale(1, openScaleY);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.clip();
-
-      // Jaundiced off-white sclera + bloodshot inner rim (matching Flesh Abyss wall eyes)
+      // Unclipped blinking eyeball aperture (clamped pupil + inner rim stroke avoids 9 clip() passes/spider)
+      const effRy = ry * openScaleY;
       ctx.fillStyle = blinded ? '#fdba74' : '#fef3c7';
-      ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
-
-      const rimShade = ctx.createRadialGradient(0, 0, rx * 0.35, 0, 0, rx);
-      rimShade.addColorStop(0, 'rgba(220, 38, 38, 0)');
-      rimShade.addColorStop(1, 'rgba(153, 27, 27, 0.48)');
-      ctx.fillStyle = rimShade;
-      ctx.fillRect(-rx, -ry, rx * 2, ry * 2);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, effRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(153, 27, 27, 0.42)';
+      ctx.lineWidth = Math.max(0.6, Math.min(1.3, effRy * 0.65));
+      ctx.stroke();
 
       // Tiny bloodshot capillary veins
       ctx.strokeStyle = 'rgba(185, 28, 28, 0.72)';
       ctx.lineWidth = 0.55;
       ctx.beginPath();
-      ctx.moveTo(-rx, -0.4);
-      ctx.lineTo(-rx * 0.5, -0.2);
-      ctx.moveTo(rx, 0.5);
-      ctx.lineTo(rx * 0.48, 0.2);
+      ctx.moveTo(-rx * 0.92, -0.3 * openScaleY);
+      ctx.lineTo(-rx * 0.5, -0.15 * openScaleY);
+      ctx.moveTo(rx * 0.92, 0.35 * openScaleY);
+      ctx.lineTo(rx * 0.48, 0.15 * openScaleY);
       ctx.stroke();
 
-      // Blood-crimson or jaundiced-amber iris + tight dilating pupil + wet glint
-      const irisR = Math.max(0.95, ry * 0.56);
+      // Blood-crimson or jaundiced-amber iris + tight dilating pupil + wet glint (clamped inside lid)
+      const irisR = Math.max(0.65, Math.min(ry * 0.56, effRy * 0.85));
+      const maxPy = Math.max(0, effRy - irisR * 0.85);
+      const clampedPx = Math.max(-rx * 0.55, Math.min(rx * 0.55, pxRel));
+      const clampedPy = Math.max(-maxPy, Math.min(maxPy, pyRel * openScaleY));
+
       ctx.fillStyle = ei % 3 === 0 ? '#a16207' : '#991b1b';
       ctx.beginPath();
-      ctx.arc(pxRel, pyRel, irisR, 0, Math.PI * 2);
+      ctx.arc(clampedPx, clampedPy, irisR, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#450a0a';
       ctx.lineWidth = 0.45;
       ctx.stroke();
 
-      const dilate = Math.max(0.45, irisR * (0.42 + Math.sin(t * 4.5 + ei) * 0.1));
+      const dilate = Math.max(0.4, irisR * (0.42 + Math.sin(t * 4.5 + ei) * 0.1));
       ctx.fillStyle = '#09090b';
       ctx.beginPath();
-      ctx.arc(pxRel, pyRel, dilate, 0, Math.PI * 2);
+      ctx.arc(clampedPx, clampedPy, dilate, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.beginPath();
-      ctx.arc(pxRel - irisR * 0.35, pyRel - irisR * 0.35, Math.max(0.35, irisR * 0.24), 0, Math.PI * 2);
+      ctx.arc(
+        clampedPx - irisR * 0.35,
+        clampedPy - irisR * 0.35,
+        Math.max(0.3, irisR * 0.24),
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
-
-      ctx.restore();
 
       // Thick fleshy eyelid rim
       ctx.strokeStyle = '#881337';
       ctx.lineWidth = 0.85;
       ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry * openScaleY, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, rx, effRy, 0, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.restore();
@@ -2021,15 +2041,7 @@ export function drawGasClouds(ctx: CanvasRenderingContext2D, state: RenderState)
     ctx.globalAlpha = alpha;
     ctx.translate(sx, sy);
 
-    const fog = ctx.createRadialGradient(0, 0, r * 0.15, 0, 0, r);
-    fog.addColorStop(0, 'rgba(234, 179, 8, 0.34)');
-    fog.addColorStop(0.55, 'rgba(132, 204, 22, 0.22)');
-    fog.addColorStop(0.85, 'rgba(24, 24, 27, 0.2)');
-    fog.addColorStop(1, 'rgba(24, 24, 27, 0)');
-    ctx.fillStyle = fog;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawRadialGlowSprite(ctx, 'gas_cloud_fog', 0, 0, 48, GAS_CLOUD_STOPS, 1, r, 7);
 
     // Churning yellow-acid & tar-soot toxic cloud lobes
     for (let i = 0; i < 6; i++) {

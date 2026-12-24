@@ -51,9 +51,11 @@ export function drawLayerVista(
   }
 
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, vistaTopY, CANVAS_WIDTH, vh - vistaTopY);
-  ctx.clip();
+  if (vistaTopY > 0) {
+    ctx.beginPath();
+    ctx.rect(0, vistaTopY, CANVAS_WIDTH, vh - vistaTopY);
+    ctx.clip();
+  }
 
   if (prevVistaStratum !== null && blend < 1) {
     drawSingleLayerVista(ctx, prevVistaStratum, state.cameraX, state.cameraY, state.time, 1 - blend);

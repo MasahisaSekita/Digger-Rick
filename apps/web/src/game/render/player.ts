@@ -7,7 +7,24 @@ import {
   getEnlightenedChainTier,
 } from '../constants';
 import type { DeathSequence, PlayerState } from '../types';
+import { drawRadialGlowSprite, type GradientStop } from './canvasUtils';
 import { drawJackhammerSprite } from './sprites';
+
+const HANGOVER_AURA_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(163, 230, 53, 0.22)'],
+  [0.65, 'rgba(101, 163, 13, 0.14)'],
+  [1, 'rgba(101, 163, 13, 0)'],
+];
+const GOLD_RUSH_AURA_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(254, 240, 138, 0.32)'],
+  [0.6, 'rgba(250, 204, 21, 0.18)'],
+  [1, 'rgba(250, 204, 21, 0)'],
+];
+const MOONSHINE_AURA_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(167, 243, 208, 0.34)'],
+  [0.6, 'rgba(52, 211, 153, 0.22)'],
+  [1, 'rgba(16, 185, 129, 0)'],
+];
 
 export function drawPlayer(
   ctx: CanvasRenderingContext2D,
@@ -153,40 +170,19 @@ export function drawPlayer(
 
   if (hangoverActive && goldRushIntensity <= 0) {
     const sickPulse = 0.55 + 0.45 * Math.sin(time * 3.1);
-    const sickGrad = ctx.createRadialGradient(0, -6, 5, 0, -4, 27);
-    sickGrad.addColorStop(0, `rgba(163, 230, 53, ${(0.22 * sickPulse).toFixed(3)})`);
-    sickGrad.addColorStop(0.65, `rgba(101, 163, 13, ${(0.14 * sickPulse).toFixed(3)})`);
-    sickGrad.addColorStop(1, 'rgba(101, 163, 13, 0)');
-    ctx.fillStyle = sickGrad;
-    ctx.beginPath();
-    ctx.arc(0, -4, 27, 0, Math.PI * 2);
-    ctx.fill();
+    drawRadialGlowSprite(ctx, 'player_hangover', 0, -4, 27, HANGOVER_AURA_STOPS, sickPulse, 27, 5);
   }
 
   if (goldRushIntensity > 0 && !death) {
     const rushPulse = (0.6 + 0.4 * Math.sin(time * 12)) * goldRushIntensity;
-    const auraGrad = ctx.createRadialGradient(0, -6, 6, 0, -4, 30);
-    auraGrad.addColorStop(0, `rgba(254, 240, 138, ${(0.32 * rushPulse).toFixed(3)})`);
-    auraGrad.addColorStop(0.6, `rgba(250, 204, 21, ${(0.18 * rushPulse).toFixed(3)})`);
-    auraGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
-    ctx.fillStyle = auraGrad;
-    ctx.beginPath();
-    ctx.arc(0, -4, 30, 0, Math.PI * 2);
-    ctx.fill();
+    drawRadialGlowSprite(ctx, 'player_gold_rush', 0, -4, 30, GOLD_RUSH_AURA_STOPS, rushPulse, 30, 6);
   }
 
   if (moonshineIntensity > 0 && !death) {
     const isEnlightenedGlow = nauseaIntensity > 0 || enlightenedChain > 0;
     const shinePulse = (0.62 + 0.38 * Math.sin(time * 10)) * moonshineIntensity;
     if (isEnlightenedGlow || moonshineGrace) {
-      const shieldGrad = ctx.createRadialGradient(0, -4, 6, 0, -4, 30);
-      shieldGrad.addColorStop(0, `rgba(167, 243, 208, ${(0.34 * shinePulse).toFixed(3)})`);
-      shieldGrad.addColorStop(0.6, `rgba(52, 211, 153, ${(0.22 * shinePulse).toFixed(3)})`);
-      shieldGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
-      ctx.fillStyle = shieldGrad;
-      ctx.beginPath();
-      ctx.arc(0, -4, 30, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowSprite(ctx, 'player_moonshine', 0, -4, 30, MOONSHINE_AURA_STOPS, shinePulse, 30, 6);
 
       ctx.strokeStyle = `rgba(110, 231, 183, ${(0.72 * shinePulse).toFixed(3)})`;
       ctx.lineWidth = isEnlightenedGlow ? 2.2 : 1.7;

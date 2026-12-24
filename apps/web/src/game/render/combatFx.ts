@@ -10,7 +10,128 @@ import {
 } from '../constants';
 import { findTopDugOpeningSpan, castSpotlightRayY } from '../generator';
 import type { MobBark, RenderState } from '../types';
-import { getViewHeight } from './canvasUtils';
+import {
+  drawRadialGlowSprite,
+  getVerticalGradientStrip,
+  getViewHeight,
+  type GradientStop,
+} from './canvasUtils';
+
+const SPOTLIGHT_BEAM_CACHE = new Map<number, HTMLCanvasElement>();
+const SIGHT_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+const FLARE_GLOW_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(255, 255, 255, 0.95)'],
+  [0.35, 'rgba(253, 224, 71, 0.75)'],
+  [0.7, 'rgba(249, 115, 22, 0.35)'],
+  [1, 'rgba(249, 115, 22, 0)'],
+];
+const FLARE_BURST_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(255, 255, 255, 0.95)'],
+  [0.4, 'rgba(254, 240, 138, 0.65)'],
+  [0.75, 'rgba(251, 146, 60, 0.28)'],
+  [1, 'rgba(251, 146, 60, 0)'],
+];
+const OVERHEAD_BLINDED_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(6, 7, 13, 0.90)'],
+  [1, 'rgba(67, 24, 14, 0.68)'],
+];
+const OVERHEAD_NORMAL_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(6, 7, 13, 0.90)'],
+  [1, 'rgba(36, 10, 16, 0.72)'],
+];
+
+let cachedBoreBeamSprite: HTMLCanvasElement | null = null;
+
+function getSpotlightBeamSprite(alertBucket: number, r: number, g: number, b: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = SPOTLIGHT_BEAM_CACHE.get(alertBucket);
+  if (cached) return cached;
+
+  const w = 180;
+  const h = 368;
+  const cx = w / 2;
+  const maxBeamDist = 365;
+  const topHalf = 18;
+  const botHalf = 84;
+  const slices = 24;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const sctx = canvas.getContext('2d');
+  if (!sctx) return null;
+
+  for (let i = 0; i < slices; i++) {
+    const f0 = (i / slices) * 2 - 1;
+    const f1 = ((i + 1) / slices) * 2 - 1;
+    const midFrac = (i + 0.5) / slices;
+    const edgeFade = Math.pow(Math.sin(midFrac * Math.PI), 1.45);
+    if (edgeFade < 0.02) continue;
+
+    const grad = sctx.createLinearGradient(0, 0, 0, maxBeamDist);
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(edgeFade * 0.55).toFixed(3)})`);
+    grad.addColorStop(0.2, `rgba(${r}, ${g}, ${b}, ${edgeFade.toFixed(3)})`);
+    grad.addColorStop(0.72, `rgba(${r}, ${g}, ${b}, ${(edgeFade * 0.38).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+
+    sctx.fillStyle = grad;
+    sctx.beginPath();
+    sctx.moveTo(cx + f0 * topHalf - 0.5, 0);
+    sctx.lineTo(cx + f1 * topHalf + 0.5, 0);
+    sctx.lineTo(cx + f1 * botHalf + 0.5, maxBeamDist);
+    sctx.lineTo(cx + f0 * botHalf - 0.5, maxBeamDist);
+    sctx.closePath();
+    sctx.fill();
+  }
+
+  SPOTLIGHT_BEAM_CACHE.set(alertBucket, canvas);
+  return canvas;
+}
+
+function getBoreBeamSprite(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedBoreBeamSprite) return cachedBoreBeamSprite;
+
+  const w = 128;
+  const h = 192;
+  const cx = w / 2;
+  const halfW = w * 0.48;
+  const bodyH = h * 0.85;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const bctx = canvas.getContext('2d');
+  if (!bctx) return null;
+
+  const grad = bctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(224, 242, 254, 0.94)');
+  grad.addColorStop(0.45, 'rgba(34, 211, 238, 0.62)');
+  grad.addColorStop(1, 'rgba(2, 132, 199, 0)');
+  bctx.fillStyle = grad;
+  bctx.beginPath();
+  bctx.moveTo(cx - halfW * 0.55, 0);
+  bctx.lineTo(cx + halfW * 0.55, 0);
+  bctx.lineTo(cx + halfW, bodyH);
+  bctx.lineTo(cx, h);
+  bctx.lineTo(cx - halfW, bodyH);
+  bctx.closePath();
+  bctx.fill();
+
+  cachedBoreBeamSprite = canvas;
+  return canvas;
+}
+
+function getSightLineGradient(ctx: CanvasRenderingContext2D): CanvasGradient {
+  let grad = SIGHT_GRAD_CACHE.get(ctx);
+  if (!grad) {
+    grad = ctx.createLinearGradient(19, 0, 72, 0);
+    grad.addColorStop(0, 'rgba(248, 113, 113, 0.42)');
+    grad.addColorStop(1, 'rgba(248, 113, 113, 0)');
+    SIGHT_GRAD_CACHE.set(ctx, grad);
+  }
+  return grad;
+}
 
 export function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: RenderState): void {
   const rawOriginWorldY = Math.max(
@@ -67,37 +188,41 @@ export function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: 
       return (prev + val * 2 + next) * 0.25;
     });
 
-    for (let i = 0; i < rayCount; i++) {
-      const h0 = smoothHitY[i];
-      const h1 = smoothHitY[i + 1];
-      const maxH = Math.max(h0, h1);
-      if (maxH <= originWorldY + 6) continue;
+    const alertBucket = Math.round(alertRatio * 10);
+    const qRatio = alertBucket / 10;
+    const qr = Math.round(250 - qRatio * 10);
+    const qg = Math.round(204 - qRatio * 130);
+    const qb = Math.round(21 + qRatio * 40);
+    const beamSprite = getSpotlightBeamSprite(alertBucket, qr, qg, qb);
 
-      const midFrac = (i + 0.5) / rayCount;
-      const edgeFade = Math.pow(Math.sin(midFrac * Math.PI), 1.45);
-      const sliceAlpha = peakAlpha * edgeFade;
-      if (sliceAlpha < 0.01) continue;
+    if (beamSprite) {
+      let maxBotY = originScreenY;
 
-      const xTop0 = rawTopX[i] - state.cameraX - 0.5;
-      const xTop1 = rawTopX[i + 1] - state.cameraX + 0.5;
-      const xBot0 = rawBotX[i] - state.cameraX - 0.5;
-      const xBot1 = rawBotX[i + 1] - state.cameraX + 0.5;
-      const yBot0 = h0 - state.cameraY;
-      const yBot1 = h1 - state.cameraY;
-      const gradBottomY = Math.max(originScreenY + 12, Math.max(yBot0, yBot1));
-
-      const sliceGrad = ctx.createLinearGradient(0, originScreenY, 0, gradBottomY);
-      sliceGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(sliceAlpha * 0.55).toFixed(3)})`);
-      sliceGrad.addColorStop(0.2, `rgba(${r}, ${g}, ${b}, ${sliceAlpha.toFixed(3)})`);
-      sliceGrad.addColorStop(0.72, `rgba(${r}, ${g}, ${b}, ${(sliceAlpha * 0.38).toFixed(3)})`);
-      sliceGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-
-      ctx.fillStyle = sliceGrad;
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(xTop0, originScreenY);
-      ctx.lineTo(xTop1, originScreenY);
-      ctx.lineTo(xBot1, yBot1);
-      ctx.lineTo(xBot0, yBot0);
+      ctx.moveTo(rawTopX[0] - state.cameraX - 0.5, originScreenY);
+      ctx.lineTo(rawTopX[rayCount] - state.cameraX + 0.5, originScreenY);
+      for (let i = rayCount; i >= 0; i--) {
+        const bx = rawBotX[i] - state.cameraX + (i === rayCount ? 0.5 : i === 0 ? -0.5 : 0);
+        const by = smoothHitY[i] - state.cameraY;
+        if (by > maxBotY) maxBotY = by;
+        ctx.lineTo(bx, by);
+      }
+      ctx.closePath();
+      if (maxBotY > originScreenY + 6) {
+        ctx.clip();
+        ctx.globalAlpha = peakAlpha;
+        ctx.drawImage(beamSprite, beamX - beamSprite.width / 2, originScreenY);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(peakAlpha * 0.55).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(rawTopX[0] - state.cameraX - 0.5, originScreenY);
+      ctx.lineTo(rawTopX[rayCount] - state.cameraX + 0.5, originScreenY);
+      for (let i = rayCount; i >= 0; i--) {
+        ctx.lineTo(rawBotX[i] - state.cameraX, smoothHitY[i] - state.cameraY);
+      }
       ctx.closePath();
       ctx.fill();
     }
@@ -108,13 +233,20 @@ export function drawSpotlightAndGangsters(ctx: CanvasRenderingContext2D, state: 
     if (centerHitY > originWorldY + 18 && centerHitY < originWorldY + maxBeamDist - 12) {
       const poolX = rawBotX[midIdx] - state.cameraX;
       const poolY = centerHitY - state.cameraY;
-      const poolGrad = ctx.createRadialGradient(poolX, poolY, 2, poolX, poolY, 28);
-      poolGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(peakAlpha * 0.45).toFixed(3)})`);
-      poolGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-      ctx.fillStyle = poolGrad;
-      ctx.beginPath();
-      ctx.arc(poolX, poolY, 28, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowSprite(
+        ctx,
+        `spot_pool_${alertBucket}`,
+        poolX,
+        poolY,
+        28,
+        [
+          [0, `rgba(${qr}, ${qg}, ${qb}, 0.45)`],
+          [1, `rgba(${qr}, ${qg}, ${qb}, 0)`],
+        ],
+        peakAlpha,
+        28,
+        2
+      );
     }
   }
 
@@ -210,15 +342,7 @@ export function drawFlareEffects(ctx: CanvasRenderingContext2D, state: RenderSta
     const fx = flare.x - state.cameraX;
     const fy = flare.y - state.cameraY;
 
-    const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 26);
-    glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-    glow.addColorStop(0.35, 'rgba(253, 224, 71, 0.75)');
-    glow.addColorStop(0.7, 'rgba(249, 115, 22, 0.35)');
-    glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(fx, fy, 26, 0, Math.PI * 2);
-    ctx.fill();
+    drawRadialGlowSprite(ctx, 'flare_glow', fx, fy, 26, FLARE_GLOW_STOPS, 1, 26, 2);
 
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -234,16 +358,7 @@ export function drawFlareEffects(ctx: CanvasRenderingContext2D, state: RenderSta
     const alpha = 1 - p;
 
     const flashRadius = 26 + p * 125;
-    const flashGrad = ctx.createRadialGradient(bx, by, 4, bx, by, flashRadius);
-    flashGrad.addColorStop(0, `rgba(255, 255, 255, ${(alpha * 0.95).toFixed(3)})`);
-    flashGrad.addColorStop(0.4, `rgba(254, 240, 138, ${(alpha * 0.65).toFixed(3)})`);
-    flashGrad.addColorStop(0.75, `rgba(251, 146, 60, ${(alpha * 0.28).toFixed(3)})`);
-    flashGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-
-    ctx.fillStyle = flashGrad;
-    ctx.beginPath();
-    ctx.arc(bx, by, flashRadius, 0, Math.PI * 2);
-    ctx.fill();
+    drawRadialGlowSprite(ctx, 'flare_burst', bx, by, 140, FLARE_BURST_STOPS, alpha, flashRadius, 4);
 
     ctx.strokeStyle = `rgba(254, 249, 195, ${(alpha * 0.85).toFixed(3)})`;
     ctx.lineWidth = 3 * (1 - p) + 1;
@@ -293,19 +408,22 @@ export function drawBoreBlasts(ctx: CanvasRenderingContext2D, state: RenderState
     ctx.rotate(blast.angle - Math.PI / 2);
 
     // 3-wide directional electric-cyan breaching beam (North / South / East / West)
-    const grad = ctx.createLinearGradient(0, 6, 0, 6 + depth);
-    grad.addColorStop(0, `rgba(224, 242, 254, ${(0.94 * alpha).toFixed(3)})`);
-    grad.addColorStop(0.45, `rgba(34, 211, 238, ${(0.62 * alpha).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(2, 132, 199, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(-halfWidth * 0.55, 6);
-    ctx.lineTo(halfWidth * 0.55, 6);
-    ctx.lineTo(halfWidth, 6 + depth * 0.85);
-    ctx.lineTo(0, 6 + depth + 14);
-    ctx.lineTo(-halfWidth, 6 + depth * 0.85);
-    ctx.closePath();
-    ctx.fill();
+    const boreSprite = getBoreBeamSprite();
+    if (boreSprite) {
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(boreSprite, -halfWidth, 6, halfWidth * 2, depth + 14);
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = `rgba(34, 211, 238, ${(0.62 * alpha).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(-halfWidth * 0.55, 6);
+      ctx.lineTo(halfWidth * 0.55, 6);
+      ctx.lineTo(halfWidth, 6 + depth * 0.85);
+      ctx.lineTo(0, 6 + depth + 14);
+      ctx.lineTo(-halfWidth, 6 + depth * 0.85);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     // Directional seismic wave arcs spanning the 3-wide corridor
     ctx.lineWidth = 3 * (1 - p * 0.5);
@@ -552,11 +670,17 @@ export function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderS
   const h = Math.min(vh, Math.max(0, screenLineY));
 
   // Dark mob-controlled overhead zone
-  const shadowGrad = ctx.createLinearGradient(0, 0, 0, Math.max(20, h));
-  shadowGrad.addColorStop(0, 'rgba(6, 7, 13, 0.90)');
-  shadowGrad.addColorStop(1, blinded ? 'rgba(67, 24, 14, 0.68)' : 'rgba(36, 10, 16, 0.72)');
-  ctx.fillStyle = shadowGrad;
-  ctx.fillRect(leftX, 0, spanW, h);
+  const overheadStrip = getVerticalGradientStrip(
+    blinded ? 'mob_overhead_blinded' : 'mob_overhead_normal',
+    64,
+    blinded ? OVERHEAD_BLINDED_STOPS : OVERHEAD_NORMAL_STOPS
+  );
+  if (overheadStrip && h > 0) {
+    ctx.drawImage(overheadStrip, leftX, 0, spanW, h);
+  } else if (h > 0) {
+    ctx.fillStyle = blinded ? 'rgba(42, 18, 12, 0.78)' : 'rgba(20, 8, 14, 0.8)';
+    ctx.fillRect(leftX, 0, spanW, h);
+  }
 
   // Dashed point-blank firing boundary at exact collapseY
   ctx.save();
@@ -633,10 +757,7 @@ export function drawMobPursuitLine(ctx: CanvasRenderingContext2D, state: RenderS
       ctx.fill();
 
       // Subtle crimson targeting sightline downward
-      const sightGrad = ctx.createLinearGradient(19, 0, 72, 0);
-      sightGrad.addColorStop(0, 'rgba(248, 113, 113, 0.42)');
-      sightGrad.addColorStop(1, 'rgba(248, 113, 113, 0)');
-      ctx.strokeStyle = sightGrad;
+      ctx.strokeStyle = getSightLineGradient(ctx);
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(19, 0);

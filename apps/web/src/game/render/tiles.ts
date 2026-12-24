@@ -41,6 +41,29 @@ import {
   getBoulderSprite,
 } from './sprites';
 import { drawEarthSurfacePattern, tileVisualHash } from './terrainInclusions';
+import { drawRadialGlowSprite, type GradientStop } from './canvasUtils';
+
+const ACID_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+const SHOCK_GLOW_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(103, 232, 249, 0.85)'],
+  [1, 'rgba(6, 182, 212, 0)'],
+];
+const BOUNCE_GLOW_STOPS: ReadonlyArray<GradientStop> = [
+  [0, 'rgba(96, 165, 250, 0.34)'],
+  [1, 'rgba(59, 130, 246, 0)'],
+];
+
+function getAcidPoolGrad(ctx: CanvasRenderingContext2D): CanvasGradient {
+  let grad = ACID_GRAD_CACHE.get(ctx);
+  if (!grad) {
+    grad = ctx.createRadialGradient(0, 0, 3, 0, 0, 20);
+    grad.addColorStop(0, '#bef264');
+    grad.addColorStop(0.55, '#84cc16');
+    grad.addColorStop(1, '#3f6212');
+    ACID_GRAD_CACHE.set(ctx, grad);
+  }
+  return grad;
+}
 
 const PIPE_PALETTES = [
   // 0: Brushed industrial steel
@@ -1256,16 +1279,23 @@ export function drawTile(
       ctx.fill();
 
       // Radioactive battery-acid green pool
-      const acidGrad = ctx.createRadialGradient(cx, cy, 3, cx, cy, 20);
-      acidGrad.addColorStop(0, '#bef264');
-      acidGrad.addColorStop(0.55, '#84cc16');
-      acidGrad.addColorStop(1, '#3f6212');
-      ctx.fillStyle = acidGrad;
-      traceAcidPocket(0);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = getAcidPoolGrad(ctx);
+      const p = tile.variant % 2 === 0 ? 1 : -1;
+      const hs = s / 2;
+      ctx.beginPath();
+      ctx.moveTo(-hs + 9, -hs + 12);
+      ctx.quadraticCurveTo(0, -hs + 5 + p * 1.5, hs - 9, -hs + 11);
+      ctx.quadraticCurveTo(hs - 5, p * 2, hs - 8, hs - 10);
+      ctx.quadraticCurveTo(-p * 2, hs - 6, -hs + 9, hs - 10);
+      ctx.quadraticCurveTo(-hs + 5, -p * 2, -hs + 9, -hs + 12);
+      ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = 'rgba(217, 249, 157, 0.8)';
       ctx.lineWidth = 1.3;
       ctx.stroke();
+      ctx.restore();
 
       // Caustic neon highlight ripples
       ctx.strokeStyle = 'rgba(236, 252, 203, 0.65)';
@@ -1348,13 +1378,7 @@ export function drawTile(
         ctx.stroke();
         ctx.restore();
 
-        const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
-        glow.addColorStop(0, `rgba(103, 232, 249, ${(0.85 * pulse).toFixed(2)})`);
-        glow.addColorStop(1, 'rgba(6, 182, 212, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-        ctx.fill();
+        drawRadialGlowSprite(ctx, 'shock_relic_glow', cx, cy, 22, SHOCK_GLOW_STOPS, pulse, 22, 2);
       }
 
       ctx.fillStyle = spent
@@ -1709,13 +1733,7 @@ export function drawTile(
       ctx.scale(1 + squish * 0.24, 1 - squish * 0.34);
 
       // Soft electric cobalt-blue bounce aura (distinct from green moss, purple shrooms, red & gold)
-      const glow = ctx.createRadialGradient(0, -18, 3, 0, -18, 26);
-      glow.addColorStop(0, `rgba(96, 165, 250, ${(0.34 * pulse).toFixed(3)})`);
-      glow.addColorStop(1, 'rgba(59, 130, 246, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, -18, 26, 0, Math.PI * 2);
-      ctx.fill();
+      drawRadialGlowSprite(ctx, 'bounce_cap_glow', 0, -18, 26, BOUNCE_GLOW_STOPS, pulse, 26, 3);
 
       // Sturdy pale-cream mushroom stalk anchored into the dirt clump
       ctx.fillStyle = '#e2e8f0';

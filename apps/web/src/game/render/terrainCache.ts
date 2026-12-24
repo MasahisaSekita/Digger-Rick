@@ -58,8 +58,15 @@ interface TerrainChunkEntry {
 }
 
 const TERRAIN_CHUNK_CACHE = new Map<number, TerrainChunkEntry>();
+const TERRAIN_CANVAS_POOL: Array<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> = [];
 let cachedTerrainRowsRef: Tile[][] | null = null;
 let terrainChunkFrame = 0;
+
+function releaseTerrainEntryToPool(entry: TerrainChunkEntry): void {
+  if (TERRAIN_CANVAS_POOL.length < MAX_TERRAIN_CHUNKS) {
+    TERRAIN_CANVAS_POOL.push({ canvas: entry.canvas, ctx: entry.ctx });
+  }
+}
 
 export function isStaticTerrainTile(tile: Tile): boolean {
   switch (tile.type) {
@@ -151,6 +158,9 @@ export function getOrBakeTerrainChunk(
 ): TerrainChunkEntry | null {
   if (typeof document === 'undefined') return null;
   if (cachedTerrainRowsRef !== rows) {
+    for (const entry of TERRAIN_CHUNK_CACHE.values()) {
+      releaseTerrainEntryToPool(entry);
+    }
     TERRAIN_CHUNK_CACHE.clear();
     cachedTerrainRowsRef = rows;
   }
@@ -199,13 +209,18 @@ export function getOrBakeTerrainChunk(
         }
       }
       if (oldestKey !== -1) {
+        const evicted = TERRAIN_CHUNK_CACHE.get(oldestKey);
         TERRAIN_CHUNK_CACHE.delete(oldestKey);
+        if (evicted) {
+          releaseTerrainEntryToPool(evicted);
+        }
       }
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = neededWidth;
-    canvas.height = neededHeight;
-    const cctx = canvas.getContext('2d');
+    const pooled = TERRAIN_CANVAS_POOL.pop();
+    const canvas = pooled ? pooled.canvas : document.createElement('canvas');
+    if (canvas.width !== neededWidth) canvas.width = neededWidth;
+    if (canvas.height !== neededHeight) canvas.height = neededHeight;
+    const cctx = pooled ? pooled.ctx : canvas.getContext('2d');
     if (!cctx) return null;
     entry = {
       chunkKey,

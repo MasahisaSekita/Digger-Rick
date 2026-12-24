@@ -6,18 +6,37 @@ import {
   TILE_SIZE,
 } from '../constants';
 import type { RenderState } from '../types';
-import { getViewHeight } from './canvasUtils';
+import { getVerticalGradientStrip, getViewHeight, type GradientStop } from './canvasUtils';
+
+const SKY_STOPS: ReadonlyArray<GradientStop> = [
+  [0, '#070b14'],
+  [1, '#141d2e'],
+];
+const SURFACE_BEAM_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+
+function getSurfaceBeamGrad(ctx: CanvasRenderingContext2D): CanvasGradient {
+  let grad = SURFACE_BEAM_GRAD_CACHE.get(ctx);
+  if (!grad) {
+    grad = ctx.createLinearGradient(0, 0, 122, 42);
+    grad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
+    grad.addColorStop(1, 'rgba(250, 204, 21, 0.04)');
+    SURFACE_BEAM_GRAD_CACHE.set(ctx, grad);
+  }
+  return grad;
+}
 
 export function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: RenderState): void {
   const { cameraX, cameraY, time } = state;
   const surfaceY = SURFACE_GROUND_ROW * TILE_SIZE - cameraY;
   if (surfaceY <= 0) return;
 
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, surfaceY);
-  skyGrad.addColorStop(0, '#070b14');
-  skyGrad.addColorStop(1, '#141d2e');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, surfaceY);
+  const skyStrip = getVerticalGradientStrip('graveyard_sky', 128, SKY_STOPS);
+  if (skyStrip) {
+    ctx.drawImage(skyStrip, 0, 0, CANVAS_WIDTH, surfaceY);
+  } else {
+    ctx.fillStyle = '#0d1421';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, surfaceY);
+  }
 
   // Full moon (gentle parallax)
   const moonX = CANVAS_WIDTH - 95 - (cameraX - 240) * 0.08;
@@ -53,16 +72,17 @@ export function drawGraveyardSurface(ctx: CanvasRenderingContext2D, state: Rende
   // Casual flashlight beam from left mobster onto Rick's grave spot before alert
   if (!state.mobAlerted) {
     const beamStartX = leftMobX + 18;
-    const beamGrad = ctx.createLinearGradient(beamStartX, surfaceY - 34, graveScreenX, surfaceY + 8);
-    beamGrad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
-    beamGrad.addColorStop(1, 'rgba(250, 204, 21, 0.04)');
-    ctx.fillStyle = beamGrad;
+    const beamStartY = surfaceY - 34;
+    ctx.save();
+    ctx.translate(beamStartX, beamStartY);
+    ctx.fillStyle = getSurfaceBeamGrad(ctx);
     ctx.beginPath();
-    ctx.moveTo(beamStartX, surfaceY - 34);
-    ctx.lineTo(graveScreenX + 44, surfaceY + 2);
-    ctx.lineTo(graveScreenX - 36, surfaceY + 4);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(graveScreenX - beamStartX + 44, surfaceY + 2 - beamStartY);
+    ctx.lineTo(graveScreenX - beamStartX - 36, surfaceY + 4 - beamStartY);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
   }
 
   // Two Mobsters standing on the graveyard surface watching Rick
