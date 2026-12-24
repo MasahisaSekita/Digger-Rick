@@ -27,6 +27,7 @@ import {
   SHOVEL_REACH,
   SUB_RES,
   SUB_SIZE,
+  SURFACE_GROUND_ROW,
   TILE_SIZE,
   TNT_FUSE_DURATION,
   VAULT_CHEST_GOLD_RUSH_CHARGE,
@@ -757,7 +758,11 @@ function sealCheckpointRoom(
 ): void {
   if (s.sealedCheckpointRooms.has(checkpointRoom)) return;
   s.sealedCheckpointRooms.add(checkpointRoom);
-  for (let r = 0; r < s.rows.length; r++) {
+  const pickupRow = Math.floor(pickupY / TILE_SIZE);
+  const roomRow = SURFACE_GROUND_ROW - 1 + checkpointRoom;
+  const rStart = Math.max(0, Math.min(pickupRow, roomRow) - 8);
+  const rEnd = Math.min(s.rows.length - 1, Math.max(pickupRow, roomRow) + 8);
+  for (let r = rStart; r <= rEnd; r++) {
     const row = s.rows[r];
     if (!row) continue;
     for (let c = 0; c < row.length; c++) {

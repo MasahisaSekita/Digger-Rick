@@ -8,6 +8,18 @@ let vistaTransitionStart = -1;
 let activeVistaViewHeight = CANVAS_HEIGHT;
 
 const VISTA_CROSSFADE_SEC = 0.75;
+const SURFACE_FADE_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+
+function getSurfaceFadeGrad(ctx: CanvasRenderingContext2D): CanvasGradient {
+  let grad = SURFACE_FADE_GRAD_CACHE.get(ctx);
+  if (!grad) {
+    grad = ctx.createLinearGradient(0, 0, 0, 30);
+    grad.addColorStop(0, 'rgba(8, 6, 6, 0.78)');
+    grad.addColorStop(1, 'rgba(8, 6, 6, 0)');
+    SURFACE_FADE_GRAD_CACHE.set(ctx, grad);
+  }
+  return grad;
+}
 
 export function drawLayerVista(
   ctx: CanvasRenderingContext2D,
@@ -50,11 +62,9 @@ export function drawLayerVista(
 
   // Soft transition shadow right beneath surface grass so dirt vista emerges naturally
   if (vistaTopY > 0 && vistaTopY < vh) {
-    const fadeGrad = ctx.createLinearGradient(0, vistaTopY, 0, vistaTopY + 30);
-    fadeGrad.addColorStop(0, 'rgba(8, 6, 6, 0.78)');
-    fadeGrad.addColorStop(1, 'rgba(8, 6, 6, 0)');
-    ctx.fillStyle = fadeGrad;
-    ctx.fillRect(0, vistaTopY, CANVAS_WIDTH, 30);
+    ctx.translate(0, vistaTopY);
+    ctx.fillStyle = getSurfaceFadeGrad(ctx);
+    ctx.fillRect(0, 0, CANVAS_WIDTH, 30);
   }
 
   ctx.restore();

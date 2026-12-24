@@ -808,7 +808,7 @@ export class DiggerGameEngine {
     }
 
     this.hudSyncAccumulator += dt;
-    if (this.hudSyncAccumulator >= 0.08) {
+    if (this.hudSyncAccumulator >= 0.1) {
       this.hudSyncAccumulator = 0;
       this.emitHud();
     }
@@ -822,7 +822,7 @@ export class DiggerGameEngine {
       const startRow = this.s.rows.length;
       const nextChunk = this.s.generator.generateRows(
         startRow,
-        neededRows + 18,
+        neededRows + 10,
         this.s.goldRushTimer > 0
       );
       this.s.rows.push(...nextChunk);

@@ -20,8 +20,9 @@ function buildTracePropagationTargets(): Array<string | RegExp> {
 }
 
 /**
- * Initializes Sentry browser monitoring (errors, tracing, Session Replay, and console logs)
- * when `VITE_SENTRY_DSN` is configured. Safe no-op when unset.
+ * Initializes Sentry browser monitoring (errors, tracing, and console warn/error logs)
+ * when `VITE_SENTRY_DSN` is configured. Safe no-op when unset or running tests.
+ * Session Replay is intentionally omitted to avoid DOM MutationObserver overhead on the 60 FPS game loop.
  */
 export function initSentry(): boolean {
   if (import.meta.env.MODE === 'test') {
@@ -42,13 +43,10 @@ export function initSentry(): boolean {
     release,
     integrations: [
       Sentry.browserTracingIntegration(),
-      Sentry.replayIntegration(),
       Sentry.consoleLoggingIntegration({ levels: ['warn', 'error'] }),
     ],
-    tracesSampleRate: isDev ? 1.0 : 0.1,
+    tracesSampleRate: isDev ? 0.25 : 0.1,
     tracePropagationTargets: buildTracePropagationTargets(),
-    replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1.0,
     dataCollection: {
       userInfo: false,
     },
