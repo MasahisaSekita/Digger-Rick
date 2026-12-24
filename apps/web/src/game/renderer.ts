@@ -79,6 +79,25 @@ function getNauseaWorldBuffer(viewHeight: number): {
 }
 
 const BG_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasGradient>>();
+const PUKE_VIG_CACHE = new WeakMap<CanvasRenderingContext2D, Map<number, CanvasGradient>>();
+
+function getCachedPukeVignette(ctx: CanvasRenderingContext2D, viewHeight: number): CanvasGradient {
+  let map = PUKE_VIG_CACHE.get(ctx);
+  if (!map) {
+    map = new Map();
+    PUKE_VIG_CACHE.set(ctx, map);
+  }
+  let vig = map.get(viewHeight);
+  if (!vig) {
+    const cx = CANVAS_WIDTH / 2;
+    const cy = viewHeight / 2;
+    vig = ctx.createRadialGradient(cx, cy, CANVAS_WIDTH * 0.22, cx, cy, viewHeight * 0.68);
+    vig.addColorStop(0, 'rgba(101, 163, 13, 0)');
+    vig.addColorStop(1, 'rgba(101, 163, 13, 0.26)');
+    map.set(viewHeight, vig);
+  }
+  return vig;
+}
 
 function getCachedBgGradient(
   ctx: CanvasRenderingContext2D,
@@ -278,15 +297,11 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 
   if (state.pukeTimer > 0 && state.phase === 'playing') {
     const pukeIntensity = Math.min(1, state.pukeTimer / 0.55);
-    const cx = CANVAS_WIDTH / 2;
-    const cy = viewHeight / 2;
     ctx.save();
-    ctx.fillStyle = `rgba(132, 204, 22, ${(0.14 * pukeIntensity).toFixed(3)})`;
+    ctx.globalAlpha = pukeIntensity;
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.14)';
     ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
-    const vig = ctx.createRadialGradient(cx, cy, CANVAS_WIDTH * 0.22, cx, cy, viewHeight * 0.68);
-    vig.addColorStop(0, 'rgba(101, 163, 13, 0)');
-    vig.addColorStop(1, `rgba(101, 163, 13, ${(0.26 * pukeIntensity).toFixed(3)})`);
-    ctx.fillStyle = vig;
+    ctx.fillStyle = getCachedPukeVignette(ctx, viewHeight);
     ctx.fillRect(0, 0, CANVAS_WIDTH, viewHeight);
     ctx.restore();
   }

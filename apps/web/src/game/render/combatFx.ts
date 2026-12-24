@@ -167,18 +167,16 @@ export function drawMobSpeechBubble(
   }
   const tailTipX = Math.max(bubbleX - halfW + 14, Math.min(bubbleX + halfW - 14, beamX));
 
-  // Speech bubble box with crisp drop shadow so it stands out over sky & spotlight
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 2;
+  // Speech bubble box with fast offset drop shadow (avoids expensive shadowBlur pass)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.roundRect(bubbleX - halfW + 2, bubbleY + 3, boxW, boxH, 8);
+  ctx.fill();
+
   ctx.fillStyle = 'rgba(7, 10, 18, 0.96)';
   ctx.beginPath();
   ctx.roundRect(bubbleX - halfW, bubbleY, boxW, boxH, 8);
   ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
   ctx.stroke();

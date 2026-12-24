@@ -31,6 +31,27 @@ import {
   getGoldGlowSprite,
 } from './sprites';
 
+const STEAM_GRAD_CACHE = new WeakMap<CanvasRenderingContext2D, Map<number, CanvasGradient>>();
+
+function getSteamJetGradient(ctx: CanvasRenderingContext2D, jetLen: number): CanvasGradient {
+  let map = STEAM_GRAD_CACHE.get(ctx);
+  if (!map) {
+    map = new Map();
+    STEAM_GRAD_CACHE.set(ctx, map);
+  }
+  const key = Math.round(jetLen);
+  let grad = map.get(key);
+  if (!grad) {
+    grad = ctx.createLinearGradient(0, 0, key, 0);
+    grad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
+    grad.addColorStop(0.55, 'rgba(241, 245, 249, 0.62)');
+    grad.addColorStop(1, 'rgba(226, 232, 240, 0.06)');
+    if (map.size >= 16) map.clear();
+    map.set(key, grad);
+  }
+  return grad;
+}
+
 export function drawSteamPipeJets(
   ctx: CanvasRenderingContext2D,
   state: RenderState,
@@ -86,26 +107,23 @@ export function drawSteamPipeJets(
         }
 
         const jetLen = reach + 4;
-        const tipX = mouthX + dx * jetLen;
-        const tipY = mouthY + dy * jetLen;
-        const grad = ctx.createLinearGradient(mouthX, mouthY, tipX, tipY);
-        grad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
-        grad.addColorStop(0.55, 'rgba(241, 245, 249, 0.62)');
-        grad.addColorStop(1, 'rgba(226, 232, 240, 0.06)');
-
-        // Outer pressurized cone
-        const px = -dy;
-        const py = dx;
+        // Outer pressurized cone (translated + rotated so a single cached 0..jetLen gradient works in all 4 dirs)
         const baseHalf = 6.5;
         const tipHalf = 14 + Math.sin(state.time * 28 + r * 3 + c) * 2;
-        ctx.fillStyle = grad;
+        ctx.save();
+        ctx.translate(mouthX, mouthY);
+        if (dx === -1) ctx.rotate(Math.PI);
+        else if (dy === 1) ctx.rotate(Math.PI / 2);
+        else if (dy === -1) ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = getSteamJetGradient(ctx, jetLen);
         ctx.beginPath();
-        ctx.moveTo(mouthX - px * baseHalf, mouthY - py * baseHalf);
-        ctx.lineTo(mouthX + px * baseHalf, mouthY + py * baseHalf);
-        ctx.lineTo(tipX + px * tipHalf, tipY + py * tipHalf);
-        ctx.lineTo(tipX - px * tipHalf, tipY - py * tipHalf);
+        ctx.moveTo(0, -baseHalf);
+        ctx.lineTo(0, baseHalf);
+        ctx.lineTo(jetLen, tipHalf);
+        ctx.lineTo(jetLen, -tipHalf);
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
 
         // Bright billowing core puffs streaming outward along the jet
         for (let i = 0; i < 3; i++) {

@@ -991,7 +991,7 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
       let rafId = 0;
       let lastDraw = performance.now();
       const tick = (now: number) => {
-        if (now - lastDraw >= 42) {
+        if (!document.hidden && now - lastDraw >= 50) {
           lastDraw = now;
           const c = canvasRef.current;
           const cctx = c?.getContext('2d');
@@ -1027,9 +1027,16 @@ export function RickStatusPortrait(props: RickStatusPortraitProps) {
       scheduleNextBlinkStep();
       return () => window.clearTimeout(timerId);
     }
+  }, [needsContinuousAnim, mood]);
+
+  useEffect(() => {
+    if (needsContinuousAnim) return;
+    const cctx = canvasRef.current?.getContext('2d');
+    if (cctx) {
+      drawPortraitFrame(cctx, propsRef.current, performance.now() * 0.001);
+    }
   }, [
     needsContinuousAnim,
-    mood,
     props.extraLives,
     isGold,
     hasTarFade,
