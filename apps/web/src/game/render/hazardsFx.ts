@@ -380,7 +380,7 @@ interface DarknessSpriteEntry {
 }
 
 const DARKNESS_SPRITE_CACHE = new Map<string, DarknessSpriteEntry>();
-const MAX_DARKNESS_SPRITES = 24;
+const MAX_DARKNESS_SPRITES = 64;
 
 function getLanternDarknessSprite(
   radius: number,
@@ -391,15 +391,20 @@ function getLanternDarknessSprite(
 ): DarknessSpriteEntry | null {
   if (typeof document === 'undefined') return null;
 
-  const rQ = Math.max(40, Math.round(radius / 4) * 4);
-  const inQ = Math.max(4, Math.min(rQ - 4, Math.round(innerRadius / 4) * 4));
-  const outAQ = Math.round(outerAlpha * 50) / 50;
-  const midAQ = Math.round(midAlpha * 50) / 50;
-  const goldQ = Math.round(goldRushIntensity * 20) / 20;
+  const rQ = Math.max(40, Math.round(radius / 8) * 8);
+  const inQ = Math.max(4, Math.min(rQ - 8, Math.round(innerRadius / 8) * 8));
+  const outAQ = Math.round(outerAlpha * 25) / 25;
+  const midAQ = Math.round(midAlpha * 25) / 25;
+  const goldQ = Math.round(goldRushIntensity * 10) / 10;
   const key = `${rQ}|${inQ}|${outAQ}|${midAQ}|${goldQ}`;
 
   const cached = DARKNESS_SPRITE_CACHE.get(key);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh LRU order on hit so oscillating suspicion/Gold Rush states don't evict active sprites
+    DARKNESS_SPRITE_CACHE.delete(key);
+    DARKNESS_SPRITE_CACHE.set(key, cached);
+    return cached;
+  }
 
   const midR = Math.round(6 + 18 * goldQ);
   const midG = Math.round(5 + 11 * goldQ);

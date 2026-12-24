@@ -7,7 +7,7 @@ import { drawTile } from './tiles';
 export const TERRAIN_CHUNK_ROWS = 2;
 export const TERRAIN_CHUNK_COLS = 8;
 export const TERRAIN_CHUNK_PAD = 6;
-const MAX_TERRAIN_CHUNKS = 64;
+const MAX_TERRAIN_CHUNKS = 96;
 
 const TILE_TYPE_CODE: Record<Tile['type'], number> = {
   empty: 1,
